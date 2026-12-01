@@ -17,6 +17,8 @@ function gitSha() { try { return execFileSync("git", ["rev-parse", "HEAD"], { cw
 function excluded(full, name) {
   const rel = path.relative(root, full).replace(/\\/g, "/");
   if (rel === "data" || rel.startsWith("data/")) return true;
+  if (rel === "auth" || rel.startsWith("auth/")) return true;
+  if (rel === "node" || rel === "node.exe") return true;
   if (/(^|\/)(\.e2e-runtime|browser-profiles|\.playwright)(\/|$)/i.test(rel)) return true;
   if (/(^|\/)playwright\/\.cache(\/|$)/i.test(rel)) return true;
   if (/(^|\/)(playwright-report|test-results|coverage)(\/|$)/i.test(rel)) return true;
@@ -28,7 +30,7 @@ function excluded(full, name) {
 }
 
 const EXCLUDED_DIR_ROOTS = new Set([
-  ".git", "node_modules", "dist", ".keys",
+  ".git", "node_modules", "dist", ".keys", "auth",
   ".e2e-runtime", "browser-profiles", ".playwright",
   "playwright-report", "test-results", "coverage"
 ]);

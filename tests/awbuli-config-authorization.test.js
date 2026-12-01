@@ -91,6 +91,7 @@ test("awbuli-auth-1 — anonymous mutations are rejected (401), reads stay gated
   assert.equal((await call(null, "POST", "/api/v1/connect/channels/configure", { channelId: "WHATSAPP" })).status, 401);
   // Reads keep their intended level: numbers list is L2, channel-states is L1 (session still required).
   assert.equal((await call(null, "GET", "/api/v1/admin/whatsapp-numbers")).status, 401);
+  assert.equal((await call(null, "GET", "/api/v1/admin/awbuli/sessions")).status, 401);
   assert.equal((await call(null, "GET", "/api/v1/connect/channel-states")).status, 401);
 });
 
@@ -105,7 +106,18 @@ test("awbuli-auth-2 — L2 without PIN step-up is denied 403 ELEVATED_PIN_REQUIR
     ["POST", "/api/v1/admin/providers/P/configure", { baseUrl: "https://example.invalid" }],
     ["POST", "/api/v1/admin/providers/P/verify", {}],
     ["POST", "/api/v1/admin/providers/P/enable", { reason: "x" }],
-    ["POST", "/api/v1/admin/providers/P/suspend", { reason: "x" }]
+    ["POST", "/api/v1/admin/providers/P/suspend", { reason: "x" }],
+    ["POST", "/api/v1/admin/awbuli/sessions", { numberId: "WA-NOPE", method: "QR" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/confirm", {}],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/verify", {}],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/test/inbound", {}],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/test/outbound", { to: "+15550001111" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/live", {}],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/send", { to: "+15550001111", text: "x" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/suspend", { reason: "x" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/reconnect", { reason: "x" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/disconnect", { reason: "x" }],
+    ["POST", "/api/v1/admin/awbuli/sessions/WA-NOPE/publication", { state: "PUBLISHED" }]
   ]) {
     const r = await call(t, method, url, body);
     assert.equal(r.status, 403, `${method} ${url} must deny bare L2`);

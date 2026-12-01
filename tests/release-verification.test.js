@@ -36,6 +36,8 @@ test("community build produces verified artifact", () => {
     /^debug\.log$/i,
     /\.bundle$/i,
     /^\.keys(\/|$)/,
+    /^auth(\/|$)/,
+    /^node(?:\.exe)?$/i,
     /^\.env($|\.)/,
     /^\.opencode(?:[-_.]|$)/,
     /^\.ade_(storage|capability_store|session_revocations|feedback_queue)/,
