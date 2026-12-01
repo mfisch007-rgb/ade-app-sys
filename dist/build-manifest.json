@@ -1,9 +1,9 @@
 {
   "artifact": "dist/ade-community-edition.zip",
   "relative_path": "dist/ade-community-edition.zip",
-  "size_bytes": 22244408,
-  "sha256_hash": "0578ba5888e710508d635af21757fd57535e7d4e4d9ac6304bb359a20b55df0c",
-  "build_timestamp": "2026-11-03T12:20:00.155Z",
+  "size_bytes": 22260725,
+  "sha256_hash": "486ecc40b87215b20486043679e44e9fd3073f960d3e3485611ccad5d9d422f9",
+  "build_timestamp": "2026-12-01T11:21:33.987Z",
   "build_version": "COMMUNITY",
-  "commit_sha": "89d91eb6ac441cdb602d2128082c4b941700a462"
+  "commit_sha": "f123bb81bb86d927f24b3bd7c83cf12ced9fa895"
 }
