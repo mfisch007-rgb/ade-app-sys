@@ -16,10 +16,12 @@
     "verify:release": "node tests/release-verification.test.js"
   },
   "dependencies": {
+    "@whiskeysockets/baileys": "^7.0.0",
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.6.1",
     "express": "^4.19.2",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "qrcode": "^1.5.4"
   },
   "engines": {
     "node": ">=24.0.0"

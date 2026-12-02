@@ -178,6 +178,20 @@ export class WhatsAppNumberRegistry {
     return n ? this._safe({ ...n }) : null;
   }
 
+  /** Internal verification helper: proves an adapter-confirmed number is the
+   *  same sender identity that was registered, without exposing the full
+   *  number or fingerprint to the caller. */
+  matchesNumber(id, number) {
+    const n = this.numbers.get(String(id || ""));
+    if (!n) return false;
+    try {
+      const e164 = normalizeE164(number);
+      return fingerprint(e164, n.tenantScope) === n.fingerprint && globalFingerprint(e164) === n.globalFingerprint;
+    } catch {
+      return false;
+    }
+  }
+
   list({ tenantScope = null } = {}) {
     const out = [];
     for (const n of this.numbers.values()) {

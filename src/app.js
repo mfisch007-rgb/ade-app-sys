@@ -72,6 +72,7 @@ import { registerCommercialRoutes } from "./routes/commercialRoutes.js";
 import { registerBrowserRoutes } from "./routes/browserRoutes.js";
 import { CommercialOperations } from "./commercial/CommercialOperations.js";
 import { safeSettingsView, validateSettingsPatch } from "./security/SettingsRedaction.js";
+import { createAwbuliMessagingEntitlementCheck } from "./commerce/AwbuliMessagingEntitlement.js";
 import { EditionPolicy } from "./core/EditionPolicy.js";
 import { DemoSafetyBoundary } from "./core/DemoSafetyBoundary.js";
 import { DemoOrchestrator } from "./demo/DemoOrchestrator.js";
@@ -573,29 +574,9 @@ const whatsappSessions = new WhatsAppSessionService({
   publisher: whatsappSessionPublisher,
   providerGate,
   providerGateId: "AWBULI_WHATSAPP",
-  resolveAdapter: resolveWhatsAppSessionAdapter,
+  resolveAdapter: (options = {}) => resolveWhatsAppSessionAdapter({ ...options, store: runtimeConfig }),
   entitlements: {
-    check: async ({ tenantScope = "default", accountId = null } = {}) => {
-      const base = commercialEntitlement.snapshot({ tenantScope });
-      let tier = base.commercialTier;
-      if (accountId && typeof commercialEntitlement.resolveRuntimeTier === "function") {
-        try {
-          const resolved = await commercialEntitlement.resolveRuntimeTier({
-            tenantScope,
-            accountId,
-            product: "AWBULI",
-            capability: "messaging"
-          });
-          tier = resolved?.tier || tier;
-        } catch {}
-      }
-      return {
-        allowed: true,
-        source: accountId ? "EXISTING_ACCOUNT_ENTITLEMENT" : "EDITION_FLOOR",
-        tier,
-        note: "Existing authorization retained; no new-user onboarding is imposed."
-      };
-    }
+    check: createAwbuliMessagingEntitlementCheck({ commercialEntitlement })
   }
 });
 const documentIntake = new DocumentIntakeService({ store: runtimeConfig, eventBus: kernel?.eventBus });
@@ -2040,6 +2021,7 @@ const _waSessionErrorStatus = (code) => ({
   PAIRING_CODE_INVALID: 400,
   PAIRING_QR_INVALID: 400,
   LINKED_NUMBER_INVALID: 502,
+  LINKED_NUMBER_MISMATCH: 409,
   LINKED_NUMBER_CHANGED: 409,
   RECONNECT_FAILED: 502,
   SESSION_NOT_CONNECTED: 409,
@@ -2062,61 +2044,147 @@ const _waSessionErrorStatus = (code) => ({
   MESSAGE_REQUIRED: 400,
   OUTBOUND_NOT_ACCEPTED: 502,
   PAIRING_METHOD_INVALID: 400,
-  PAIRING_PHONE_REQUIRED: 400
+  PAIRING_PHONE_REQUIRED: 400,
+  CONNECTION_METHOD_INVALID: 400,
+  SESSION_ID_INVALID: 400,
+  PAIRING_REFRESH_NOT_APPLICABLE: 409,
+  PAIRING_TIMEOUT: 504,
+  PAIRING_CODE_FAILED: 502,
+  PROVIDER_AUTH_NOT_CONFIRMED: 502,
+  BUSINESS_PROVIDER_NOT_CONFIGURED: 503,
+  BUSINESS_ADAPTER_UNAVAILABLE: 503,
+  MOBILE_ADAPTER_UNAVAILABLE: 503,
+  MOBILE_ADAPTER_DISABLED: 503,
+  BAILEYS_UNAVAILABLE: 503,
+  PROVIDER_NETWORK_ERROR: 502,
+  PROVIDER_REQUEST_FAILED: 502,
+  PROVIDER_SEND_FAILED: 502,
+  PROVIDER_ID_MISSING: 502,
+  INBOUND_TEST_NOT_PREPARED: 502,
+  WEBHOOK_NOT_SUPPORTED: 409,
+  WEBHOOK_SECRET_NOT_CONFIGURED: 503,
+  WEBHOOK_SIGNATURE_MISSING: 401,
+  WEBHOOK_SIGNATURE_INVALID: 401,
+  WEBHOOK_PAYLOAD_INVALID: 400,
+  WEBHOOK_BODY_REQUIRED: 400,
+  WEBHOOK_NOT_VERIFIED: 401,
+  VERIFY_TOKEN_NOT_CONFIGURED: 503,
+  CHALLENGE_REJECTED: 403
 }[code] || 400);
 const _waSessionFail = (res, error) => res.status(_waSessionErrorStatus(error?.code)).json({
   success: false,
   error: error?.code || "WHATSAPP_SESSION_FAILED",
   message: error?.message || "WhatsApp session operation failed"
 });
-const _waSessionAccount = (req) => String(req.identity?.sub || req.identity?.subject || req.identity?.userId || "").trim() || null;
+const _waSessionAccount = (req) => runtimeAccountId(req);
+const _waSessionIsFounder = (req) => {
+  const level = Number(req.claims?.level ?? req.identity?.level ?? req.person?.level ?? 0);
+  const role = String(req.person?.role || req.claims?.role || req.identity?.persona || "").toUpperCase();
+  return level >= 3 || role === "FOUNDER";
+};
+const _waSessionTenant = (req) => {
+  const requested = String(req.query.tenant || "").trim();
+  if (_waSessionIsFounder(req)) return (requested || "default").slice(0, 80);
+  const identityTenant = String(
+    req.identity?.tenantScope || req.identity?.tenant || req.claims?.tenant || req.person?.tenantScope || ""
+  ).trim();
+  return (identityTenant || requested || "default").slice(0, 80);
+};
 const _waSessionRun = async (res, fn) => {
   try { return res.json(await fn()); }
   catch (error) { return _waSessionFail(res, error); }
 };
 app.get('/api/v1/admin/awbuli/sessions', security.requireLevel(2), (req, res) => {
   try {
-    const tenantScope = req.query.tenant ? String(req.query.tenant).slice(0, 80) : null;
+    const tenantScope = _waSessionTenant(req);
     res.json({ success: true, sessions: whatsappSessions.list({ tenantScope }) });
+  } catch (error) { return _waSessionFail(res, error); }
+});
+app.get('/api/v1/admin/awbuli/provider-config', security.requireLevel(2), async (req, res) => {
+  try {
+    const config = await whatsappSessions.configurationStatus();
+    res.json({ success: true, config, env: {
+      mobile: "ADE_WHATSAPP_MOBILE_ENABLED",
+      business: {
+        phoneNumberId: "ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID",
+        accessToken: "ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN",
+        appSecret: "ADE_WHATSAPP_BUSINESS_APP_SECRET",
+        verifyToken: "ADE_WHATSAPP_BUSINESS_VERIFY_TOKEN",
+        apiVersion: "ADE_WHATSAPP_BUSINESS_API_VERSION"
+      }
+    } });
   } catch (error) { return _waSessionFail(res, error); }
 });
 app.post('/api/v1/admin/awbuli/sessions', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   const body = req.body || {};
   return _waSessionRun(res, () => whatsappSessions.create({
     numberId: body.numberId,
-    tenantScope: body.tenantScope || _govTenant(req),
-    method: body.method || "PHONE_NUMBER",
+    tenantScope: _waSessionTenant(req),
+    connection: body.connection || "MOBILE",
+    method: body.method || (String(body.connection || "").toUpperCase() === "BUSINESS_API" ? "BUSINESS_API" : "QR"),
     phoneNumber: body.phoneNumber,
     actor: _govActor(req),
     accountId: _waSessionAccount(req)
   }));
 });
 app.get('/api/v1/admin/awbuli/sessions/:id/status', security.requireLevel(2), (req, res) => {
-  return _waSessionRun(res, () => whatsappSessions.status(req.params.id));
+  return _waSessionRun(res, () => whatsappSessions.status(req.params.id, { tenantScope: _waSessionTenant(req) }));
+});
+app.get('/api/v1/admin/awbuli/sessions/:id/pairing', security.requireLevel(2), (req, res) => {
+  return _waSessionRun(res, async () => ({
+    success: true,
+    pairing: whatsappSessions.pairing(req.params.id, { tenantScope: _waSessionTenant(req) })
+  }));
+});
+app.post('/api/v1/admin/awbuli/sessions/:id/pairing/refresh', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
+  return _waSessionRun(res, () => whatsappSessions.refreshPairing(req.params.id, {
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req)
+  }));
 });
 app.get('/api/v1/admin/awbuli/sessions/:id', security.requireLevel(2), (req, res) => {
-  return _waSessionRun(res, () => Promise.resolve(whatsappSessions.get(req.params.id)));
+  return _waSessionRun(res, () => Promise.resolve(whatsappSessions.get(req.params.id, { tenantScope: _waSessionTenant(req) })));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/confirm', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
-  return _waSessionRun(res, () => whatsappSessions.confirmPairing(req.params.id, { actor: _govActor(req) }));
+  return _waSessionRun(res, () => whatsappSessions.confirmPairing(req.params.id, {
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
+    accountId: _waSessionAccount(req)
+  }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/verify', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
-  return _waSessionRun(res, () => whatsappSessions.verify(req.params.id, { actor: _govActor(req) }));
+  return _waSessionRun(res, () => whatsappSessions.verify(req.params.id, {
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req)
+  }));
+});
+app.post('/api/v1/admin/awbuli/sessions/:id/test/inbound/prepare', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
+  return _waSessionRun(res, () => whatsappSessions.prepareInboundTest(req.params.id, {
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
+    accountId: _waSessionAccount(req)
+  }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/test/inbound', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
-  return _waSessionRun(res, () => whatsappSessions.verifyInboundTest(req.params.id, { actor: _govActor(req) }));
+  return _waSessionRun(res, () => whatsappSessions.verifyInboundTest(req.params.id, {
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
+    accountId: _waSessionAccount(req)
+  }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/test/outbound', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   const body = req.body || {};
   return _waSessionRun(res, () => whatsappSessions.sendOutboundTest(req.params.id, {
     to: body.to,
     actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
     accountId: _waSessionAccount(req)
   }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/live', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   return _waSessionRun(res, () => whatsappSessions.goLive(req.params.id, {
     actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
     accountId: _waSessionAccount(req)
   }));
 });
@@ -2126,33 +2194,66 @@ app.post('/api/v1/admin/awbuli/sessions/:id/send', security.requireLevel(2), sec
     to: body.to,
     text: body.text,
     actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
     accountId: _waSessionAccount(req)
   }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/suspend', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   return _waSessionRun(res, () => whatsappSessions.suspend(req.params.id, {
     actor: _govActor(req),
-    reason: req.body?.reason
+    reason: req.body?.reason,
+    tenantScope: _waSessionTenant(req)
   }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/reconnect', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   return _waSessionRun(res, () => whatsappSessions.reconnect(req.params.id, {
     actor: _govActor(req),
-    reason: req.body?.reason
+    reason: req.body?.reason,
+    tenantScope: _waSessionTenant(req),
+    accountId: _waSessionAccount(req)
   }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/disconnect', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   return _waSessionRun(res, () => whatsappSessions.disconnect(req.params.id, {
     actor: _govActor(req),
-    reason: req.body?.reason
+    reason: req.body?.reason,
+    tenantScope: _waSessionTenant(req)
   }));
 });
 app.post('/api/v1/admin/awbuli/sessions/:id/publication', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
   const body = req.body || {};
   return _waSessionRun(res, () => whatsappSessions.setPublication(req.params.id, {
     state: body.state || body.publication || "HIDDEN",
-    actor: _govActor(req)
+    actor: _govActor(req),
+    tenantScope: _waSessionTenant(req),
+    accountId: _waSessionAccount(req)
   }));
+});
+// WhatsApp provider callbacks (Meta Cloud API). The GET challenge is only
+// answered when the server-side verify token matches; POST payloads require a
+// valid X-Hub-Signature-256 HMAC before any AWBULI ingestion occurs.
+app.get('/api/v1/webhooks/whatsapp/provider', async (req, res) => {
+  try {
+    const result = await whatsappSessions.providerChallenge({
+      mode: req.query["hub.mode"],
+      token: req.query["hub.verify_token"],
+      challenge: req.query["hub.challenge"]
+    });
+    if (!result?.verified) return res.status(403).json({ success: false, error: result?.reason || "CHALLENGE_REJECTED" });
+    return res.status(200).type("text/plain").send(String(result.challenge || ""));
+  } catch (error) { return _waSessionFail(res, error); }
+});
+app.post('/api/v1/webhooks/whatsapp/provider', async (req, res) => {
+  try {
+    const result = await whatsappSessions.handleProviderWebhook({
+      rawBody: req.rawBody,
+      headers: req.headers,
+      body: req.body
+    });
+    return res.status(200).json(result);
+  } catch (error) {
+    return _waSessionFail(res, error);
+  }
 });
 // AWBULI command grammar + operations. Read/interpret endpoints are
 // deliberately side-effect free; recording requires L2 + PIN + durable

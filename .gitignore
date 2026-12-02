@@ -3,6 +3,9 @@ node_modules/
 ade_audit_persistence.json
 ade_audit_persistence.ndjson
 .keys/
+auth/
+/node
+debug.log
 data/admin-credential.json
 .ade_session_revocations.json
 data/snapshots/

@@ -4,8 +4,24 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
+import net from "node:net";
 import bcrypt from "bcryptjs";
 import { spawn } from "node:child_process";
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const server = net.createServer();
+    server.unref();
+    server.on("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      const { port } = server.address();
+      server.close((error) => {
+        if (error) reject(error);
+        else resolve(port);
+      });
+    });
+  });
+}
 
 function tempDir() {
   return fs.mkdtempSync(
@@ -43,7 +59,8 @@ function waitForServer(
         try {
           const response =
             await fetch(
-              `${baseUrl}/api/v1/capabilities`
+              `${baseUrl}/api/v1/capabilities`,
+              { signal: AbortSignal.timeout(1000) }
             );
 
           if (response.ok && !settled) {
@@ -141,11 +158,7 @@ test("G18.14 complete HTTP credential lifecycle", async () => {
       "revocations.json"
     );
 
-  const serverPort =
-    36000 +
-    Math.floor(
-      Math.random() * 800
-    );
+  const serverPort = await freePort();
 
   const oldPin = "246813";
   const rotatedPin = "135790";

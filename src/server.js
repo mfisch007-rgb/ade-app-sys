@@ -1,4 +1,4 @@
-import app, { kernel, kernelReady, storageHydration, personalBrowser } from "./app.js";
+import app, { kernel, kernelReady, storageHydration, personalBrowser, whatsappSessions } from "./app.js";
 
 const PORT = process.env.PORT || 3000;
 let isShuttingDown = false;
@@ -13,6 +13,13 @@ async function gracefulShutdown(signal) {
     console.log("[ADE-APEX] Personal Browser shutdown complete.");
   } catch (err) {
     console.error("[ADE-APEX] Personal Browser shutdown error:", err.message);
+  }
+
+  try {
+    await whatsappSessions?.shutdown?.();
+    console.log("[ADE-APEX] WhatsApp session adapters shutdown complete.");
+  } catch (err) {
+    console.error("[ADE-APEX] WhatsApp session shutdown error:", err.message);
   }
 
   try {
