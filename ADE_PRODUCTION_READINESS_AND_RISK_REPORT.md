@@ -10,8 +10,8 @@ Deployment evidence: `ADE_FULL_ACCEPTANCE_EVIDENCE_MATRIX.md`
 | Area | Classification | Basis |
 | --- | --- | --- |
 | Repository engineering | COMPLETE - REPOSITORY VERIFIED | 898/898 tests, 13/13 validation, release build 3/3, 0 high-severity audit findings |
-| Source control | COMPLETE - REPOSITORY VERIFIED | Reviewed files committed and pushed to `main`; `de6bb61` verified on the remote |
-| Deployment | COMPLETE - DEPLOYMENT VERIFIED | Production health at `de6bb61` returned HTTP 200, kernel `HEALTHY`, 11 subsystems, `degraded: []`; readiness route returned 401 unauthenticated |
+| Source control | COMPLETE - REPOSITORY VERIFIED | Reviewed files committed and pushed to `main`; `ebf8cf6` verified on the remote |
+| Deployment | COMPLETE - DEPLOYMENT VERIFIED | Production health at `ebf8cf6` returned HTTP 200, kernel `HEALTHY`, 11 subsystems, `degraded: []`; readiness route returned 401 unauthenticated |
 | Community core operation | READY WITH OWNER ACTIONS | Kernel, auth, storage and readiness code verified; production login/readiness confirmation remains owner-side |
 | Live WhatsApp | BLOCKED - EXTERNAL PREREQUISITE | No Meta credentials or linked device; no genuine inbound/outbound test |
 | Live trading / binary / bookmaker / gaming | BLOCKED - EXTERNAL PREREQUISITE | No approved provider account or live credentials |

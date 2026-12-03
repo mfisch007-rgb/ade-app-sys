@@ -78,21 +78,24 @@ run. The final run exited 0 with no isolation failure.
 
 ## 3. Final commit and deployment evidence
 
-- Source commit: `51efbbf44e3c9e1e1ffd4c92917290b7ed6ba668`
-- Release artifact commit: `de6bb611fc21a259aca72888a28090644bac43e7`
-- Remote `main`: `de6bb611fc21a259aca72888a28090644bac43e7`
+- Final source/evidence commit: `6c0cff9ab0c09a8770e7eeb4beeb858aeab87533`
+- Final release artifact commit: `ebf8cf6e5e2d77c0b9fef44c1b9866837fd6da45`
+- Verified remote `main` runtime commit: `ebf8cf6e5e2d77c0b9fef44c1b9866837fd6da45`
 - Vercel deployment identity: `vercelSha` and `build.commit` both
-  `de6bb611fc21a259aca72888a28090644bac43e7`; public health does not expose a
+  `ebf8cf6e5e2d77c0b9fef44c1b9866837fd6da45`; public health does not expose a
   separate deployment ID.
-- Release artifact: `dist/ade-community-edition.zip`, 22,356,097 bytes,
-  SHA-256 `0c1c5fa7a78eda6800ea747c7618271cdf89e96ed5b50f62edbd7a66668a383d`.
-- Release manifest source commit: `51efbbf44e3c9e1e1ffd4c92917290b7ed6ba668`.
+- Release artifact: `dist/ade-community-edition.zip`, 22,356,961 bytes,
+  SHA-256 `652001dad978423664dd47ec7fa940569fba0b3562a16336f72bba113a56680b`.
+- Release manifest source commit: `6c0cff9ab0c09a8770e7eeb4beeb858aeab87533`.
+- This evidence file is updated by a docs-only follow-up commit after
+  `ebf8cf6`; production health is re-verified at that follow-up without changing
+  the runtime or artifact.
 
 | Check | Expected | Observed | Status |
 | --- | --- | --- | --- |
-| Git remote `main` | Contains final reviewed commit | `git ls-remote` returned `de6bb61`; local and remote agree | COMPLETE - REPOSITORY VERIFIED |
-| Production health `GET /api/v1/health` | HTTP 200, build commit = final commit, kernel HEALTHY | HTTP 200 at `2026-12-03T10:45:45Z`; commit `de6bb61`; kernel `HEALTHY`; 11 subsystems; `degraded: []` | COMPLETE - DEPLOYMENT VERIFIED |
-| Production homepage `GET /` | HTTP 200, ADE surface | HTTP 200; 336,807 bytes; ADE and AWBULI content present; HSTS and CSP present | COMPLETE - DEPLOYMENT VERIFIED |
+| Git remote `main` | Contains final reviewed commit | `git ls-remote` returned `ebf8cf6`; local and remote agree at runtime verification | COMPLETE - REPOSITORY VERIFIED |
+| Production health `GET /api/v1/health` | HTTP 200, build commit = final commit, kernel HEALTHY | HTTP 200 at `2026-12-03T10:59:45Z`; commit `ebf8cf6`; kernel `HEALTHY`; 11 subsystems; `degraded: []` | COMPLETE - DEPLOYMENT VERIFIED |
+| Production homepage `GET /` | HTTP 200, ADE surface | HTTP 200; ADE and AWBULI content present; HSTS and CSP present | COMPLETE - DEPLOYMENT VERIFIED |
 | Admin surface `GET /admin/` | HTTP 200, readiness UI present | HTTP 200; source contains `System readiness` | COMPLETE - DEPLOYMENT VERIFIED |
 | Readiness route unauthenticated | HTTP 401/403, no configuration data | HTTP 401; body `{"success":false,"error":"Authentication required"}`; no readiness data | COMPLETE - DEPLOYMENT VERIFIED |
 | Admin readiness alias unauthenticated | HTTP 401/403, no configuration data | HTTP 401 | COMPLETE - DEPLOYMENT VERIFIED |
