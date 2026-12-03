@@ -3605,7 +3605,7 @@ const DEFAULT_FEATURES = [
   { name: "FEEDBACK_INTELLIGENCE", edition: "COMMUNITY", available: true, requiresExternal: false, requiresPayment: false, dependencies: [], description: "Feedback collection and pattern analysis" },
   { name: "DEMO_SCENARIOS", edition: "COMMUNITY", available: true, requiresExternal: false, requiresPayment: false, dependencies: [], description: "Guided demonstration scenarios" },
   { name: "MARKET_INTELLIGENCE", edition: "COMMUNITY", available: false, requiresExternal: true, requiresPayment: false, dependencies: [], description: "Market data and trading analysis" },
-  { name: "AWBULI_MESSAGING", edition: "COMMUNITY", available: true, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AWBULI messaging automation (provider credentials required for live delivery)" },
+  { name: "AWBULI_MESSAGING", edition: "COMMUNITY", available: true, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AWBULI messaging (provider credentials required for live delivery)" },
   { name: "AI_PROVIDER_GATEWAY", edition: "PRO", available: false, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AI provider integration (Gemini/Groq/DeepSeek)" },
   { name: "ADVANCED_REPORTING", edition: "PRO", available: false, requiresExternal: false, requiresPayment: true, dependencies: [], description: "Advanced reporting and analytics" },
   { name: "CUSTOM_INTEGRATIONS", edition: "ENTERPRISE", available: false, requiresExternal: false, requiresPayment: true, dependencies: [], description: "Custom integration development" },

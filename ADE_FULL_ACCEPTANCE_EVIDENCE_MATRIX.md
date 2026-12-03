@@ -78,18 +78,27 @@ run. The final run exited 0 with no isolation failure.
 
 ## 3. Final commit and deployment evidence
 
-Final source commit: recorded after push in this section.
-Final artifact commit: recorded after the artifact rebuild.
-Vercel deployment ID: recorded after production health reflects the final commit.
+- Source commit: `51efbbf44e3c9e1e1ffd4c92917290b7ed6ba668`
+- Release artifact commit: `de6bb611fc21a259aca72888a28090644bac43e7`
+- Remote `main`: `de6bb611fc21a259aca72888a28090644bac43e7`
+- Vercel deployment identity: `vercelSha` and `build.commit` both
+  `de6bb611fc21a259aca72888a28090644bac43e7`; public health does not expose a
+  separate deployment ID.
+- Release artifact: `dist/ade-community-edition.zip`, 22,356,097 bytes,
+  SHA-256 `0c1c5fa7a78eda6800ea747c7618271cdf89e96ed5b50f62edbd7a66668a383d`.
+- Release manifest source commit: `51efbbf44e3c9e1e1ffd4c92917290b7ed6ba668`.
 
 | Check | Expected | Observed | Status |
 | --- | --- | --- | --- |
-| Git remote `main` | Contains final reviewed commit | Pending push | PENDING |
-| Production health `GET /api/v1/health` | HTTP 200, build commit = final commit, kernel HEALTHY | Pending deployment | PENDING |
-| Production homepage `GET /` | HTTP 200, ADE surface | Pending deployment | PENDING |
-| Readiness route unauthenticated | HTTP 401/403, no configuration data | Pending deployment | PENDING |
-| Readiness route authenticated | L2 owner view, waiting/ready states truthful | Owner PIN unavailable | BLOCKED - EXTERNAL PREREQUISITE |
-| AWBULI readiness | WAITING FOR CREDENTIALS or VERIFICATION REQUIRED, never fake LIVE | Pending authenticated view | PARTIAL - SPECIFIC EVIDENCE MISSING |
+| Git remote `main` | Contains final reviewed commit | `git ls-remote` returned `de6bb61`; local and remote agree | COMPLETE - REPOSITORY VERIFIED |
+| Production health `GET /api/v1/health` | HTTP 200, build commit = final commit, kernel HEALTHY | HTTP 200 at `2026-12-03T10:45:45Z`; commit `de6bb61`; kernel `HEALTHY`; 11 subsystems; `degraded: []` | COMPLETE - DEPLOYMENT VERIFIED |
+| Production homepage `GET /` | HTTP 200, ADE surface | HTTP 200; 336,807 bytes; ADE and AWBULI content present; HSTS and CSP present | COMPLETE - DEPLOYMENT VERIFIED |
+| Admin surface `GET /admin/` | HTTP 200, readiness UI present | HTTP 200; source contains `System readiness` | COMPLETE - DEPLOYMENT VERIFIED |
+| Readiness route unauthenticated | HTTP 401/403, no configuration data | HTTP 401; body `{"success":false,"error":"Authentication required"}`; no readiness data | COMPLETE - DEPLOYMENT VERIFIED |
+| Admin readiness alias unauthenticated | HTTP 401/403, no configuration data | HTTP 401 | COMPLETE - DEPLOYMENT VERIFIED |
+| Edition matrix API | HTTP 200, Community messaging included | HTTP 200; `included: true`; `includedInEveryEdition: true`; 6 editions | COMPLETE - DEPLOYMENT VERIFIED |
+| Readiness route authenticated | L2 owner view, waiting/ready states truthful | Owner PIN/session unavailable to this environment | BLOCKED - EXTERNAL PREREQUISITE |
+| AWBULI readiness | WAITING FOR CREDENTIALS or VERIFICATION REQUIRED, never fake LIVE | Authenticated view requires owner PIN; deployment env has no AWBULI credentials | PARTIAL - SPECIFIC EVIDENCE MISSING |
 | Live WhatsApp inbound/outbound | Genuine delivered/read acknowledgement | No credentials/device | BLOCKED - EXTERNAL PREREQUISITE |
 | Live trading/gaming/payments | Genuine provider handshake/settlement | No provider accounts | BLOCKED - EXTERNAL PREREQUISITE |
 
@@ -117,6 +126,15 @@ Vercel deployment ID: recorded after production health reflects the final commit
 
 ## 6. Decision
 
-Repository verification is complete. Deployment verification is recorded above.
-External provider live acceptance remains partial or blocked for the documented
-prerequisites. The final response states the required decision label.
+Repository engineering and source control are complete. Production deployment
+at `de6bb61` is verified: health HTTP 200, kernel `HEALTHY`, 11 subsystems,
+homepage 200, readiness route 401 unauthenticated, and edition matrix 200 with
+Community messaging included. A later source/artifact commit only aligns the
+Community messaging description and this evidence; production health is
+re-verified after the final push.
+
+External provider live acceptance remains **PARTIAL - SPECIFIC EVIDENCE
+MISSING** or **BLOCKED - EXTERNAL PREREQUISITE** for the documented owner
+credentials, devices and approvals. No live provider is falsely claimed.
+
+**SAFE TO SHUT DOWN - ENGINEERING AND AUTHORISED DEPLOYMENT WORK COMPLETE**

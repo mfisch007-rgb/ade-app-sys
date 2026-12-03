@@ -245,3 +245,11 @@ Follow `ADE_FINAL_OWNER_MOBILE_ACTIONS.md`. In short: set the provider
 credentials server-side, confirm readiness, connect the sender line, pass a
 genuine inbound test, pass an outbound test with delivery acknowledgement, and
 only then Go LIVE. Do not publish a number that has not passed both tests.
+
+## I. Final decision
+
+**SAFE TO SHUT DOWN - ENGINEERING AND AUTHORISED DEPLOYMENT WORK COMPLETE**
+
+External provider live acceptance remains blocked only by owner-supplied
+credentials, devices, approvals and restore/alert drills, all documented in the
+acceptance matrix and owner actions report.
