@@ -32,24 +32,33 @@ Privileged browser state is session-scoped and never persisted in localStorage. 
 
 ## AWBULI WhatsApp (hybrid)
 
-Live WhatsApp messaging is a Pro commercial capability and fails closed:
-`Community` keeps the local AWBULI ledger but live transport is denied until
-the tenant resolves to `TRIAL`, `PAID`, or `ENTERPRISE` through
-`CommercialEntitlement`.
+AWBULI messaging is included in every edition, including Community. Live
+delivery still requires owner-supplied provider credentials, an enabled
+provider gate, a genuine inbound test, an outbound test with provider delivery
+acknowledgement, and a session in the LIVE state. Entitlement alone is never
+presented as live connectivity.
+
+The `AWBULI_WHATSAPP` provider gate is registered and enabled automatically
+once the configured credentials pass the existing syntactic verification. An
+owner-suspended gate is never overridden. Set
+`ADE_AWBULI_AUTO_PROVIDER_GATE=0` to require explicit owner enablement.
 
 Two server-side connection methods are supported from the admin control plane:
 
-- **Mobile linked device** - scan the QR or enter the generated pairing code
-  in WhatsApp → Settings → Linked devices. Local auth material lives under
-  `auth/` (gitignored) and is never returned by the API.
-- **Business API** - Meta Cloud API credentials are read only from server
-  environment variables. Register the webhook
+- **Business API (recommended)** - Meta Cloud API credentials are read only
+  from server environment variables. Register the webhook
   `https://<host>/api/v1/webhooks/whatsapp/provider`; GET challenges and POST
   payloads are signature/token verified before AWBULI ingestion.
+- **Mobile linked device (optional, unofficial)** - opt in with
+  `ADE_WHATSAPP_MOBILE_ENABLED=1`, then scan the QR or enter the generated
+  pairing code in WhatsApp Settings, Linked devices. Local auth material lives
+  under `auth/` (gitignored) and is never returned by the API.
 
 Neither method claims LIVE on pairing alone. A session must pass a real
 inbound test through AWBULI, an outbound test with provider delivery
-acknowledgement, the provider gate, and health re-confirmation.
+acknowledgement, the provider gate, and health re-confirmation. The admin
+Providers page and `GET /api/v1/system/readiness` show the exact missing
+requirement and the next owner action.
 
 Config names and owner actions are documented in `.env.example`,
 `ADE_FINAL_OWNER_MOBILE_ACTIONS.md`, and
@@ -67,7 +76,8 @@ npm run build:community
 ## Local production-like start
 
 1. Copy `.env.example` to `.env`.
-2. Set `ADE_ADMIN_PIN` to a secret value.
+2. Generate and set `ADE_ADMIN_PIN_HASH` with
+   `node scripts/generate-admin-pin-hash.mjs`.
 3. Start with `npm start`.
 4. Open `http://localhost:3000`.
 

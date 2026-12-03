@@ -73,6 +73,7 @@ export class WhatsAppSessionService {
     providerGate = null,
     providerGateId = "AWBULI_WHATSAPP",
     entitlements = null,
+    ensureProviderGate = null,
     env = process.env,
     deliveryPollMs = 15000,
     deliveryPollIntervalMs = 400,
@@ -89,6 +90,7 @@ export class WhatsAppSessionService {
     this.providerGate = providerGate;
     this.providerGateId = String(providerGateId || "AWBULI_WHATSAPP");
     this.entitlements = entitlements;
+    this.ensureProviderGate = typeof ensureProviderGate === "function" ? ensureProviderGate : null;
     this.env = env;
     this.deliveryPollMs = Math.max(0, Number(deliveryPollMs) || 0);
     this.deliveryPollIntervalMs = Math.max(50, Number(deliveryPollIntervalMs) || 400);
@@ -198,6 +200,19 @@ export class WhatsAppSessionService {
       allowed,
       reason: allowed ? null : "PROVIDER_GATE_NOT_ENABLED"
     };
+  }
+
+  async _ensureProviderActivation({ tenantScope = "default", accountId = null } = {}) {
+    if (!this.ensureProviderGate) return null;
+    try {
+      return await this.ensureProviderGate({ tenantScope, accountId });
+    } catch (error) {
+      return {
+        success: false,
+        status: "FAILED — ACTION AVAILABLE",
+        reason: error?.code || "PROVIDER_ACTIVATION_FAILED"
+      };
+    }
   }
 
   async _entitlement({ tenantScope = "default", accountId = null } = {}) {
@@ -347,6 +362,7 @@ export class WhatsAppSessionService {
     if (number.tenantScope !== scope) throw fail("NUMBER_TENANT_MISMATCH");
     if (number.state === "DISABLED") throw fail("NUMBER_DISABLED");
     if (!number.verification) throw fail("NUMBER_NOT_VERIFIED", "verify sender metadata before pairing");
+    await this._ensureProviderActivation({ tenantScope: scope, accountId });
 
     let pairingMethod;
     let phoneHint = null;
@@ -844,6 +860,7 @@ export class WhatsAppSessionService {
       throw fail("TESTS_NOT_PASSED", "genuine inbound and outbound tests must both pass first");
     }
     await this._entitlement({ tenantScope: session.tenantScope, accountId });
+    await this._ensureProviderActivation({ tenantScope: session.tenantScope, accountId });
     const gate = this._providerGateState(session);
     if (!gate.allowed) throw fail(gate.reason || "PROVIDER_GATE_NOT_ENABLED");
     const adapter = await this._getAdapter();
@@ -1065,6 +1082,7 @@ export class WhatsAppSessionService {
       throw fail("SESSION_NOT_RECONNECTABLE", session.state);
     }
     await this._entitlement({ tenantScope: session.tenantScope, accountId });
+    await this._ensureProviderActivation({ tenantScope: session.tenantScope, accountId });
     const adapter = await this._getAdapter();
     const reconnected = await adapter.reconnect({
       sessionId: session.id,

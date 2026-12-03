@@ -9,8 +9,8 @@ function fail(code, detail) {
 }
 
 function connectionOf(input = {}) {
-  const value = String(input.connection || WHATSAPP_CONNECTIONS.MOBILE).trim().toUpperCase();
-  return Object.values(WHATSAPP_CONNECTIONS).includes(value) ? value : WHATSAPP_CONNECTIONS.MOBILE;
+  const value = String(input.connection || WHATSAPP_CONNECTIONS.BUSINESS_API).trim().toUpperCase();
+  return Object.values(WHATSAPP_CONNECTIONS).includes(value) ? value : WHATSAPP_CONNECTIONS.BUSINESS_API;
 }
 
 export class HybridWhatsAppAdapter {

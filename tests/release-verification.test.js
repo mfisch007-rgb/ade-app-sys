@@ -41,6 +41,8 @@ test("community build produces verified artifact", () => {
     /^\.env($|\.)/,
     /^\.opencode(?:[-_.]|$)/,
     /^\.ade_(storage|capability_store|session_revocations|feedback_queue)/,
+    /^src\/queue(\/|$)/,
+    /^workers(\/|$)/,
     /^ade_audit_persistence\./,
     /^logs?\.(txt|log)$/,
     /\.(pem|key|p12|pfx|crt|cer|der)$/i,

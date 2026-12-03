@@ -31,7 +31,7 @@ export function commercialTierRank(tier) {
   return { COMMUNITY: 0, TRIAL: 1, PAID: 2, ENTERPRISE: 3 }[String(tier).toUpperCase()] ?? 0;
 }
 
-const CAPABILITY_PRODUCT = Object.freeze({
+export const CAPABILITY_PRODUCT = Object.freeze({
   messaging: "AWBULI",
   branches: "PROCARTA",
   customers: "PROCARTA",
@@ -42,14 +42,14 @@ const CAPABILITY_PRODUCT = Object.freeze({
   automation: "PROCARTA"
 });
 
-const COMMERCIAL_GATES = Object.freeze({
+export const COMMERCIAL_GATES = Object.freeze({
   users: { COMMUNITY: 3, TRIAL: 10, PAID: 50, ENTERPRISE: Infinity },
   organizationalUnits: { COMMUNITY: 1, TRIAL: 3, PAID: 20, ENTERPRISE: Infinity },
   workflows: { COMMUNITY: 2, TRIAL: 10, PAID: 100, ENTERPRISE: Infinity },
   automation: { COMMUNITY: false, TRIAL: true, PAID: true, ENTERPRISE: true },
   integrations: { COMMUNITY: false, TRIAL: true, PAID: true, ENTERPRISE: true },
   apiUsage: { COMMUNITY: 100, TRIAL: 1000, PAID: 50000, ENTERPRISE: Infinity },
-  messaging: { COMMUNITY: false, TRIAL: true, PAID: true, ENTERPRISE: true },
+  messaging: { COMMUNITY: true, TRIAL: true, PAID: true, ENTERPRISE: true },
   advancedAnalytics: { COMMUNITY: false, TRIAL: false, PAID: true, ENTERPRISE: true },
   operationalAssessments: { COMMUNITY: 1, TRIAL: 5, PAID: 50, ENTERPRISE: Infinity },
   documentProcessing: { COMMUNITY: 5, TRIAL: 50, PAID: 1000, ENTERPRISE: Infinity },

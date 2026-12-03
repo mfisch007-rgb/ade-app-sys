@@ -1,0 +1,123 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { SystemReadinessCentre, READINESS_STATUS } from "../src/ops/SystemReadinessCentre.js";
+
+function fakes({ gate = null, sessions = [], businessConfigured = false } = {}) {
+  return {
+    editionPolicy: {
+      getEdition: () => "COMMUNITY",
+      getEditionBadge: () => ({ edition: "COMMUNITY" })
+    },
+    commercialEntitlement: {
+      snapshot: () => ({
+        edition: "COMMUNITY",
+        commercialTier: "COMMUNITY",
+        gates: { messaging: true, automation: false, integrations: false, advancedAnalytics: false },
+        limits: { maxDailyCases: 50 }
+      })
+    },
+    providerGate: {
+      get: () => gate
+    },
+    whatsappSessions: {
+      configurationStatus: async () => ({
+        adapters: {
+          BUSINESS_API: {
+            configured: businessConfigured,
+            hasVerifyToken: businessConfigured,
+            apiVersion: "v23.0"
+          },
+          MOBILE: { enabled: false, official: false }
+        }
+      }),
+      list: () => sessions
+    },
+    whatsappNumbers: { summary: () => ({ total: 1, active: 1 }) },
+    paymentService: { availability: () => ({ showPayment: false, state: "DISABLED" }) },
+    emailConnector: { status: () => ({ provider: "RESEND", configured: true }) },
+    venueRegistry: { list: () => [{ id: "VENUE-1" }] },
+    aviatorEngine: { getStatus: () => ({ mode: "ANALYTICS_ONLY", predictsNextCrash: false }) },
+    browser: { serverless: false },
+    eventBus: { getMetrics: () => ({ totalEvents: 12 }) },
+    storageConfigured: true
+  };
+}
+
+function env(extra = {}) {
+  return {
+    VERCEL_ENV: "production",
+    ADE_ADMIN_PIN_HASH: "hash-present",
+    ADE_BACKUP_VERIFIED: "1",
+    ADE_STORAGE_PROVIDER: "supabase",
+    ...extra
+  };
+}
+
+function centre(options) {
+  return new SystemReadinessCentre({ env: env(), ...fakes(options) });
+}
+
+test("readiness waits for provider credentials without claiming live messaging", async () => {
+  const readiness = await centre().build({ tenantScope: "tenant-a" });
+  const awbuli = readiness.entries.find((entry) => entry.id === "messaging.awbuli");
+  assert.equal(awbuli.status, READINESS_STATUS.WAITING_CREDENTIALS);
+  assert.equal(awbuli.configured, false);
+  assert.equal(awbuli.validated, false);
+  assert.equal(awbuli.mandatory, true);
+  assert.match(awbuli.ownerAction, /ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID/);
+  assert.equal(readiness.overall.status, READINESS_STATUS.WAITING_CREDENTIALS);
+});
+
+test("readiness only reports LIVE AND VERIFIED after a genuine live session", async () => {
+  const readiness = await centre({
+    gate: { state: "ENABLED", configPresent: { credentials: true } },
+    businessConfigured: true,
+    sessions: [{
+      id: "WAS-1",
+      state: "LIVE",
+      connection: "BUSINESS_API",
+      tests: { inbound: { passed: true }, outbound: { passed: true } }
+    }]
+  }).build({ tenantScope: "tenant-a" });
+  const awbuli = readiness.entries.find((entry) => entry.id === "messaging.awbuli");
+  assert.equal(awbuli.status, READINESS_STATUS.LIVE);
+  assert.equal(awbuli.validated, true);
+  assert.equal(awbuli.ownerAction, null);
+  assert.equal(readiness.overall.status, READINESS_STATUS.READY);
+  assert.equal(readiness.overall.liveVerifiedCount, 1);
+});
+
+test("readiness respects owner suspension and never resumes automatically", async () => {
+  const readiness = await centre({
+    gate: { state: "SUSPENDED", configPresent: { credentials: true } },
+    businessConfigured: true
+  }).build({ tenantScope: "tenant-a" });
+  const awbuli = readiness.entries.find((entry) => entry.id === "messaging.awbuli");
+  assert.equal(awbuli.status, READINESS_STATUS.WAITING_OWNER);
+  assert.equal(awbuli.autoResume, false);
+  assert.match(awbuli.ownerAction, /owner suspended/i);
+});
+
+test("readiness is automatically configuring when credentials exist but the gate is not enabled", async () => {
+  const readiness = await centre({
+    gate: { state: "VERIFIED", configPresent: { credentials: true } },
+    businessConfigured: true
+  }).build({ tenantScope: "tenant-a" });
+  const awbuli = readiness.entries.find((entry) => entry.id === "messaging.awbuli");
+  assert.equal(awbuli.status, READINESS_STATUS.AUTOMATIC);
+  assert.equal(awbuli.autoResume, true);
+});
+
+test("readiness never leaks secret values", async () => {
+  const readiness = await new SystemReadinessCentre({
+    env: env({
+      ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID: "123",
+      ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN: "super-secret-token",
+      ADE_WHATSAPP_BUSINESS_APP_SECRET: "super-secret-app-secret"
+    }),
+    ...fakes()
+  }).build({ tenantScope: "tenant-a" });
+  const serialized = JSON.stringify(readiness);
+  assert.equal(serialized.includes("super-secret-token"), false);
+  assert.equal(serialized.includes("super-secret-app-secret"), false);
+});

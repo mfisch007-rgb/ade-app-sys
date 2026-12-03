@@ -104,15 +104,16 @@ export class BaileysWhatsAppAdapter {
   }
 
   enabled() {
-    return String(this.env.ADE_WHATSAPP_MOBILE_ENABLED || "1") !== "0";
+    return String(this.env.ADE_WHATSAPP_MOBILE_ENABLED || "0") === "1";
   }
 
   configurationStatus() {
     return {
       enabled: this.enabled(),
+      official: false,
       authRoot: this.authRoot,
       pairing: ["QR", "PHONE_NUMBER"],
-      note: "Linked-device pairing requires the owner phone to scan the QR or enter the pairing code."
+      note: "Unofficial linked-device pairing (Baileys). Opt in with ADE_WHATSAPP_MOBILE_ENABLED=1; official Meta Cloud API is preferred for production."
     };
   }
 

@@ -66,20 +66,25 @@ function setup(entitlements, { accountId = null } = {}) {
   return { sessions, numberId: added.id, accountId };
 }
 
-test("AWBULI messaging authority denies Community and allows Trial", async () => {
+test("AWBULI messaging authority includes Community without granting unrelated paid gates", async () => {
   const community = createAwbuliMessagingEntitlementCheck({
     commercialEntitlement: new CommercialEntitlement({ editionPolicy: edition("COMMUNITY") })
   });
-  const denied = await community({ tenantScope: "tenant-a", accountId: "operator-1" });
-  assert.equal(denied.allowed, false);
-  assert.equal(denied.tier, "COMMUNITY");
+  const allowed = await community({ tenantScope: "tenant-a", accountId: "operator-1" });
+  assert.equal(allowed.allowed, true);
+  assert.equal(allowed.tier, "COMMUNITY");
 
   const trial = createAwbuliMessagingEntitlementCheck({
     commercialEntitlement: new CommercialEntitlement({ editionPolicy: edition("PILOT") })
   });
-  const allowed = await trial({ tenantScope: "tenant-a", accountId: "operator-1" });
-  assert.equal(allowed.allowed, true);
-  assert.equal(allowed.tier, "TRIAL");
+  const trialAllowed = await trial({ tenantScope: "tenant-a", accountId: "operator-1" });
+  assert.equal(trialAllowed.allowed, true);
+  assert.equal(trialAllowed.tier, "TRIAL");
+
+  const lens = new CommercialEntitlement({ editionPolicy: edition("COMMUNITY") });
+  assert.equal(lens.check({ capability: "messaging" }).allowed, true);
+  assert.equal(lens.check({ capability: "automation" }).allowed, false);
+  assert.equal(lens.check({ capability: "integrations" }).allowed, false);
 });
 
 test("AWBULI messaging authority fails closed without an authority or on errors", async () => {

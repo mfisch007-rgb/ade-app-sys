@@ -1,218 +1,247 @@
 # ADE Final Engineering Closeout
 
-Date: 2026-12-02
+Date: 2026-12-03
 Repository: `F:\ADE-APP-SYS` (`mfisch007-rgb/ade-app-sys`, branch `main`)
-Starting HEAD: `9d78e5a67e65f6f05c33824e33cc7a98c2c3a53f`
-Scope: local completion directive; no production deployment, no credential
-collection, no destructive git or database operations.
+Reconciled starting HEAD: `9207a1633bcb3608b77b0bddcc3ee4e051da1539`
+Production host: Vercel project `ade-apex-community` (`https://ade-apex-community.vercel.app`)
+Final commit and deployment identifiers are recorded in
+`ADE_FULL_ACCEPTANCE_EVIDENCE_MATRIX.md` after the authorised deployment.
 
 ## A. Outcome
 
-Local implementation, hardening, and verification are complete. The handover
-includes a fail-closed live-messaging entitlement, hybrid mobile/Business
-WhatsApp adapters, tenant-scoped session routes, admin QR/code UI, webhook
-verification, tests, and release artifact refresh.
+The repository-side work is complete for the current scope. This closeout
+reconciles and preserves the prior AWBULI hybrid work and adds:
 
-Live WhatsApp connectivity is **not verified**. No real QR was scanned, no real
-message was sent, and no Meta Cloud API credentials were available. The system
-therefore makes no claim of live WhatsApp or trading connectivity. Owner actions
-are in `ADE_FINAL_OWNER_MOBILE_ACTIONS.md`.
+- Community-included AWBULI messaging with automatic provider-gate activation
+  when owner-supplied credentials are present.
+- A single edition capability matrix generated from the existing
+  `EditionPolicy` and `CommercialEntitlement` authorities.
+- A central `SystemReadinessCentre` and authenticated readiness API/UI.
+- Explicit official-first WhatsApp policy: Meta Cloud API is the default;
+  Baileys linked-device support is opt-in and labelled unofficial.
+- Targeted regression coverage for provider activation, edition transitions,
+  readiness truthfulness, queue/load behaviour and backup restoration.
+- The mandatory evidence reports listed in Section 13 of the directive.
 
-## B. Preserved starting state
+Live WhatsApp, live trading, bookmaker/gaming provider execution and external
+payment settlement are **not claimed**. Those require owner credentials,
+provider approval, a phone/device or a real external account. The application
+reports the exact missing prerequisite instead of claiming connectivity.
 
-- Starting HEAD matched `9d78e5a`, and local `main` was synchronised with
-  `origin/main`.
-- Pre-existing runtime edits `.ade_capability_store.json` and
-  `data/audit_ledger.json` were left intact and are not part of the reviewed
-  source change set.
-- Local-only/untracked handoff ZIPs, `auth/`, `src/queue/`, `workers/`, `node`,
-  and `debug.log` were preserved. Git ignore rules were added for `auth/`,
-  `/node`, and `debug.log`; no local-only file was deleted.
-- No `git reset`, `git clean`, `git stash`, force push, blanket `git add`, or
-  destructive checkout/restore was used.
-- Legacy `src/whatsapp/whatsappClient.js` and `src/routes/whatsapp.js` remain
-  broken and unmounted; the canonical AWBULI session integration was used
-  instead.
+## B. Preserved starting state and local-only work
+
+- `main` was reconciled with `origin/main` at `9207a16` before changes.
+- Pre-existing runtime edits to `.ade_capability_store.json`,
+  `data/audit_ledger.json` and `data/runtime-config/admin.json` are runtime
+  evidence/state and are not part of the reviewed source commit.
+- Local-only handoff ZIPs, `auth/`, `src/queue/`, `workers/`, `node` and
+  `debug.log` are preserved. They are not committed. The root `src/queue/` and
+  `workers/` files are incomplete local experiments that duplicate the
+  canonical kernel queue/event infrastructure and require Redis/Bull packages
+  that are not dependencies; they are deliberately not adopted and are
+  excluded from the release archive.
+- No `git reset`, `git clean`, `git stash`, force push, blanket `git add`,
+  database recreation or destructive checkout/restore was used.
+- The canonical kernel, EventBus, EventSchemaRegistry, SecurityGate,
+  CapabilityRegistry, DecisionEngine, identity, entitlement and audit services
+  were reused, not duplicated.
 
 ## C. Completed engineering changes
 
-### C1. Entitlement bypass fixed
+### C1. Community, Pro and Enterprise capability continuity
 
-- Added `src/commerce/AwbuliMessagingEntitlement.js`.
-- Resolves the runtime tier through `CommercialEntitlement.resolveRuntimeTier`
-  and then calls `CommercialEntitlement.check({ capability: "messaging" })`.
-- Community is denied by the canonical `COMMERCIAL_GATES.messaging` policy;
-  TRIAL/PAID/ENTERPRISE can pass.
-- Missing authority returns `ENTITLEMENT_AUTHORITY_UNAVAILABLE`; a thrown check
-  returns `ENTITLEMENT_CHECK_FAILED`. Both fail closed. An explicit denial keeps
-  its canonical reason and is not overwritten.
-- `src/app.js` now wires this authority into `awbuliMessaging` instead of
-  passing an unconditional `allowed: true`.
+- `src/commerce/CommercialEntitlement.js`
+  - Community messaging gate is now included.
+  - Capability/product and gate tables are exported for reconciliation.
+- `src/commerce/EditionCapabilityMatrix.js`
+  - Read-only matrix over `EditionPolicy` and `CommercialEntitlement`.
+  - Records edition limits, kernel capabilities, commercial gates, Community
+    messaging policy and non-destructive upgrade/downgrade rules.
+- `scripts/generate-edition-matrix.mjs`
+  - Reproducible `ADE_EDITION_CAPABILITY_MATRIX.json` / `.md` generation.
+- `src/app.js`
+  - `AWBULI_MESSAGING` Community feature default reconciled to the commercial
+    gate.
+  - `GET /api/v1/commerce/edition-matrix` exposes the matrix.
+- `tests/edition-capability-matrix.test.js`
+  - Proves Community messaging inclusion does not grant automation,
+    integrations or advanced analytics.
+  - Proves Community -> Pilot -> Professional -> Enterprise -> Professional ->
+    Community transitions preserve tenant cases, sessions, provider gates and
+    administrative grant history while gates follow policy.
 
-### C2. Hybrid WhatsApp session layer
+### C2. Automatic AWBULI activation policy
 
-- `src/awbuli/WhatsAppSessionService.js`:
-  - tenant guards on read and mutation paths;
-  - `MOBILE` / `BUSINESS_API` connection propagation to every adapter call;
-  - linked number must match the registered sender line
-    (`LINKED_NUMBER_MISMATCH`);
-  - pairing QR/code hints are memory-only, never persisted;
-  - inbound/outbound preparation, provider webhook ingestion, delivery polling,
-    reconnect, suspend/disconnect, and graceful `shutdown()`;
-  - public configuration status exposes environment variable names and
-    configured booleans, never secret values.
-- `src/awbuli/WhatsAppSessionAdapter.js`: built-in hybrid adapter is the default;
-  an external adapter module still takes precedence; built-in resolution can be
-  disabled with `ADE_WHATSAPP_BUILTIN_ADAPTER=0`.
-- `src/awbuli/HybridWhatsAppAdapter.js`: routes `MOBILE` to Baileys and
-  `BUSINESS_API` to the Meta adapter.
-- `src/awbuli/BaileysWhatsAppAdapter.js`: lazy imports, per-session auth
-  directories, QR data URL and pairing-code generation, inbound/status tracking,
-  outbound delivery polling, reconnect/disconnect, local auth revocation on
-  disconnect. Injectable socket factory/dependencies make it unit-testable.
-- `src/awbuli/BusinessWhatsAppAdapter.js`: Meta Cloud API configuration from
-  server environment, `X-Hub-Signature-256` HMAC verification over the raw body,
-  idempotent webhook receipts, GET challenge verification, send/delivery status,
-  inbound-test preparation, reconnect/health. Missing credentials fail closed.
-- `src/ingestion/WhatsAppNumberRegistry.js`: added `matchesNumber()` fingerprint
-  verification for the adapter-confirmed number.
-- `src/server.js`: adapter shutdown is included in graceful process shutdown.
-- `.env.example`, `README.md`: hybrid configuration and operator flow documented.
-- `public/admin/index.html`: connection selector, QR `<img>` and pairing-code
-  display, polling while verifying, refresh/new QR/code controls, prepare/verify
-  inbound test, outbound test, and connection column.
+- `src/awbuli/AwbuliProviderActivation.js`
+  - Detects Meta Cloud API first, then an owner-operated AWBULI bridge.
+  - Reads presence/shape only; never returns or logs secret values.
+  - Registers the `AWBULI_WHATSAPP` provider seam if absent.
+  - Configures, syntactically verifies and enables the gate when credentials
+    are present.
+  - Never overrides an owner `SUSPENDED` gate.
+  - `ADE_AWBULI_AUTO_PROVIDER_GATE=0` disables automatic activation.
+- `src/awbuli/WhatsAppSessionService.js`
+  - Runs the activation policy before pairing, Go LIVE and reconnect.
+- `src/app.js`
+  - Runs activation at boot and awaits it during kernel readiness.
+- `src/awbuli/HybridWhatsAppAdapter.js`
+  - Official Business API is the default; Mobile/Baileys is opt-in.
+- `src/awbuli/BaileysWhatsAppAdapter.js`
+  - `ADE_WHATSAPP_MOBILE_ENABLED` now defaults to disabled (`0`).
+  - Status is explicitly labelled unofficial.
+- `tests/awbuli-provider-activation.test.js`
+  - Auto-register/verify/enable, missing credentials, owner suspension,
+    explicit disable, secret non-disclosure and official-first default.
 
-### C3. API surface
+### C3. Central System Readiness and Configuration Centre
 
-Tenant-aware session lifecycle routes were updated, and these additive routes
-were added:
+- `src/ops/SystemReadinessCentre.js`
+  - Consolidates platform, edition, storage, authentication, commerce,
+    payments, AWBULI/Meta/BSP, trading, gaming, Aviator, browser/network,
+    email, queues/workers, deployment, backups and monitoring.
+  - Separates configured from validated; only a genuine live session becomes
+    `LIVE AND VERIFIED`.
+  - Produces one overall status without hiding individual failures.
+  - Never reads secret values and never performs network calls.
+- `src/app.js`
+  - `GET /api/v1/system/readiness` and `/api/v1/admin/system/readiness`
+    (L2 authenticated).
+- `public/admin/index.html`
+  - Providers page renders the readiness summary, per-requirement status,
+    mandatory/optional scope and next owner action.
+- `tests/system-readiness-centre.test.js`
+  - Credentials waiting, live-only verification, owner suspension, automatic
+    configuration, and secret non-disclosure.
 
-- `GET  /api/v1/admin/awbuli/provider-config`
-- `GET  /api/v1/admin/awbuli/sessions/:id/pairing`
-- `POST /api/v1/admin/awbuli/sessions/:id/pairing/refresh`
-- `POST /api/v1/admin/awbuli/sessions/:id/test/inbound/prepare`
-- `GET  /api/v1/webhooks/whatsapp/provider` (challenge)
-- `POST /api/v1/webhooks/whatsapp/provider` (signed ingestion)
+### C4. AWBULI official and optional unofficial transport
 
-Error codes map to appropriate HTTP statuses for entitlement denial, tenant
-mismatch, missing authority, number mismatch, and provider configuration errors.
+The prior verified work is preserved:
 
-### C4. Dependencies and artifact
+- `src/awbuli/BusinessWhatsAppAdapter.js` - Meta Cloud API, webhook challenge,
+  HMAC-SHA256 verification, idempotent receipts, send/status handling.
+- `src/awbuli/BaileysWhatsAppAdapter.js` - optional linked-device QR/pairing
+  code, per-session auth directory, reconnect/disconnect, lazy imports.
+- `src/awbuli/WhatsAppSessionService.js` - tenant isolation, inbound/outbound
+  proof, delivery acknowledgement, Go LIVE, publish, suspend and shutdown.
+- `src/awbuli/WhatsAppSessionAdapter.js` - built-in hybrid adapter with an
+  external adapter override.
+- `src/app.js` - session lifecycle routes and signed provider webhook routes.
+- `public/admin/index.html` - QR/pairing display, provider configuration and
+  readiness surface.
 
-- Added and locked `@whiskeysockets/baileys@^7.0.0` (installed stable 7.0.0,
-  avoiding the reported 7.0.0-rc.9 spoofing advisory) and `qrcode@^1.5.4`.
-- `npm ls --depth=0` confirmed both direct dependencies are present.
-- `npm run verify:release` rebuilt the tracked Community artifact:
-  - `dist/ade-community-edition.zip`: 22,305,719 bytes
-  - SHA-256: `fba16e7e1af00e006b9913ef45ad836e9df956d069c972824ed31cf84269c8c9`
-  - `dist/build-manifest.json` updated; its commit SHA records the starting HEAD
-    (`9d78e5a`), consistent with the repository's existing build-then-commit
-    convention.
+### C5. Trading, Forex, binary, bookmaker, gaming and Aviator
 
-## D. Tests and verification evidence
+No replacement of the existing intelligence was performed. The canonical
+engines, adapters, paper execution, risk controls and truthful labels are
+preserved. Repository evidence remains in:
 
-- Baseline suite before changes: 869 passing.
-- Final `npm test`: **881 passing, 0 failing** (12 new tests:
-  6 entitlement, 6 adapter), including the previously flaky HTTP lifecycle test.
-- `npm run validate`: **13/13, 100%** (kernel boot, stores, events, workflow,
-  telemetry, failure isolation, deterministic missing dependency, shutdown,
-  restart).
-- `npm run verify:release`: **3/3 passed**, including Community artifact build.
-- Inline admin script syntax validated; server boot is exercised by tests.
-- New adapter tests use fake fetch/socket dependencies, so they verify adapter
-  logic and fail-closed behavior, not WhatsApp/Meta availability.
+- `src/trading/FounderSignalEngine.js`
+- `src/trading/MarketDataAdapter.js`, `MarketDataRegistry.js`
+- `src/trading/VenueRegistry.js`, `SignalQualityGate.js`
+- `src/trading/AviatorAnalyticsEngine.js`, `AviatorHistoryStore.js`
+- `src/trading/SportsDataBus.js`
+- `src/trading/adapters/*` (FBS, Pocket Option, IQ Option, Expert Option,
+  BetPawa, BetKing, Bet9ja, SportyBet, WebSocket transport)
+- `tests/trading-paper.test.js`, `trading-hardening.test.js`,
+  `market-adapters.test.js`, `binary-broker-truthfulness.test.js`,
+  `venue-verification.test.js`, `recovery-lab-closure.test.js`.
 
-### Transient `ECONNRESET` remediation
+Live venue execution remains unavailable without an approved provider and
+credentials. No simulated price, signal or paper result is reported as a live
+trade.
 
-`tests/security/g18-14-http-lifecycle.test.mjs` previously assumed a hardcoded
-ephemeral port could be rebound and fetched immediately. It now:
+### C6. Browser, SSID and network integration
 
-- reserves a deterministic free port with `node:net`;
-- waits for readiness using `AbortSignal.timeout(1000)` rather than an
-  ungoverned fetch.
+The existing owner-controlled browser service is preserved:
 
-The test passed in the final full suite; the transient `ECONNRESET` was not
-reproduced. No global retry was added to production code.
+- `src/browser/PersonalBrowserService.js` - serverless detection, per-owner
+  profile isolation, approved URL launch, idle timeout, audit and shutdown.
+- Trading adapters that support operator-configured SSID (Pocket Option, IQ
+  Option) remain provider-gated and are never used without explicit owner
+  configuration. Secrets are redacted from settings and logs.
+
+No Wi-Fi password, browser cookie, SSID or session value was committed or
+exposed.
+
+### C7. Operational infrastructure and security
+
+- Existing kernel EventBus, OfflineQueueEngine, workflow engine, telemetry,
+  rate limiter, atomic storage, Supabase adapter and graceful shutdown are
+  preserved and tested.
+- `tests/load-and-backup.test.js` proves bounded queue concurrency (250 tasks),
+  bounded load-harness concurrency (200 workflows at max 25) and runtime
+  configuration backup/restore without data loss.
+- Security evidence remains in `tests/security/*`, `tests/gate7-tenant-isolation.test.js`,
+  `tests/security/g18-14-http-lifecycle.test.mjs` and the full suite.
+- `npm audit --audit-level=high` reports 0 vulnerabilities.
+
+### C8. Documentation and configuration truth
+
+- `README.md`, `.env.example` and the owner actions report now state the
+  Community messaging policy and official-first WhatsApp order.
+- The readiness guide, acceptance matrix, edition matrix, provider register
+  and production risk report are updated from the actual final state.
+
+## D. Validation evidence
+
+Executed on 2026-12-03:
+
+| Command | Result |
+| --- | --- |
+| `npm test` | 898 passing, 0 failing, 7 suites (249.5s), exit 0 |
+| `npm run validate` | 13/13, 100% |
+| `npm run build:edition-matrix` | success |
+| `npm audit --audit-level=high` | 0 vulnerabilities |
+| `npm run verify:release` | 3/3, community artifact built and inspected |
+
+The test runner uses an isolated temporary sandbox and fails if protected
+runtime files or the git working tree mutate during the run.
 
 ## E. Security review
 
-- CLI/test-only entitlements cannot be forged into live approval: live transport
-  still requires the canonical commercial authority plus provider gate and health
-  states.
-- Tenant-scoped session lookup prevents cross-tenant pairing, send, reconnect, or
-  disconnect.
-- Webhook POST requires valid HMAC over the raw body before ingestion; duplicate
+- Tenant-scoped session lookup prevents cross-tenant pairing, send, reconnect
+  and disconnect.
+- Provider webhooks require HMAC verification over the raw body; duplicate
   provider event IDs are ignored.
-- QR payloads, pairing codes, auth state, access tokens, app secrets, and signing
-  secrets are not returned by API responses or persisted in the runtime config.
-- Raw phone numbers remain masked/fingerprinted in status/log contexts.
-- No secret was added to a tracked file; `.env.example` contains names and
-  placeholders only.
-- Rate limiting remains in place on the admin/session surface; the provider
-  webhook deliberately relies on signature verification and provider retry
-  semantics rather than the low public request budget.
+- QR payloads, pairing codes, auth state, access tokens, app secrets and
+  signing secrets are not returned by API responses or persisted in runtime
+  configuration.
+- Readiness reports credential names and presence booleans only.
+- Automatic provider activation is auditable, never overrides owner
+  suspension, and cannot grant unrelated paid capabilities.
+- No secret was added to a tracked file.
 
-## F. Trading / editions reconciliation
+## F. Limitations and external prerequisites
 
-The audit confirmed the existing truthful presentation rather than requiring new
-trading code:
+1. Live WhatsApp requires owner-supplied Meta Cloud API credentials or an
+   authorised phone/device for Baileys. None were available in this
+   environment.
+2. Meta webhook delivery was not exercised end to end without a public
+   credential-backed app.
+3. No live trading, binary, bookmaker, gaming or Aviator provider account was
+   available. Those surfaces remain paper/catalog/provider-gated.
+4. Paystack settlement was not exercised; payments remain optional and
+   disabled unless configured.
+5. External uptime monitoring and a provider restore drill remain owner
+   actions unless already configured in the hosting account.
+6. Baileys is unofficial and carries account-restriction risk; it is disabled
+   by default.
 
-- Trading/Forex/binary/bookmaker/gaming/Aviator surfaces retain
-  simulated/educational labels and provider-gated live paths.
-- Existing truthfulness/hardening tests remain in the suite: binary broker
-  truthfulness, market adapters, trading hardening, identity routes, paper
-  trading, and venue verification.
-- No live venue connectivity is claimed; no credentials were added.
+## G. Rollback
 
-## G. Limitations and external blockers
+- Source: revert the reviewed commit or redeploy the previous Vercel
+  deployment. No database migration or destructive schema change is part of
+  this work.
+- Configuration: unset the AWBULI environment variables and restart. Set
+  `ADE_WHATSAPP_MOBILE_ENABLED=0` to keep linked-device support off.
+- Provider gate: an owner can suspend the gate; automatic activation will not
+  override that decision.
+- Release artifact: restore the prior `dist/ade-community-edition.zip` and
+  `dist/build-manifest.json` from the previous commit if required.
 
-1. Real QR/pairing against WhatsApp servers requires the owner phone and explicit
-   authorisation; not performed here.
-2. Real Business API verification requires Meta Cloud API credentials, a public
-   HTTPS webhook, and provider-side delivery; not available here.
-3. End-to-end webhook delivery from Meta was not exercised.
-4. Mobile linked-device support uses the unofficial Baileys multi-device
-   protocol, with account-restriction risk accepted by the owner before go-live.
-5. AWBULI live messaging remains denied in Community by policy; an owner/admin
-   must grant AWBULI TRIAL/PAID/ENTERPRISE before pairing can succeed. A Founder
-   cannot self-grant (`SELF_GRANT_FORBIDDEN`); use another Admin/Founder or an
-   explicit PILOT/PROFESSIONAL pilot deployment.
-6. Live delivery evidence (`DELIVERED`/`READ`) is required by the service; an
-   accepted send alone does not reach LIVE.
-7. The `AWBULI_WHATSAPP` provider gate must be separately registered, verified,
-   and ENABLED; otherwise Go LIVE fails with `PROVIDER_GATE_NOT_ENABLED`.
-8. This environment does not prove production hosting, DNS/TLS, or remote
-   provider behavior.
+## H. Owner next steps
 
-## H. Repository / release state
-
-- Review and commit are limited to the intended source, test, dependency,
-  documentation, ignore, and release-artifact files.
-- Local runtime files (`.ade_capability_store.json`, `data/audit_ledger.json`),
-  handoff ZIPs, `src/queue/`, `workers/`, and auth material must remain outside
-  the commit.
-- A safe push to `origin main` is attempted only after the reviewed commit. If
-  GitHub authentication is unavailable, the push is reported as failed rather
-  than bypassed or forced.
-
-## I. Rollback
-
-- Source rollback: revert the reviewed commit (or redeploy the previous commit).
-  No database migration or destructive schema change is part of this work.
-- Configuration rollback: unset the AWBULI WhatsApp/Meta environment variables
-  and restart; built-in adapters then report configuration unavailable and fail
-  closed. Set `ADE_WHATSAPP_BUILTIN_ADAPTER=0` to disable built-ins.
-- Session rollback: disconnect/publish-off the WhatsApp session and remove the
-  linked device in WhatsApp; local `auth/` material can then be cleared.
-- The rebuilt `dist/` artifact can be restored from the prior commit if the new
-  artifact is not the desired release candidate.
-
-## J. Next steps for release owner
-
-1. Follow `ADE_FINAL_OWNER_MOBILE_ACTIONS.md` to grant entitlement and perform
-   the real mobile or Business API verification.
-2. Confirm the deployed server has the expected environment names and public
-   webhook URL.
-3. Keep the session below LIVE until inbound and outbound delivery tests pass.
-4. Record exact provider evidence and any failure in the operational log; do not
-   convert simulated or catalog state into a live claim.
+Follow `ADE_FINAL_OWNER_MOBILE_ACTIONS.md`. In short: set the provider
+credentials server-side, confirm readiness, connect the sender line, pass a
+genuine inbound test, pass an outbound test with delivery acknowledgement, and
+only then Go LIVE. Do not publish a number that has not passed both tests.

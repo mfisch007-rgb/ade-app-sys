@@ -1,0 +1,984 @@
+{
+  "generatedAt": "2026-12-03T10:29:22.935Z",
+  "sourceAuthorities": [
+    "src/core/EditionPolicy.js",
+    "src/commerce/CommercialEntitlement.js"
+  ],
+  "editionOrder": [
+    "DEMO",
+    "COMMUNITY",
+    "PILOT",
+    "PROFESSIONAL",
+    "ENTERPRISE",
+    "SYSTEM"
+  ],
+  "editions": [
+    {
+      "edition": "DEMO",
+      "commercialTier": "COMMUNITY",
+      "commercialRank": 0,
+      "label": "DEMO",
+      "limits": {
+        "maxDailyCases": 10,
+        "maxConcurrentStreams": 1,
+        "maxActiveAssets": 2,
+        "aiProvidersAllowed": false,
+        "externalIntegrations": false,
+        "productionCredentials": false,
+        "destructiveOperations": false,
+        "persistentState": "session",
+        "label": "DEMO"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": false,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": false,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": 3,
+        "organizationalUnits": 1,
+        "workflows": 2,
+        "automation": false,
+        "integrations": false,
+        "apiUsage": 100,
+        "messaging": true,
+        "advancedAnalytics": false,
+        "operationalAssessments": 1,
+        "documentProcessing": 5,
+        "externalConnectors": 0,
+        "telemetry": true,
+        "branches": 3,
+        "aiWorkers": 2,
+        "customers": 100,
+        "fieldTasks": 100
+      }
+    },
+    {
+      "edition": "COMMUNITY",
+      "commercialTier": "COMMUNITY",
+      "commercialRank": 0,
+      "label": "COMMUNITY EDITION",
+      "limits": {
+        "maxDailyCases": 50,
+        "maxConcurrentStreams": 2,
+        "maxActiveAssets": 3,
+        "aiProvidersAllowed": true,
+        "externalIntegrations": false,
+        "productionCredentials": false,
+        "destructiveOperations": false,
+        "persistentState": "durable",
+        "label": "COMMUNITY EDITION"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": false,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": false,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": 3,
+        "organizationalUnits": 1,
+        "workflows": 2,
+        "automation": false,
+        "integrations": false,
+        "apiUsage": 100,
+        "messaging": true,
+        "advancedAnalytics": false,
+        "operationalAssessments": 1,
+        "documentProcessing": 5,
+        "externalConnectors": 0,
+        "telemetry": true,
+        "branches": 3,
+        "aiWorkers": 2,
+        "customers": 100,
+        "fieldTasks": 100
+      }
+    },
+    {
+      "edition": "PILOT",
+      "commercialTier": "TRIAL",
+      "commercialRank": 1,
+      "label": "PILOT",
+      "limits": {
+        "maxDailyCases": 200,
+        "maxConcurrentStreams": 5,
+        "maxActiveAssets": 10,
+        "aiProvidersAllowed": true,
+        "externalIntegrations": true,
+        "productionCredentials": false,
+        "destructiveOperations": false,
+        "persistentState": "durable",
+        "label": "PILOT"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": false,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": 10,
+        "organizationalUnits": 3,
+        "workflows": 10,
+        "automation": true,
+        "integrations": true,
+        "apiUsage": 1000,
+        "messaging": true,
+        "advancedAnalytics": false,
+        "operationalAssessments": 5,
+        "documentProcessing": 50,
+        "externalConnectors": 2,
+        "telemetry": true,
+        "branches": 10,
+        "aiWorkers": 10,
+        "customers": 1000,
+        "fieldTasks": 1000
+      }
+    },
+    {
+      "edition": "PROFESSIONAL",
+      "commercialTier": "PAID",
+      "commercialRank": 2,
+      "label": "PROFESSIONAL",
+      "limits": {
+        "maxDailyCases": 1000,
+        "maxConcurrentStreams": 10,
+        "maxActiveAssets": 50,
+        "aiProvidersAllowed": true,
+        "externalIntegrations": true,
+        "productionCredentials": true,
+        "destructiveOperations": false,
+        "persistentState": "durable",
+        "label": "PROFESSIONAL"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": false,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": 50,
+        "organizationalUnits": 20,
+        "workflows": 100,
+        "automation": true,
+        "integrations": true,
+        "apiUsage": 50000,
+        "messaging": true,
+        "advancedAnalytics": true,
+        "operationalAssessments": 50,
+        "documentProcessing": 1000,
+        "externalConnectors": 20,
+        "telemetry": true,
+        "branches": 100,
+        "aiWorkers": 100,
+        "customers": 50000,
+        "fieldTasks": 50000
+      }
+    },
+    {
+      "edition": "ENTERPRISE",
+      "commercialTier": "ENTERPRISE",
+      "commercialRank": 3,
+      "label": "ENTERPRISE",
+      "limits": {
+        "maxDailyCases": null,
+        "maxConcurrentStreams": null,
+        "maxActiveAssets": null,
+        "aiProvidersAllowed": true,
+        "externalIntegrations": true,
+        "productionCredentials": true,
+        "destructiveOperations": true,
+        "persistentState": "durable",
+        "label": "ENTERPRISE"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": null,
+        "organizationalUnits": null,
+        "workflows": null,
+        "automation": true,
+        "integrations": true,
+        "apiUsage": null,
+        "messaging": true,
+        "advancedAnalytics": true,
+        "operationalAssessments": null,
+        "documentProcessing": null,
+        "externalConnectors": null,
+        "telemetry": true,
+        "branches": null,
+        "aiWorkers": null,
+        "customers": null,
+        "fieldTasks": null
+      }
+    },
+    {
+      "edition": "SYSTEM",
+      "commercialTier": "ENTERPRISE",
+      "commercialRank": 3,
+      "label": "SYSTEM",
+      "limits": {
+        "maxDailyCases": null,
+        "maxConcurrentStreams": null,
+        "maxActiveAssets": null,
+        "aiProvidersAllowed": true,
+        "externalIntegrations": true,
+        "productionCredentials": true,
+        "destructiveOperations": true,
+        "persistentState": "durable",
+        "label": "SYSTEM"
+      },
+      "kernelCapabilities": {
+        "PING": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Kernel health ping"
+        },
+        "PUBLIC_INFO": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Public platform information"
+        },
+        "WATCH_ASSET": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Subscribe to asset stream"
+        },
+        "TELEMETRY_SSE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Live telemetry stream"
+        },
+        "UNIVERSAL_AI_GATEWAY": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Universal AI prompt dispatch"
+        },
+        "MULTI_STREAM": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "PRO",
+          "description": "Multi-stream operations"
+        },
+        "SYSTEM_HEALTH": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "System health diagnostic"
+        },
+        "SYSTEM_SHUTDOWN": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "ENTERPRISE",
+          "description": "Controlled system shutdown"
+        },
+        "CASE_CREATE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Create a case via universal intake"
+        },
+        "CASE_PROCESS": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Process a case through decision engine"
+        },
+        "CASE_EXECUTE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "FREE",
+          "description": "Execute workflow for a case"
+        },
+        "FEEDBACK_SUBMIT": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Submit feedback on ADE operations"
+        },
+        "DEMO_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED",
+          "tier": "FREE",
+          "description": "Run a guided demonstration workflow"
+        },
+        "MEDIA_GENERATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "PRO",
+          "description": "Generate media assets via provider registry"
+        },
+        "MEDIA_ORCHESTRATE": {
+          "available": true,
+          "executionMode": "SIMULATED_IN_DEMO",
+          "tier": "ENTERPRISE",
+          "description": "Orchestrate media campaign production"
+        },
+        "PILOT_INTAKE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register pilot interest or qualification"
+        },
+        "PARTNER_REGISTRATION": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Register as a partner or integration"
+        },
+        "PROCARTA_EXECUTE": {
+          "available": true,
+          "executionMode": "LIVE",
+          "tier": "FREE",
+          "description": "Execute a Procarta business-process analysis slice"
+        }
+      },
+      "commercialGates": {
+        "users": null,
+        "organizationalUnits": null,
+        "workflows": null,
+        "automation": true,
+        "integrations": true,
+        "apiUsage": null,
+        "messaging": true,
+        "advancedAnalytics": true,
+        "operationalAssessments": null,
+        "documentProcessing": null,
+        "externalConnectors": null,
+        "telemetry": true,
+        "branches": null,
+        "aiWorkers": null,
+        "customers": null,
+        "fieldTasks": null
+      }
+    }
+  ],
+  "commercialTiers": [
+    "COMMUNITY",
+    "TRIAL",
+    "PAID",
+    "ENTERPRISE"
+  ],
+  "capabilityProducts": {
+    "messaging": {
+      "product": "AWBULI",
+      "commercialGate": "messaging",
+      "includedIn": [
+        "DEMO",
+        "COMMUNITY",
+        "PILOT",
+        "PROFESSIONAL",
+        "ENTERPRISE",
+        "SYSTEM"
+      ]
+    },
+    "branches": {
+      "product": "PROCARTA",
+      "commercialGate": "branches",
+      "includedIn": []
+    },
+    "customers": {
+      "product": "PROCARTA",
+      "commercialGate": "customers",
+      "includedIn": []
+    },
+    "fieldTasks": {
+      "product": "PROCARTA",
+      "commercialGate": "fieldTasks",
+      "includedIn": []
+    },
+    "aiWorkers": {
+      "product": "PROCARTA",
+      "commercialGate": "aiWorkers",
+      "includedIn": []
+    },
+    "operationalAssessments": {
+      "product": "PROCARTA",
+      "commercialGate": "operationalAssessments",
+      "includedIn": []
+    },
+    "workflows": {
+      "product": "PROCARTA",
+      "commercialGate": "workflows",
+      "includedIn": []
+    },
+    "automation": {
+      "product": "PROCARTA",
+      "commercialGate": "automation",
+      "includedIn": [
+        "PILOT",
+        "PROFESSIONAL",
+        "ENTERPRISE",
+        "SYSTEM"
+      ]
+    }
+  },
+  "communityMessaging": {
+    "capability": "messaging",
+    "product": "AWBULI",
+    "included": true,
+    "includedInEveryEdition": true,
+    "liveDeliveryRequires": [
+      "owner-supplied provider credentials",
+      "provider gate ENABLED after syntactic verification",
+      "genuine inbound test",
+      "outbound test with provider acknowledgement",
+      "session LIVE"
+    ],
+    "note": "Community includes AWBULI messaging entitlement. Entitlement is not live connectivity."
+  },
+  "boundaries": {
+    "messagingDoesNotGrantAutomation": true,
+    "messagingDoesNotGrantIntegrations": true,
+    "messagingDoesNotGrantAdvancedAnalytics": true
+  },
+  "upgradeDowngrade": {
+    "policy": "NON_DESTRUCTIVE",
+    "preservedData": [
+      "tenants and users",
+      "organizational units",
+      "cases and workflows",
+      "AWBULI numbers and sessions",
+      "provider gates and decision trails",
+      "audit ledger and telemetry evidence"
+    ],
+    "downgradeEffect": "Capability gates close. Existing data is retained and re-accessible after upgrade.",
+    "destructiveDeletion": false
+  },
+  "frontendBackendAgreement": {
+    "messaging": true,
+    "note": "Commercial gate and AWBULI_MESSAGING feature default are reconciled to the same Community inclusion."
+  },
+  "truthBoundary": "Availability is policy. Execution mode and provider gates decide what is actually live."
+}

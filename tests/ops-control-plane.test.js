@@ -195,6 +195,16 @@ test("16+17 — founder/admin route exposes controls; anonymous cannot mutate", 
   assert.ok(inv.inventory.total > 10);
   assert.ok(inv.checklist.total > 0);
   assert.ok(inv.inventory.knobs.every((k) => k.id && k.status && k.nextHumanAction !== undefined));
+  assert.equal((await call(null, "GET", "/api/v1/system/readiness")).success !== true, true);
+  const readiness = await call(auth, "GET", "/api/v1/system/readiness");
+  assert.equal(readiness.success, true);
+  assert.ok(readiness.readiness.entries.length > 10);
+  assert.ok(readiness.readiness.entries.some((entry) => entry.id === "messaging.awbuli"));
+  assert.ok(readiness.readiness.entries.some((entry) => entry.id === "deployment.domain_ssl"));
+  const matrix = await call(auth, "GET", "/api/v1/commerce/edition-matrix");
+  assert.equal(matrix.success, true);
+  assert.equal(matrix.matrix.communityMessaging.included, true);
+  assert.equal(matrix.matrix.communityMessaging.includedInEveryEdition, true);
   const states = await call(auth, "GET", "/api/v1/connect/channel-states");
   assert.equal(states.success, true);
   assert.equal(states.channels.find((c) => c.id === "WEB").state, "AVAILABLE");

@@ -110,6 +110,7 @@ import { CapabilityRecordStore } from "./capabilities/CapabilityRecordStore.js";
 import { ProviderGate } from "./ingestion/ProviderGate.js";
 import { WhatsAppNumberRegistry } from "./ingestion/WhatsAppNumberRegistry.js";
 import { buildKnobInventory, buildHumanChecklist, deriveChannelReadiness } from "./ops/OperationalKnobInventory.js";
+import { SystemReadinessCentre } from "./ops/SystemReadinessCentre.js";
 import { VenueRegistry } from "./trading/VenueRegistry.js";
 import { ADAPTER_CLASSES } from "./trading/adapters/index.js";
 import { TradingEntitlements } from "./trading/TradingEntitlements.js";
@@ -134,6 +135,7 @@ import { AwbuliChannelAdapter } from "./injection/AwbuliChannelAdapter.js";
 import { AwbuliTransportRegistry } from "./awbuli/AwbuliTransportRegistry.js";
 import { AwbuliMessagingService } from "./awbuli/AwbuliMessagingService.js";
 import { WhatsAppSessionService } from "./awbuli/WhatsAppSessionService.js";
+import { ensureAwbuliProviderGate } from "./awbuli/AwbuliProviderActivation.js";
 import { resolveWhatsAppSessionAdapter } from "./awbuli/WhatsAppSessionAdapter.js";
 import { OperationalIntelligencePipeline } from "./injection/OperationalIntelligencePipeline.js";
 import { TestBusinessAdapter } from "./ingestion/InjectionAdapter.js";
@@ -147,6 +149,7 @@ import WebhookApiAdapter from "./injection/WebhookApiAdapter.js";
 import ExternalConnectorModel from "./injection/ExternalConnectorModel.js";
 import PaymentService from "./payments/PaymentService.js";
 import CommercialEntitlement from "./commerce/CommercialEntitlement.js";
+import { buildEditionCapabilityMatrix } from "./commerce/EditionCapabilityMatrix.js";
 import AccessAdministration, { ACCESS_PRODUCTS } from "./commerce/AccessAdministration.js";
 import DataGovernance from "./governance/DataGovernance.js";
 import ConnectPlatformsBoard from "./connect/ConnectPlatformsBoard.js";
@@ -577,8 +580,19 @@ const whatsappSessions = new WhatsAppSessionService({
   resolveAdapter: (options = {}) => resolveWhatsAppSessionAdapter({ ...options, store: runtimeConfig }),
   entitlements: {
     check: createAwbuliMessagingEntitlementCheck({ commercialEntitlement })
-  }
+  },
+  ensureProviderGate: (options = {}) => ensureAwbuliProviderGate({ providerGate, env: process.env, ...options })
 });
+const awbuliProviderActivation = ensureAwbuliProviderGate({
+  providerGate,
+  env: process.env,
+  tenantScope: "default"
+}).catch((error) => ({
+  success: false,
+  state: "UNKNOWN",
+  status: "FAILED — ACTION AVAILABLE",
+  reason: error?.code || "AWBULI_AUTO_ACTIVATION_FAILED"
+}));
 const documentIntake = new DocumentIntakeService({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const webhookApiAdapter = new WebhookApiAdapter({ connectionManager, secrets, eventBus: kernel?.eventBus });
 const externalConnectors = new ExternalConnectorModel({ providerGate, connectionManager, eventBus: kernel?.eventBus });
@@ -677,6 +691,22 @@ const notificationEngine = new ProductNotificationEngine({ eventBus: kernel?.eve
 // notification architecture). Single instance; server routes only; the key
 // is never exposed to client bundles or logs.
 const emailConnector = new ResendEmailConnector();
+const systemReadiness = new SystemReadinessCentre({
+  env: process.env,
+  editionPolicy,
+  commercialEntitlement,
+  providerGate,
+  whatsappSessions,
+  whatsappNumbers,
+  awbuliMessaging,
+  paymentService,
+  emailConnector,
+  venueRegistry,
+  aviatorEngine,
+  browser: personalBrowser,
+  storageConfigured: (() => { try { return isDurableOperational(); } catch { return false; } })(),
+  eventBus: kernel?.eventBus
+});
 const engagementOrchestrator = new EngagementOrchestrator({
   caseManager,
   partnerRegistry: partners,
@@ -709,9 +739,12 @@ const procartaCapability = registerProcartaCapability({
 
 // Canonical Kernel Readiness
 const kernelReady =
-  kernel && typeof kernel.boot === "function"
+  (kernel && typeof kernel.boot === "function"
     ? kernel.boot()
-    : Promise.resolve();
+    : Promise.resolve()).then(async (bootResult) => {
+      try { await awbuliProviderActivation; } catch {}
+      return bootResult;
+    });
 // Memory Log Buffer & Central Logging Pipeline
 const systemLogs = [
   { time: new Date().toISOString(), tag: "[KERNEL]", message: "ADE-APEX Enterprise Operating System booted." },
@@ -1774,6 +1807,17 @@ app.get('/api/v1/admin/ops-inventory', security.requireLevel(2), (req, res) => {
     res.json({ success: true, inventory, checklist: buildHumanChecklist(inventory), tenant });
   } catch (error) { res.status(500).json({ success: false, error: "OPS_INVENTORY_FAILED" }); }
 });
+
+const systemReadinessHandler = async (req, res) => {
+  try {
+    const readiness = await systemReadiness.build({ tenantScope: _govTenant(req) });
+    res.json({ success: true, readiness });
+  } catch (error) {
+    res.status(500).json({ success: false, error: "SYSTEM_READINESS_FAILED" });
+  }
+};
+app.get('/api/v1/system/readiness', security.requireLevel(2), systemReadinessHandler);
+app.get('/api/v1/admin/system/readiness', security.requireLevel(2), systemReadinessHandler);
 
 app.get('/api/v1/admin/whatsapp-numbers', security.requireLevel(2), (req, res) => {
   try { res.json({ success: true, numbers: whatsappNumbers.list({ tenantScope: req.query.tenant || null }) }); }
@@ -3002,6 +3046,10 @@ app.get('/api/v1/commerce/entitlement', (req, res) => {
   try { res.json({ success: true, ...commercialEntitlement.snapshot({ tenantScope: req.query.tenant || "default" }) }); }
   catch (e) { res.status(500).json({ success: false, error: "ENTITLEMENT_READ_FAILED" }); }
 });
+app.get('/api/v1/commerce/edition-matrix', (req, res) => {
+  try { res.json({ success: true, matrix: buildEditionCapabilityMatrix() }); }
+  catch (e) { res.status(500).json({ success: false, error: "EDITION_MATRIX_READ_FAILED" }); }
+});
 app.get('/api/v1/account/runtime-entitlement', security.requireLevel(1), async (req, res) => {
   try {
     const tenantScope = runtimeCommercialScope(req);
@@ -3557,7 +3605,7 @@ const DEFAULT_FEATURES = [
   { name: "FEEDBACK_INTELLIGENCE", edition: "COMMUNITY", available: true, requiresExternal: false, requiresPayment: false, dependencies: [], description: "Feedback collection and pattern analysis" },
   { name: "DEMO_SCENARIOS", edition: "COMMUNITY", available: true, requiresExternal: false, requiresPayment: false, dependencies: [], description: "Guided demonstration scenarios" },
   { name: "MARKET_INTELLIGENCE", edition: "COMMUNITY", available: false, requiresExternal: true, requiresPayment: false, dependencies: [], description: "Market data and trading analysis" },
-  { name: "AWBULI_MESSAGING", edition: "COMMUNITY", available: false, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AWBULI messaging automation" },
+  { name: "AWBULI_MESSAGING", edition: "COMMUNITY", available: true, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AWBULI messaging automation (provider credentials required for live delivery)" },
   { name: "AI_PROVIDER_GATEWAY", edition: "PRO", available: false, requiresExternal: true, requiresPayment: false, dependencies: [], description: "AI provider integration (Gemini/Groq/DeepSeek)" },
   { name: "ADVANCED_REPORTING", edition: "PRO", available: false, requiresExternal: false, requiresPayment: true, dependencies: [], description: "Advanced reporting and analytics" },
   { name: "CUSTOM_INTEGRATIONS", edition: "ENTERPRISE", available: false, requiresExternal: false, requiresPayment: true, dependencies: [], description: "Custom integration development" },
@@ -5543,5 +5591,5 @@ app.get("*", (req, res) => {
   res.send(`<!DOCTYPE html><html><head><title>ADE-APEX EOS</title></head><body><h1>ADE-APEX ENTERPRISE OS OPERATIONAL</h1></body></html>`);
 });
 
-export { app, kernel, kernelReady, storageProvider, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser };
+export { app, kernel, kernelReady, storageProvider, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
 export default app;

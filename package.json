@@ -13,6 +13,7 @@
     "test:e2e:install": "playwright install chromium firefox webkit",
     "validate": "node src/cli/ade-validate.js",
     "build:community": "node scripts/build-community.mjs",
+    "build:edition-matrix": "node scripts/generate-edition-matrix.mjs",
     "verify:release": "node tests/release-verification.test.js"
   },
   "dependencies": {

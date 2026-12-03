@@ -16,6 +16,8 @@ for (const file of [artifact, manifestPath]) if (fs.existsSync(file)) fs.rmSync(
 function gitSha() { try { return execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch { return "UNAVAILABLE"; } }
 function excluded(full, name) {
   const rel = path.relative(root, full).replace(/\\/g, "/");
+  if (rel === "src/queue" || rel.startsWith("src/queue/")) return true;
+  if (rel === "workers" || rel.startsWith("workers/")) return true;
   if (rel === "data" || rel.startsWith("data/")) return true;
   if (rel === "auth" || rel.startsWith("auth/")) return true;
   if (rel === "node" || rel === "node.exe") return true;
