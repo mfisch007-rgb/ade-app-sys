@@ -1589,3 +1589,12 @@ body > main#app .pill.bad { border: 1px solid rgba(239,59,82,.35); }
   body > main#app button,
   body > #config-modal button { transition: none !important; }
 }
+
+
+/* ADE APEX — admin sticky navigation offsets */
+@media (max-width: 720px) {
+  body > .tabs { top: 104px; }
+}
+@media (max-width: 480px) {
+  body > .tabs { top: 116px; }
+}
