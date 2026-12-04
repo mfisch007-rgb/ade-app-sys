@@ -133,6 +133,9 @@ export class PocketOptionAdapter extends MarketDataAdapter {
       if (buf.length > 500) buf.shift();
       this._candleBuffer.set(key, buf);
     }
+    this.state.lastDataAt = new Date().toISOString();
+    this.state.recordsReceived += candles.length;
+    this._setDataState("DATA_FLOWING");
     this._publish("MARKET_DATA_RECEIVED", { providerId: this.providerId, type: "CANDLES", count: candles.length });
   }
 
@@ -144,6 +147,11 @@ export class PocketOptionAdapter extends MarketDataAdapter {
       const ask = Number(quote?.ask ?? quote?.price ?? quote?.value);
       if (!symbol || !Number.isFinite(bid) || !Number.isFinite(ask)) continue;
       this._quoteBuffer.set(symbol, { symbol, bid, ask, spread: Math.abs(ask - bid), timestamp: quote?.time ?? quote?.timestamp ?? Date.now(), source: "POCKET_OPTION_WEBSOCKET" });
+    }
+    if (this._quoteBuffer.size) {
+      this.state.lastDataAt = new Date().toISOString();
+      this.state.recordsReceived += quotes.length;
+      this._setDataState("DATA_FLOWING");
     }
     this._publish("MARKET_DATA_RECEIVED", { providerId: this.providerId, type: "QUOTES", count: quotes.length });
   }
