@@ -3839,7 +3839,15 @@ app.post('/api/v1/trading/analyze', security.requireLevel(2), (req, res) => {
     const body = req.body || {};
     const kind = String(body.kind || "FOREX").toUpperCase();
     const result = kind === "BINARY"
-      ? signalEngine.analyzeBinary(body)
+      ? signalEngine.analyzeBinary({
+        ...body,
+        defense: {
+          ...(body.defense && typeof body.defense === "object" && !Array.isArray(body.defense) ? body.defense : {}),
+          // Binary anti-manipulation checks are a server-side safety boundary;
+          // callers may tune existing thresholds but cannot disable enforcement.
+          enforce: true
+        }
+      })
       : signalEngine.analyzeForex(body);
     // Standard signal architecture: configurable quality scoring. Callers may
     // pass minConfidence (0-1, e.g. 0.8 for an 80%+ filter); the gate verdict
