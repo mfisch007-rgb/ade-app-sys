@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const css = fs.readFileSync(new URL("../public/ade-design-system.css", import.meta.url), "utf8");
@@ -103,4 +105,12 @@ test("ADE design system: responsive and reduced-motion contracts remain present"
     assert.ok(css.includes(marker), `missing responsive/accessibility marker: ${marker}`);
   }
   assert.ok(css.includes("min-height: 42px"));
+});
+
+
+test("ADE production storage diagnostic: script syntax is valid without contacting production", () => {
+  const scriptPath = fileURLToPath(new URL("../scripts/verify-production-storage.mjs", import.meta.url));
+  assert.doesNotThrow(() => {
+    execFileSync(process.execPath, ["--check", scriptPath], { stdio: "pipe" });
+  });
 });
