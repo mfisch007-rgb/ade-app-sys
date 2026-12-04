@@ -108,6 +108,13 @@ test("ADE design system: responsive and reduced-motion contracts remain present"
 });
 
 
+test("ADE design system: admin content is width-contained and dark identity text remains readable", () => {
+  assert.ok(css.includes("body > main#app.grid > *"));
+  assert.ok(css.includes("body > main#app.grid table"));
+  assert.ok(css.includes('[data-theme="dark"] .app .topMottoLine'));
+  assert.ok(css.includes('[data-theme="dark"] .app .topIdentity .idSub'));
+});
+
 test("ADE production storage diagnostic: script syntax is valid without contacting production", () => {
   const scriptPath = fileURLToPath(new URL("../scripts/verify-production-storage.mjs", import.meta.url));
   assert.doesNotThrow(() => {

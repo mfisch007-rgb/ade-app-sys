@@ -54,6 +54,9 @@ test.describe.serial("Founder console journey", () => {
     await expect(publicCard.locator("img")).toBeVisible();
     await expect(publicCard.getByRole("link", { name: "Read more" })).toHaveAttribute("href", "https://example.com/e2e-announcement");
     await expect(publicCard.getByRole("link", { name: "+2348031234567" })).toHaveAttribute("href", /wa\.me\/2348031234567/);
+    // The public WhatsApp link lives inside the AWBULI status modal, not on the homepage.
+    await page.getByTestId("awbuli-status-link").click();
+    await expect(page.getByTestId("awbuli-entry")).toBeVisible();
     await expect(page.getByTestId("awbuli-click-to-chat")).toBeVisible();
     await expect(page.getByTestId("awbuli-click-to-chat")).toHaveAttribute("href", /wa\.me\/2348031234567\?text=START/);
     expect(pageErrors).toEqual([]);
