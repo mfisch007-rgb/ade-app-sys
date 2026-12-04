@@ -707,7 +707,7 @@ function App(){
  }catch(e){notify(e.message)}};
   const doPaperExecute=async()=>{try{
    if(!tradeResult||!String(tradeResult.state||'').startsWith('CONFIRMED'))throw new Error('SIGNAL_NOT_CONFIRMED: analyze first and execute only CONFIRMED signals.');
-   const r=await api('/api/v1/trading/paper',{method:'POST',body:JSON.stringify({signal:tradeResult,riskAmount:tradeResult.riskAmount||0,executionMode:'PAPER',executionStyle:tradeForm.executionStyle||'MANUAL'})});
+   const r=await api('/api/v1/trading/paper',{method:'POST',body:JSON.stringify({signal:tradeResult,riskAmount:tradeResult.riskAmount||0,executionMode:'PAPER',executionStyle:tradeForm.executionStyle||'MANUAL',minConfidencePercent:Number(tradeForm.minConfidencePercent??60),maxConfidencePercent:Number(tradeForm.maxConfidencePercent??100)})});
    if(r){notify('Paper position opened ('+(tradeForm.executionStyle||'MANUAL')+'): '+((r.position&&r.position.id)||''));const lg=await api('/api/v1/trading/ledger');if(lg)setTradeLedger(lg.positions||[])}
   }catch(e){notify(e.message)}};
   const doBacktest=async()=>{try{
