@@ -148,6 +148,87 @@ export class AviatorAnalyticsEngine {
 
     const mults = hs.map(h => h.multiplier);
     const n = mults.length;
+
+    // Descriptive colour/timing analysis uses only explicit fields supplied by
+    // the source. ADE does not invent pink/blue/red thresholds or infer a
+    // provider's visual legend from multiplier values.
+    const colorGroups = new Map();
+    let unlabelledColorRounds = 0;
+    for (const row of hs) {
+      const rawColor = row.raw && typeof row.raw === "object"
+        ? (row.raw.color ?? row.raw.colour ?? row.raw.multiplierColor ?? null)
+        : null;
+      const color = typeof rawColor === "string" ? rawColor.trim().toUpperCase().slice(0, 32) : "";
+      if (!color) { unlabelledColorRounds += 1; continue; }
+      const group = colorGroups.get(color) || [];
+      group.push(row.multiplier);
+      colorGroups.set(color, group);
+    }
+    const colorFrequency = [...colorGroups.entries()]
+      .map(([color, values]) => ({
+        color,
+        count: values.length,
+        percentage: +(values.length / n * 100).toFixed(2),
+        meanMultiplier: +(values.reduce((a, b) => a + b, 0) / values.length).toFixed(4),
+        maxMultiplier: +Math.max(...values).toFixed(4)
+      }))
+      .sort((a, b) => b.count - a.count || a.color.localeCompare(b.color));
+    const colorTransitions = {};
+    for (let i = 1; i < hs.length; i += 1) {
+      const colorOf = (row) => {
+        const raw = row.raw && typeof row.raw === "object"
+          ? (row.raw.color ?? row.raw.colour ?? row.raw.multiplierColor ?? null)
+          : null;
+        return typeof raw === "string" ? raw.trim().toUpperCase().slice(0, 32) : "";
+      };
+      const from = colorOf(hs[i - 1]), to = colorOf(hs[i]);
+      if (!from || !to) continue;
+      const key = `${from}→${to}`;
+      colorTransitions[key] = (colorTransitions[key] || 0) + 1;
+    }
+    const durations = hs.map((row) => {
+      const raw = row.raw && typeof row.raw === "object"
+        ? (row.raw.flightDurationMs ?? row.raw.roundDurationMs ?? row.raw.durationMs ?? row.raw.elapsedMs)
+        : null;
+      const value = num(raw);
+      return value !== null && value >= 0 && value <= 3600000 ? value : null;
+    }).filter((value) => value !== null).sort((a, b) => a - b);
+    const medianOf = (values) => {
+      if (!values.length) return null;
+      const mid = Math.floor(values.length / 2);
+      return values.length % 2 ? values[mid] : (values[mid - 1] + values[mid]) / 2;
+    };
+    const durationP95 = durations.length ? durations[Math.min(durations.length - 1, Math.floor(durations.length * 0.95))] : null;
+    const roundIntervals = [];
+    for (let i = 1; i < hs.length; i += 1) {
+      if (hs[i - 1].t !== null && hs[i].t !== null) {
+        const interval = hs[i].t - hs[i - 1].t;
+        if (interval >= 0 && interval <= 3600000) roundIntervals.push(interval);
+      }
+    }
+    roundIntervals.sort((a, b) => a - b);
+    const intervalP95 = roundIntervals.length ? roundIntervals[Math.min(roundIntervals.length - 1, Math.floor(roundIntervals.length * 0.95))] : null;
+    const observedPatterns = {
+      colorFrequency: {
+        suppliedColorRounds: n - unlabelledColorRounds,
+        unlabelledRounds: unlabelledColorRounds,
+        byColor: colorFrequency,
+        transitions: colorTransitions,
+        note: "Provider-supplied colour labels only. No colour thresholds are inferred and frequency is not a next-round prediction."
+      },
+      flightDuration: {
+        observedRounds: durations.length,
+        meanMs: durations.length ? +(durations.reduce((a, b) => a + b, 0) / durations.length).toFixed(1) : null,
+        medianMs: medianOf(durations),
+        p95Ms: durationP95,
+        note: "Durations are reported only when supplied by the source."
+      },
+      roundIntervals: {
+        observedIntervals: roundIntervals.length,
+        medianMs: medianOf(roundIntervals),
+        p95Ms: intervalP95
+      }
+    };
     const sorted = [...mults].sort((a, b) => a - b);
     const sum = mults.reduce((a, b) => a + b, 0);
     const mean = sum / n;
@@ -247,6 +328,7 @@ export class AviatorAnalyticsEngine {
         ? `ANALYZED: ${n} supplied crashes analysed. This is risk education, not a prediction — the next crash remains RNG.`
         : `NO_TRADE: ${!crossVenue.passed ? crossVenue.detail : edgeCheck.detail}`,
       historyCount: n,
+      observedPatterns,
       distribution: {
         mean: +mean.toFixed(4), median: +median.toFixed(4), sd: +sd.toFixed(4), cv: +cv.toFixed(4),
         min: +min.toFixed(4), max: +max.toFixed(4), p50, p95: +p95.toFixed(4),
