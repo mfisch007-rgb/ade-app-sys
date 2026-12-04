@@ -395,7 +395,7 @@ function App(){
  const [diagnostics,setDiagnostics]=useState(null);
  const [attention,setAttention]=useState(null);
  const [tradeStatus,setTradeStatus]=useState(null);
-  const [tradeForm,setTradeForm]=useState({kind:'FOREX',instrument:'EURUSD',marketType:'REGULAR',timeframe:'M5',candles:'',executionStyle:'MANUAL',backtestCandles:'',game:'AVIATOR'});
+  const [tradeForm,setTradeForm]=useState({kind:'FOREX',instrument:'EURUSD',marketType:'REGULAR',timeframe:'M5',candles:'',executionStyle:'MANUAL',minConfidencePercent:60,maxConfidencePercent:100,backtestCandles:'',game:'AVIATOR'});
   const [tradeResult,setTradeResult]=useState(null);
   const [tradeLedger,setTradeLedger]=useState([]);
   const [tradeBacktest,setTradeBacktest]=useState(null);
@@ -701,7 +701,7 @@ function App(){
  const doToggleAgentStatus=async(id,currentStatus)=>{try{const next=currentStatus==='ACTIVE'?'SUSPENDED':'ACTIVE';await api('/api/v1/workforce/agents/'+id,{method:'PATCH',body:JSON.stringify({status:next})});notify(next==='ACTIVE'?'Agent activated':'Agent suspended');const w=await api('/api/v1/workforce');if(w){setWorkforce(w);setAgents(w.agents||[])}}catch(e){notify(e.message)}};
  const doAnalyzeTrade=async()=>{try{
   let candles;try{candles=JSON.parse(tradeForm.candles||'[]')}catch{throw new Error('CANDLES_INVALID: paste a JSON array of {t,o,h,l,c} candles (min 20).')}
-  const body={kind:tradeForm.kind,instrument:tradeForm.instrument,marketType:tradeForm.marketType,timeframe:tradeForm.timeframe,candles,pair:tradeForm.instrument};
+  const body={kind:tradeForm.kind,instrument:tradeForm.instrument,marketType:tradeForm.marketType,timeframe:tradeForm.timeframe,candles,pair:tradeForm.instrument,minConfidencePercent:Number(tradeForm.minConfidencePercent??60),maxConfidencePercent:Number(tradeForm.maxConfidencePercent??100)};
   const r=await api('/api/v1/trading/analyze',{method:'POST',body:JSON.stringify(body)});
   if(r){setTradeResult(r.analysis||null);notify('Analysis complete: '+((r.analysis&&r.analysis.state)||'—'))}
  }catch(e){notify(e.message)}};
@@ -1372,7 +1372,9 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
       h('div',{className:'formRow'},
        h('div',null,h('label',{className:'fieldLabel'},'MARKET TYPE (BINARY)'),h('select',{className:'formInput',value:tradeForm.marketType,onChange:e=>setTradeForm({...tradeForm,marketType:e.target.value})},h('option',{value:'REGULAR'},'REGULAR'),h('option',{value:'OTC'},'OTC'))),
        h('div',null,h('label',{className:'fieldLabel'},'TIMEFRAME'),h('select',{className:'formInput',value:tradeForm.timeframe,onChange:e=>setTradeForm({...tradeForm,timeframe:e.target.value})},h('option',{value:'M1'},'M1'),h('option',{value:'M5'},'M5'),h('option',{value:'M15'},'M15'),h('option',{value:'H1'},'H1'))),
-       h('div',null,h('label',{className:'fieldLabel'},'EXECUTION STYLE'),h('select',{className:'formInput',value:tradeForm.executionStyle,onChange:e=>setTradeForm({...tradeForm,executionStyle:e.target.value})},h('option',{value:'MANUAL'},'MANUAL — signal + you decide'),h('option',{value:'SEMI_AUTO'},'SEMI_AUTO — signal + confirm amount'),h('option',{value:'FULL_AUTO'},'FULL_AUTO — paper only, risk-gated')))
+       h('div',null,h('label',{className:'fieldLabel'},'EXECUTION STYLE'),h('select',{className:'formInput',value:tradeForm.executionStyle,onChange:e=>setTradeForm({...tradeForm,executionStyle:e.target.value})},h('option',{value:'MANUAL'},'MANUAL — signal + you decide'),h('option',{value:'SEMI_AUTO'},'SEMI_AUTO — review and confirm each action'),h('option',{value:'FULL_AUTO'},'FULL_AUTO — requires verified automation and provider'))),
+       h('div',null,h('label',{className:'fieldLabel'},'MINIMUM SIGNAL RATING (%)'),h('input',{className:'formInput',type:'number',min:0,max:100,step:1,value:tradeForm.minConfidencePercent,onChange:e=>setTradeForm({...tradeForm,minConfidencePercent:e.target.value}),title:'Signals below this confidence rating are rejected by the server-side quality gate.'})),
+       h('div',null,h('label',{className:'fieldLabel'},'MAXIMUM SIGNAL RATING (%)'),h('input',{className:'formInput',type:'number',min:0,max:100,step:1,value:tradeForm.maxConfidencePercent,onChange:e=>setTradeForm({...tradeForm,maxConfidencePercent:e.target.value}),title:'Signals above this ceiling are excluded from the selected strategy profile.'}))
       ),
      h('div',null,h('label',{className:'fieldLabel'},'CANDLES JSON [{t,o,h,l,c}...] MIN 20'),h('textarea',{className:'formInput',value:tradeForm.candles,onChange:e=>setTradeForm({...tradeForm,candles:e.target.value}),placeholder:'[{"t":..., "o":1.08, "h":1.081, "l":1.079, "c":1.0805}, ...]',style:{minHeight:90,fontFamily:'ui-monospace,Consolas,monospace',fontSize:11}})),
      h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h('button',{className:'btn primary',onClick:doAnalyzeTrade},'ANALYZE'))
@@ -1567,9 +1569,9 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
   )
  );
 
-   const TAB_FOREX=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'FOREX — Broker Connections & Paper Intelligence'),h('p',null,'Live paper analytics with risk controls. Broker status badges: Connected / Authenticated / Unconfigured. Manual venue configuration via INTEGRATIONS.')), TAB_TRADING());
-   const TAB_BINARY=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'BINARY — Live Feed + Manipulation Shields'),h('p',null,'Tick-stall (15s), 2.5-pip edge, 0.8-pip feed validation. Paper only until VERIFIED broker.')), TAB_TRADING());
-   const TAB_GAMING=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'GAMING — Aviator / Crash Analytics (Educational)'),h('p',null,'Rolling history via AviatorHistoryStore, bustTable + MonteCarlo — not prediction. Paper simulation only.')), h('div',{className:'card'},h('div',{className:'cardBody'}, h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h('button',{className:'btn primary',onClick:()=>window.open('/market-lab','_blank')},'Open Market Lab'),h('button',{className:'btn',onClick:()=>setTab('TRADING')},'Go to Trading')))));
+   const TAB_FOREX=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'FOREX — Broker Connections & Paper Intelligence'),h('p',null,'Provider-backed market data, candles, signal analysis and account status. Live data is shown only after provider verification and fresh records; no synthetic prices or balances.')), TAB_TRADING());
+   const TAB_BINARY=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'BINARY — Live Feed + Manipulation Shields'),h('p',null,'Tick-stall, pip-edge and independent-feed checks protect short-expiry decisions. Live execution requires verified provider support, entitlement and risk approval.')), TAB_TRADING());
+   const TAB_GAMING=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'GAMING — Aviator / Crash Analytics (Educational)'),h('p',null,'Live round ingestion where an authorized source is connected; rolling history, timing, distribution, streak and bankroll-risk analysis. Source freshness is displayed separately; no next-round outcome is guaranteed.')), h('div',{className:'card'},h('div',{className:'cardBody'}, h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h('button',{className:'btn primary',onClick:()=>window.open('/market-lab','_blank')},'Open Market Lab'),h('button',{className:'btn',onClick:()=>setTab('TRADING')},'Go to Trading')))));
    const TAB_LIVE=()=>h('div',{className:'stack'},
     h('div',{className:'sectionHead'},h('h2',null,'LIVE ENGAGEMENT & TRADING PORTAL'),h('p',null,'Direct connectors for Forex, Binary (OTC & Regular), Aviator/Virtual Engine, Soccer & Prediction Feeds and Market Data Comparison — SignalQualityGate + execution gateways. Provider verification, data freshness and execution status load from /api/v1/engagement/live-feeds — no connection is inferred from a registered adapter.')),
     h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'CONNECTORS'),h('span',null,'LIVE FEEDS')),h('div',{className:'cardBody'},
