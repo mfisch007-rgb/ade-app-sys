@@ -2652,29 +2652,75 @@ app.get('/api/v1/engagement/live-feeds', security.requireAuth(), hybridRateLimit
   try {
     const feedState = (venueId) => {
       try {
-        const elig = venueRegistry.liveEligibility?.(venueId);
-        if (elig?.eligible) return { state: "CONNECTED", note: "Live eligible — verified venue", venue: venueId };
-        const v = venueRegistry.get?.(venueId);
-        if (v?.status === "CONFIGURED") return { state: "CONFIGURATION_REQUIRED", note: "Configured — verification pending", venue: venueId };
-        return { state: "CONFIGURATION_REQUIRED", note: elig?.reason || "Configure venue then verify", venue: venueId };
-      } catch (e) { return { state: "CONFIGURATION_REQUIRED", note: e.message, venue: venueId }; }
+        const eligibility = venueRegistry.liveEligibility?.(venueId);
+        const venueVerified = eligibility?.eligible === true;
+        const adapter = marketDataRegistry.getAdapter?.(venueId);
+        const adapterStatus = adapter?.getStatus?.() || null;
+        const lastDataAt = adapterStatus?.lastDataAt || null;
+        const dataAgeMs = lastDataAt ? Date.now() - new Date(lastDataAt).getTime() : null;
+        const dataFresh = Number.isFinite(dataAgeMs) && dataAgeMs >= 0 && dataAgeMs <= 60000;
+        const dataFlowing = adapterStatus?.data === "DATA_FLOWING" && dataFresh;
+        const state = dataFlowing && venueVerified
+          ? "LIVE_DATA_FLOWING"
+          : dataFlowing
+            ? "DATA_FLOWING_UNVERIFIED"
+            : venueVerified
+              ? "PROVIDER_VERIFIED_NO_FRESH_DATA"
+              : "CONFIGURATION_REQUIRED";
+        return {
+          state,
+          badge: state === "LIVE_DATA_FLOWING" ? "LIVE DATA" : state === "DATA_FLOWING_UNVERIFIED" ? "DATA SOURCE UNVERIFIED" : state === "PROVIDER_VERIFIED_NO_FRESH_DATA" ? "VERIFIED · NO FRESH DATA" : "CONNECTION REQUIRED",
+          venue: venueId,
+          providerVerified: venueVerified,
+          connection: adapterStatus?.connection || "NOT_CONNECTED",
+          data: adapterStatus?.data || "UNAVAILABLE",
+          lastDataAt,
+          dataAgeMs: Number.isFinite(dataAgeMs) ? dataAgeMs : null,
+          note: dataFlowing && venueVerified
+            ? "Verified provider and fresh market data are present."
+            : dataFlowing
+              ? "Data is arriving, but venue verification is not satisfied."
+              : venueVerified
+                ? "Venue verification exists, but no fresh data is currently flowing."
+                : eligibility?.reason || "Configure the provider and complete its official verification."
+        };
+      } catch (e) {
+        return { state: "STATUS_UNAVAILABLE", badge: "STATUS UNAVAILABLE", venue: venueId, note: e.message };
+      }
     };
-    const soccer = (() => {
+    const soccerVenue = (() => {
       try {
         const venues = (venueRegistry.list?.() || []).filter((v) => String(v?.kind || "").toUpperCase().includes("SPORT") || /bet|sport/i.test(v?.id || ""));
-        const top = venues[0];
-        if (top) return feedState(top.id);
-        return { state: "CONFIGURATION_REQUIRED", note: "No sports venue configured — add via INTEGRATIONS", venue: "soccer" };
-      } catch (e) { return { state: "CONFIGURATION_REQUIRED", note: e.message, venue: "soccer" }; }
+        return venues[0]?.id || "sportybet";
+      } catch { return "sportybet"; }
     })();
+    const aviator = (() => {
+      try {
+        const history = aviatorHistory.getStatus();
+        const state = history.total === 0 ? "LIVE_FEED_REQUIRED" : history.stale ? "STALE_HISTORY" : "RECENT_ROUNDS_AVAILABLE";
+        return {
+          state,
+          badge: state === "LIVE_FEED_REQUIRED" ? "LIVE ROUND FEED REQUIRED" : state === "STALE_HISTORY" ? "STALE ROUND HISTORY" : "RECENT ROUNDS · SOURCE UNVERIFIED",
+          venue: "aviator",
+          engine: "AviatorAnalyticsEngine",
+          history,
+          note: "Aviator analysis uses recorded round outcomes. Feed freshness and source are shown separately; statistical history does not guarantee or predict the next crash."
+        };
+      } catch (e) {
+        return { state: "STATUS_UNAVAILABLE", badge: "STATUS UNAVAILABLE", venue: "aviator", engine: "AviatorAnalyticsEngine", note: e.message };
+      }
+    })();
+    const forex = feedState("fbs");
+    const binary = feedState("pocket-option");
+    const soccer = feedState(soccerVenue);
     res.json({
       success: true,
       feeds: {
-        forex: { ...feedState("fbs"), badge: feedState("fbs").state === "CONNECTED" ? "LIVE" : "SIMULATED", otc: false, gate: "SignalQualityGate" },
-        binary: { ...feedState("pocket-option"), badge: feedState("pocket-option").state === "CONNECTED" ? "LIVE" : "SIMULATED", otc: true, regular: true, gate: "SignalQualityGate" },
-        aviator: (() => { try { const h = aviatorHistory.stats?.() || null; return { state: "AVAILABLE", badge: "SIMULATED", note: "Aviator/Virtual Engine — educational analytics, paper simulation only", venue: "aviator", engine: "AviatorAnalyticsEngine", stats: h }; } catch (e) { return { state: "AVAILABLE", badge: "SIMULATED", note: "Aviator engine ready", venue: "aviator" }; } })(),
-        soccer: { ...soccer, badge: soccer.state === "CONNECTED" ? "LIVE" : "SIMULATED", gate: "SignalQualityGate" },
-        comparison: { state: "AVAILABLE", badge: "SIMULATED", note: "Market Data Comparison — broker comparison store", link: "/api/v1/trading/broker-comparisons" }
+        forex: { ...forex, otc: false, gate: "SignalQualityGate" },
+        binary: { ...binary, otc: true, regular: true, gate: "SignalQualityGate" },
+        aviator,
+        soccer: { ...soccer, gate: "SignalQualityGate" },
+        comparison: { state: "AVAILABLE", badge: "ANALYTICS", note: "Market Data Comparison — broker comparison store", link: "/api/v1/trading/broker-comparisons" }
       },
       signalGate: (() => { try { return signalQualityGate.autoMode?.({}) || { gate: "SignalQualityGate" }; } catch { return { gate: "SignalQualityGate" }; } })(),
       rateLimit: { mode: res.getHeader?.("X-RateLimit-Mode") || "LIMITED" },
