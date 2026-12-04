@@ -14,7 +14,8 @@
     "validate": "node src/cli/ade-validate.js",
     "build:community": "node scripts/build-community.mjs",
     "build:edition-matrix": "node scripts/generate-edition-matrix.mjs",
-    "verify:release": "node tests/release-verification.test.js"
+    "verify:release": "node tests/release-verification.test.js",
+    "verify:production-storage": "node scripts/verify-production-storage.mjs"
   },
   "dependencies": {
     "@whiskeysockets/baileys": "^7.0.0",
