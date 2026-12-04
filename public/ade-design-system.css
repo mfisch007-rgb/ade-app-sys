@@ -1086,3 +1086,230 @@ body {
     transform: none !important;
   }
 }
+
+
+/* ==========================================================================
+   ADE APEX — final cascade reconciliation
+   The legacy shell has a later inline style block. These scoped selectors
+   intentionally outrank its generic component rules without touching markup.
+   ========================================================================== */
+.app .shell {
+  width: min(calc(100% - 2 * var(--page-gutter)), 1380px);
+  padding-top: clamp(24px, 3vw, 42px);
+  padding-bottom: clamp(44px, 5vw, 76px);
+}
+.app .top {
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 10px 34px rgba(6,26,64,.075);
+}
+.app .topInner {
+  width: min(calc(100% - 2 * var(--page-gutter)), 1480px);
+  min-height: 76px;
+  gap: clamp(10px, 1.35vw, 20px);
+}
+.app .brand img { width: clamp(48px, 5vw, 66px); height: clamp(48px, 5vw, 66px); }
+.app .brandName strong {
+  font-family: var(--ade-font-display);
+  font-size: clamp(13px, 1.25vw, 16px);
+  letter-spacing: .13em;
+}
+.app .topIdentity { max-width: 300px; }
+.app .topIdentity .idMain { font-size: clamp(8px, .76vw, 10px); letter-spacing: .16em; }
+.app .topIdentity .idSub { font-size: 8px; letter-spacing: .1em; }
+.app .topMotto {
+  padding: 9px 0;
+  background: linear-gradient(180deg, rgba(255,255,255,.72), rgba(245,247,251,.9));
+}
+.app .topMottoInner {
+  width: min(calc(100% - 2 * var(--page-gutter)), 1480px);
+  gap: clamp(10px, 1.6vw, 22px);
+}
+.app .topMottoLine { font-size: clamp(9px, .9vw, 11px); letter-spacing: .11em; }
+.app .topNav { gap: 4px; }
+.app .topNav button {
+  min-height: 40px;
+  padding: 7px clamp(8px, .8vw, 12px);
+  font-size: 11.5px;
+  border-radius: 10px;
+}
+.app .topNav button.active {
+  background: rgba(10,132,255,.075);
+  border-color: rgba(10,132,255,.18);
+}
+.app .sectionHead {
+  margin: clamp(22px, 3vw, 36px) 0 14px;
+  padding-left: 16px;
+  border-left: 3px solid var(--ade-accent-blue);
+}
+.app .sectionHead:first-child { margin-top: 0; }
+.app .sectionHead h2 {
+  font-family: var(--ade-font-display);
+  font-size: clamp(1.45rem, 2.45vw, 2rem);
+  line-height: 1.15;
+  letter-spacing: -.025em;
+}
+.app .sectionHead h2::after {
+  width: 42px;
+  height: 2px;
+  margin-top: 10px;
+  background: linear-gradient(90deg, var(--ade-accent-blue), var(--ade-accent-cyan));
+}
+.app .sectionHead p { max-width: 82ch; font-size: 13px; line-height: 1.72; }
+.app .hero { gap: clamp(14px, 1.7vw, 22px); align-items: stretch; }
+.app .heroMain {
+  min-height: 360px;
+  padding: clamp(26px, 4.2vw, 54px);
+  border: 1px solid rgba(10,132,255,.18);
+  border-radius: 24px;
+  background:
+    radial-gradient(760px 340px at 0% 0%, rgba(19,184,212,.15), transparent 62%),
+    radial-gradient(650px 340px at 100% 0%, rgba(10,132,255,.13), transparent 58%),
+    linear-gradient(145deg, rgba(255,255,255,.98), rgba(239,244,250,.9));
+  box-shadow: 0 22px 54px rgba(6,26,64,.11);
+}
+.app .heroMain h1 {
+  max-width: 17ch;
+  font-family: var(--ade-font-display);
+  font-size: clamp(2.15rem, 4.8vw, 4.1rem);
+  letter-spacing: -.045em;
+  line-height: 1.01;
+}
+.app .heroMain p { max-width: 64ch; font-size: clamp(15px, 1.2vw, 17px); line-height: 1.75; }
+.app .heroActions .btn { min-height: 48px; padding-inline: 20px; }
+.app .card {
+  border-color: var(--ade-line-strong);
+  border-radius: 19px;
+  background: linear-gradient(155deg, var(--ade-surface-raised), rgba(248,250,253,.86));
+  box-shadow: 0 12px 34px rgba(6,26,64,.075);
+}
+.app .card:hover { border-color: rgba(10,132,255,.3); box-shadow: 0 18px 42px rgba(6,26,64,.105); }
+.app .panelTitle {
+  min-height: 58px;
+  padding: 15px clamp(16px, 2vw, 24px);
+  border-bottom-color: rgba(6,26,64,.09);
+  background: linear-gradient(100deg, rgba(10,132,255,.065), rgba(19,184,212,.025) 44%, transparent 82%);
+}
+.app .panelTitle h3 {
+  font-family: var(--ade-font-display);
+  color: var(--ade-ink-strong);
+  font-size: 11px;
+  letter-spacing: .17em;
+}
+.app .cardBody { padding: clamp(16px, 2vw, 24px); }
+.app .feature, .app .pillar, .app .product, .app .mediaCard,
+.app .nextCard, .app .scenario-card, .app .newsItem {
+  border: 1px solid rgba(6,26,64,.12);
+  border-radius: 17px;
+  background: linear-gradient(155deg, rgba(255,255,255,.96), rgba(244,247,251,.82));
+  box-shadow: 0 8px 24px rgba(6,26,64,.045);
+}
+.app .feature { padding: clamp(18px, 2vw, 26px); gap: 12px; }
+.app .feature .n, .app .pillar h4, .app .product .n {
+  font-family: var(--ade-font-display);
+  letter-spacing: -.012em;
+}
+.app .feature .n { font-size: 16px; line-height: 1.35; }
+.app .feature .d, .app .pillar p, .app .product .d { font-size: 12.5px; line-height: 1.72; }
+.app .pillar { padding: clamp(18px, 2vw, 24px); }
+.app .pillar h4 { font-size: 17px; line-height: 1.35; }
+.app .product { min-height: 190px; padding: 18px; gap: 10px; }
+.app .product .n { font-size: 14px; line-height: 1.4; }
+.app .metric { padding: 19px 20px; }
+.app .metric .value {
+  font-family: var(--ade-font-display);
+  font-size: clamp(23px, 2.7vw, 31px);
+  letter-spacing: -.025em;
+}
+.app .nextCard { min-height: 104px; padding: 18px; }
+.app .nextCard b { font-family: var(--ade-font-display); font-size: 14px; }
+.app .footer {
+  margin-top: 42px;
+  background: radial-gradient(700px 260px at 8% 0%, rgba(10,132,255,.055), transparent 62%),
+    linear-gradient(180deg, rgba(249,251,254,.94), rgba(239,244,250,.98));
+}
+.app .footerInner {
+  width: min(calc(100% - 2 * var(--page-gutter)), 1380px);
+  grid-template-columns: minmax(230px, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: clamp(18px, 2.5vw, 36px);
+  padding-top: clamp(30px, 4vw, 48px);
+}
+.app .footer h5 { font-family: var(--ade-font-display); font-size: 10px; letter-spacing: .2em; }
+.app .footer a, .app .footer .flink { font-size: 12px; }
+[data-theme="dark"] .app .topMotto {
+  background: linear-gradient(180deg, rgba(8,23,43,.94), rgba(6,19,38,.96));
+}
+[data-theme="dark"] .app .sectionHead { border-left-color: #0a84ff; }
+[data-theme="dark"] .app .sectionHead h2 { color: #eaf1fc; }
+[data-theme="dark"] .app .heroMain {
+  border-color: rgba(10,132,255,.28);
+  background:
+    radial-gradient(760px 340px at 0% 0%, rgba(19,184,212,.13), transparent 62%),
+    radial-gradient(650px 340px at 100% 0%, rgba(10,132,255,.2), transparent 58%),
+    linear-gradient(145deg, #102744, #091a31 78%);
+  box-shadow: 0 24px 58px rgba(0,0,0,.28);
+}
+[data-theme="dark"] .app .heroMain h1 { color: #f1f6ff; }
+[data-theme="dark"] .app .heroMain p { color: #bfd0e7; }
+[data-theme="dark"] .app .card,
+[data-theme="dark"] .app .feature,
+[data-theme="dark"] .app .pillar,
+[data-theme="dark"] .app .product,
+[data-theme="dark"] .app .mediaCard,
+[data-theme="dark"] .app .nextCard,
+[data-theme="dark"] .app .scenario-card,
+[data-theme="dark"] .app .newsItem {
+  background: linear-gradient(155deg, rgba(16,35,61,.98), rgba(8,23,43,.98));
+  border-color: rgba(148,180,230,.17);
+  box-shadow: 0 16px 38px rgba(0,0,0,.2);
+}
+[data-theme="dark"] .app .panelTitle {
+  background: linear-gradient(100deg, rgba(10,132,255,.13), rgba(19,184,212,.04) 44%, transparent 82%);
+}
+[data-theme="dark"] .app .panelTitle h3,
+[data-theme="dark"] .app .feature .n,
+[data-theme="dark"] .app .pillar h4,
+[data-theme="dark"] .app .product .n,
+[data-theme="dark"] .app .metric .value,
+[data-theme="dark"] .app .nextCard b { color: #eaf1fc; }
+[data-theme="dark"] .app .feature .d,
+[data-theme="dark"] .app .pillar p,
+[data-theme="dark"] .app .product .d,
+[data-theme="dark"] .app .nextCard span { color: #aebfd7; }
+[data-theme="dark"] .app .footer {
+  background: radial-gradient(700px 260px at 8% 0%, rgba(10,132,255,.1), transparent 62%),
+    linear-gradient(180deg, #081a30, #061326);
+}
+@media (max-width: 1180px) {
+  .app .topIdentity { max-width: 230px; }
+  .app .headerContact { display: none; }
+}
+@media (max-width: 900px) {
+  .app .topInner { min-height: 66px; }
+  .app .topIdentity { display: none; }
+  .app .topMottoInner { flex-wrap: wrap; }
+  .app .topMottoLine { display: none; }
+  .app .topNav { justify-content: flex-start; width: 100%; }
+  .app .topNav button { min-height: 42px; }
+  .app .hero { grid-template-columns: 1fr; }
+  .app .heroMain { min-height: 0; }
+  .app .footerInner { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 720px) {
+  .app .shell { padding-top: 20px; }
+  .app .sectionHead { margin-top: 24px; padding-left: 12px; }
+  .app .heroMain { padding: 24px 20px; border-radius: 20px; }
+  .app .heroMain h1 { font-size: clamp(2rem, 8.5vw, 3rem); }
+  .app .featureGrid { grid-template-columns: 1fr; }
+  .app .footerInner { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+}
+@media (max-width: 480px) {
+  .app .shell { padding-top: 18px; }
+  .app .topInner { gap: 8px; }
+  .app .brand img { width: 44px; height: 44px; }
+  .app .brandName strong { font-size: 12px; }
+  .app .topRight { gap: 5px; }
+  .app .heroMain { padding: 21px 17px; }
+  .app .heroActions .btn { flex: 1 1 100%; }
+  .app .footerInner { grid-template-columns: 1fr; }
+  .app .footer .hubVisual { max-width: 260px !important; }
+}
