@@ -717,13 +717,19 @@ function App(){
   }catch(e){notify(e.message)}};
    const doGamingCheck=async()=>{try{
     const venue=sanitizeVenue(tradeForm.game);
-    if(!isAllowedVenue(venue)){
-      setTradeGaming({support:'NOT_SUPPORTED',reason:'Venue '+escapeHtml(venue||'UNKNOWN')+' is not supported — no prediction. Allowed: '+ALLOWED_GAMES.join(', ')});
-      notify('Gaming market: NOT_SUPPORTED — no prediction');
+    if(!['AVIATOR','SPRIBE','CRASH'].includes(venue)){
+      setTradeGaming({state:'PROVIDER_FEED_REQUIRED',reason:'This analytics view is for Aviator/Crash round history. Select AVIATOR/SPRIBE/CRASH; other games require their own authorized provider feed.'});
       return;
     }
-    const r=await api('/api/v1/trading/gaming',{method:'POST',body:JSON.stringify({game:venue})});
-    if(r){setTradeGaming(r.gaming||null);notify('Gaming market: NOT_SUPPORTED — no prediction')}
+    const historyStatus=await api('/api/v1/gaming/aviator/history?limit=500');
+    const status=historyStatus?.status||{};
+    if(!status.total||status.total<30){
+      setTradeGaming({state:'INSUFFICIENT_DATA',historyCount:status.total||0,reason:'Aviator round history is not yet sufficient. Connect an authorized live round feed or ingest verified provider records; at least 30 observations are required. Current source verification: '+(status.sourceVerification||'UNVERIFIED')+'.'});
+      notify('Aviator history: '+(status.total||0)+' rounds recorded');
+      return;
+    }
+    const r=await api('/api/v1/gaming/aviator/history/analyze',{method:'POST',body:JSON.stringify({venue,targets:[1.2,1.5,2,3,5,10],bankroll:100,stake:1})});
+    if(r){setTradeGaming(r.aviator||null);notify('Aviator history analysis complete: '+((r.aviator&&r.aviator.state)||'—'))}
    }catch(e){notify(e.message)}};
  const doPaperClose=async(id)=>{try{const r=await api('/api/v1/trading/paper/'+id+'/close',{method:'POST',body:JSON.stringify({outcome:'MANUAL'})});if(r){notify('Paper position closed');const lg=await api('/api/v1/trading/ledger');if(lg)setTradeLedger(lg.positions||[])}}catch(e){notify(e.message)}};
  const doEmergencyStop=async(on)=>{try{const r=await api('/api/v1/trading/emergency-stop',{method:'POST',body:JSON.stringify({on})});if(r){notify(on?'Emergency stop ENGAGED':'Emergency stop released');const st=await api('/api/v1/trading/status');if(st)setTradeStatus(st.trading||null)}}catch(e){notify(e.message)}};
@@ -1410,7 +1416,17 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
        h('div',null,h('label',{className:'fieldLabel'},'MARKET'),h('select',{className:'formInput',value:tradeForm.game,onChange:e=>setTradeForm({...tradeForm,game:sanitizeVenue(e.target.value)})},['AVIATOR','CRASH','VIRTUAL_FOOTBALL','VIRTUAL_SPORT','SPRIBE','POCKET_OPTION','QUOTEX','IQ_OPTION','EXPERT_OPTION','SPORTBET','BETWAY','BETNAIJA','BETKING'].map(g=>h('option',{key:g,value:g},g)))),
       h('div',{style:{alignSelf:'end'}},h('button',{className:'btn sm',onClick:doGamingCheck},'CHECK SUPPORT'))
      ),
-     tradeGaming?h('div',{style:{marginTop:10,fontSize:12,lineHeight:1.7}},B(tradeGaming.support||'NOT_SUPPORTED','warn'),h('div',{style:{marginTop:6,color:'var(--muted)'}},tradeGaming.reason||'')):h('div',{style:{marginTop:8,fontSize:11,color:'var(--muted)'}},'Crash/virtual/betting outcomes resolve on provider servers with no authorized analytical feed. ADE returns NO_TRADE here by design — no session extraction, no credential reuse, no detection evasion.')
+     tradeGaming?h('div',{style:{marginTop:10,fontSize:12,lineHeight:1.7}},
+      B(tradeGaming.state||tradeGaming.support||'ANALYZED',tradeGaming.state==='ANALYZED'?'good':tradeGaming.state==='INSUFFICIENT_DATA'?'warn':'muted'),
+      h('div',{style:{marginTop:6,color:'var(--muted)'}},tradeGaming.reason||tradeGaming.disclaimer||''),
+      tradeGaming.observedPatterns&&h('div',{style:{marginTop:10,display:'grid',gap:8}},
+       h('div',{className:'stat'},h('b',null,'COLOUR FREQUENCY'),h('span',null,(tradeGaming.observedPatterns.colorFrequency?.byColor||[]).map(x=>x.color+': '+x.count+' ('+x.percentage+'%)').join(' · ')||'No source-supplied colour labels in this history')),
+       h('div',{className:'stat'},h('b',null,'FLIGHT TIME'),h('span',null,tradeGaming.observedPatterns.flightDuration?.observedRounds?('Median '+tradeGaming.observedPatterns.flightDuration.medianMs+' ms · P95 '+tradeGaming.observedPatterns.flightDuration.p95Ms+' ms'):'No source-supplied flight-duration measurements')),
+       h('div',{className:'stat'},h('b',null,'ROUND INTERVAL'),h('span',null,tradeGaming.observedPatterns.roundIntervals?.observedIntervals?('Median '+tradeGaming.observedPatterns.roundIntervals.medianMs+' ms · P95 '+tradeGaming.observedPatterns.roundIntervals.p95Ms+' ms'):'Round timestamps unavailable'))
+      ),
+      tradeGaming.bustTable&&h('div',{className:'tableWrap',style:{marginTop:10}},h('table',null,h('thead',null,h('tr',null,h('th',null,'CASHOUT'),h('th',null,'OBSERVED HIT RATE'),h('th',null,'IN-SAMPLE EV'))),h('tbody',null,tradeGaming.bustTable.map(row=>h('tr',{key:row.target},h('td',null,row.target+'x'),h('td',null,(row.empiricalHitRate*100).toFixed(1)+'%'),h('td',null,row.empiricalEVPerStake.toFixed(3)))))),
+      h('div',{style:{marginTop:8,color:'var(--muted)',fontSize:10}},'Recorded-history statistics only. Colour frequency and timing describe past rounds; they do not forecast the next server-generated result.')
+     ):h('div',{style:{marginTop:8,fontSize:11,color:'var(--muted)'}},'Aviator round history is analysed when records are available. Live feed freshness and source verification are shown separately; no next-round outcome is guaranteed.')
     )
    ),
   h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'PAPER LEDGER'),h('span',null,(tradeLedger.length)+' POSITIONS')),
