@@ -130,16 +130,12 @@ test("SportsDataBus: fixture identity resolution merges same event", async () =>
   assert.ok(fixture.source.includes("book2"));
 });
 
-test("FBSAdapter: paper mode generates valid candles", async () => {
+test("FBSAdapter: paper mode never fabricates candles without an authenticated feed", async () => {
   const a = new FBSAdapter();
-  const candles = await a.fetchCandles("EURUSD", "M1", 10);
-  assert.equal(candles.length, 10);
-  for (const c of candles) {
-    assert.ok(c.timestamp);
-    assert.ok(Number.isFinite(c.open) && Number.isFinite(c.high) && Number.isFinite(c.low) && Number.isFinite(c.close));
-    assert.equal(c.symbol, "EURUSD");
-    assert.equal(c.timeframe, "M1");
-  }
+  await assert.rejects(
+    () => a.fetchCandles("EURUSD", "M1", 10),
+    (error) => error.code === "FBS_MARKET_DATA_NOT_CONFIGURED" && /no synthetic candles/i.test(error.message)
+  );
 });
 
 test("FBSAdapter: liveEligibility returns PAPER_ONLY without creds", () => {
@@ -149,14 +145,12 @@ test("FBSAdapter: liveEligibility returns PAPER_ONLY without creds", () => {
   assert.equal(elig.mode, "PAPER_ONLY");
 });
 
-test("PocketOptionAdapter: paper mode generates valid candles", async () => {
+test("PocketOptionAdapter: paper mode never fabricates candles without provider records", async () => {
   const a = new PocketOptionAdapter();
-  const candles = await a.fetchCandles("EURUSD", "M1", 5);
-  assert.equal(candles.length, 5);
-  for (const c of candles) {
-    assert.ok(c.timestamp);
-    assert.ok(Number.isFinite(c.open));
-  }
+  await assert.rejects(
+    () => a.fetchCandles("EURUSD", "M1", 5),
+    (error) => error.code === "POCKET_OPTION_CANDLES_UNAVAILABLE" && /synthetic prices are disabled/i.test(error.message)
+  );
 });
 
 test("IQOptionAdapter: paper mode generates valid candles", async () => {
