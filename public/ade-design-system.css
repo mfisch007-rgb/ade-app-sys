@@ -1598,3 +1598,39 @@ body > main#app .pill.bad { border: 1px solid rgba(239,59,82,.35); }
 @media (max-width: 480px) {
   body > .tabs { top: 116px; }
 }
+
+
+/* ADE APEX — compact mobile admin header */
+@media (max-width: 720px) {
+  body > header { padding: 9px 12px; }
+  body > header .row {
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  body > header .row > div:nth-child(2) {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  body > header h1 {
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  body > header .sub { display: none; }
+  body > header .row > div:last-child {
+    flex: 0 0 auto;
+    gap: 5px;
+    margin-left: auto !important;
+  }
+  body > header .row > div:last-child button {
+    min-height: 38px;
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  body > .tabs { top: 60px; }
+}
+@media (max-width: 480px) {
+  body > header .row { gap: 6px; }
+  body > header h1 { font-size: 12.5px; }
+  body > .tabs { top: 60px; }
+}
