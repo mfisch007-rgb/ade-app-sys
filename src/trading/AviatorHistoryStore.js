@@ -64,6 +64,20 @@ export class AviatorHistoryStore {
       if (m === null || m < 1.0 || m > 1000) { rejected += 1; continue; }
       const t = num(r?.t) ?? now;
       const roundId = r?.roundId ? String(r.roundId).slice(0, 64) : null;
+      // Preserve provider-supplied presentation/timing observations verbatim
+      // as descriptive metadata. ADE never infers colour bands or treats them
+      // as a predictor of the next server-side RNG outcome.
+      const rawColor = r && typeof r === "object" ? (r.color ?? r.colour ?? r.multiplierColor ?? null) : null;
+      const color = typeof rawColor === "string" && rawColor.trim()
+        ? rawColor.trim().toUpperCase().slice(0, 32)
+        : null;
+      const rawDuration = r && typeof r === "object"
+        ? (r.flightDurationMs ?? r.roundDurationMs ?? r.durationMs ?? r.elapsedMs)
+        : null;
+      const parsedDuration = num(rawDuration);
+      const flightDurationMs = parsedDuration !== null && parsedDuration >= 0 && parsedDuration <= 3600000
+        ? parsedDuration
+        : null;
       // Deduplication: same roundId OR same multiplier+t within dedupe window
       let isDupe = false;
       if (roundId) {
@@ -73,7 +87,7 @@ export class AviatorHistoryStore {
         isDupe = this._history.some(h => h.multiplier === m && Math.abs((h.t ?? 0) - t) < this.config.dedupeWindowMs);
       }
       if (isDupe) { deduped += 1; continue; }
-      this._history.push({ multiplier: m, t, venue: vLabel, source: src, roundId, ingestedAt: now });
+      this._history.push({ multiplier: m, t, venue: vLabel, source: src, roundId, color, flightDurationMs, ingestedAt: now });
       if (this._history.length > this.config.maxHistory) this._history.shift();
       added += 1;
     }
@@ -105,6 +119,9 @@ export class AviatorHistoryStore {
       lastIngestAt: this._lastIngestAt ? new Date(this._lastIngestAt).toISOString() : null,
       lastRoundAt: last?.t ? new Date(last.t).toISOString() : null,
       lastMultiplier: last?.multiplier ?? null,
+      lastColor: last?.color ?? null,
+      lastFlightDurationMs: last?.flightDurationMs ?? null,
+      sourceVerification: "UNVERIFIED",
       stale,
       venues: [...new Set(this._history.map(h => h.venue))],
       sources: [...new Set(this._history.map(h => h.source))],
