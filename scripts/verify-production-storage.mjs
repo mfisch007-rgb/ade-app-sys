@@ -48,6 +48,9 @@ const report = {
   configurationValid: false,
   workforceRecordPresent: false,
   workforceRecordShapeValid: false,
+  workforceFounderCount: 0,
+  founderBootstrapAvailable: false,
+  identityStateReady: false,
   temporaryWriteReadDelete: "NOT_RUN",
   cleanup: "NOT_REQUIRED",
   error: null
@@ -100,6 +103,25 @@ try {
     workforceState.agents &&
     typeof workforceState.agents === "object"
   );
+  const workforcePersons = report.workforceRecordShapeValid
+    ? Object.values(workforceState.persons)
+    : [];
+  report.workforceFounderCount = workforcePersons.filter(
+    (person) => String(person?.role || "").toUpperCase() === "FOUNDER"
+  ).length;
+
+  // A founder bootstrap record is only a valid recovery source when the
+  // primary workforce record is absent/empty, matching WorkforceManager.
+  const bootstrapState = await storage.get("ade:workforce:founder-bootstrap:v1", null);
+  const bootstrapPersons = bootstrapState?.persons && typeof bootstrapState.persons === "object"
+    ? Object.values(bootstrapState.persons)
+    : [];
+  report.founderBootstrapAvailable = bootstrapPersons.filter(
+    (person) => String(person?.role || "").toUpperCase() === "FOUNDER"
+  ).length === 1;
+  const primaryHasPersons = workforcePersons.length > 0;
+  report.identityStateReady = report.workforceFounderCount === 1 ||
+    (!primaryHasPersons && report.founderBootstrapAvailable);
 
   // Use a unique, isolated key; never overwrite any ADE-owned data.
   diagnosticKeyMayExist = true;
@@ -141,6 +163,7 @@ report.ok = !report.error &&
   report.configurationValid &&
   report.projectMatch &&
   report.tableMatch &&
+  report.identityStateReady &&
   report.temporaryWriteReadDelete === "PASS" &&
   report.cleanup === "PASS";
 
