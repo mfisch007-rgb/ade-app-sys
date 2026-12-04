@@ -1313,3 +1313,99 @@ body {
   .app .footerInner { grid-template-columns: 1fr; }
   .app .footer .hubVisual { max-width: 260px !important; }
 }
+
+
+/* ADE APEX — mobile navigation preservation */
+.app .mobileMenu {
+  max-height: min(76vh, 720px);
+  padding: 14px max(14px, var(--page-gutter)) 22px;
+  gap: 6px;
+  background: rgba(250,252,255,.985);
+  border-top: 1px solid rgba(6,26,64,.1);
+  border-bottom: 1px solid rgba(6,26,64,.12);
+  box-shadow: 0 22px 44px rgba(6,26,64,.14);
+}
+.app .mobileMenu .identity-line {
+  padding: 12px 14px;
+  border: 1px solid rgba(214,169,40,.25);
+  border-radius: 12px;
+  background: linear-gradient(120deg, rgba(214,169,40,.08), rgba(10,132,255,.045));
+  -webkit-text-fill-color: var(--ade-ink-strong);
+  color: var(--ade-ink-strong);
+  font-size: 9px;
+  line-height: 1.55;
+  letter-spacing: .13em;
+}
+.app .mobileMenu .sub {
+  margin-top: 10px;
+  padding: 12px 10px 8px;
+  border-top: 1px solid rgba(6,26,64,.1);
+  color: var(--ade-accent-blue);
+  font-size: 9.5px;
+  letter-spacing: .19em;
+}
+.app .mobileMenu .sub.subToggle {
+  min-height: 42px;
+  border-radius: 9px;
+}
+.app .mobileMenu .grp { gap: 3px; padding-left: 8px; }
+.app .mobileMenu .grp button,
+.app .mobileMenu .grp a {
+  min-height: 42px;
+  padding: 9px 12px;
+  border-left: 2px solid rgba(10,132,255,.16);
+  border-radius: 0 10px 10px 0;
+  font-size: 13px;
+}
+.app .mobileMenu button.active {
+  border-color: rgba(10,132,255,.22);
+  border-left-color: var(--ade-accent-blue);
+  background: rgba(10,132,255,.09);
+  box-shadow: inset 3px 0 0 var(--ade-accent-blue);
+}
+.app .mobileMenu button:hover,
+.app .mobileMenu a:hover {
+  background: rgba(10,132,255,.07);
+  color: var(--ade-accent-blue);
+}
+.app .topRight .hamburger { min-width: 44px; min-height: 44px; }
+.app .topMottoInner { align-items: center; }
+@media (max-width: 900px) {
+  .app .topMottoInner {
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+  }
+  .app .topMottoLine {
+    display: block;
+    width: 100%;
+    white-space: normal;
+    overflow: visible;
+    text-align: center;
+    font-size: 9px;
+    line-height: 1.45;
+    letter-spacing: .1em;
+  }
+  .app .topMottoLine[data-testid="ade-identity-statement"] {
+    font-size: 8px;
+    opacity: .82;
+  }
+}
+@media (max-width: 480px) {
+  .app .topMotto { padding: 7px 0; }
+  .app .topMottoLine { font-size: 8.5px; }
+  .app .mobileMenu .identity-line { font-size: 8px; }
+}
+[data-theme="dark"] .app .mobileMenu {
+  background: rgba(6,19,38,.985);
+  border-color: rgba(148,180,230,.18);
+}
+[data-theme="dark"] .app .mobileMenu .identity-line {
+  color: #eaf1fc;
+  -webkit-text-fill-color: #eaf1fc;
+  background: linear-gradient(120deg, rgba(214,169,40,.09), rgba(10,132,255,.1));
+  border-color: rgba(214,169,40,.22);
+}
+[data-theme="dark"] .app .mobileMenu .sub { border-top-color: rgba(148,180,230,.16); }
+[data-theme="dark"] .app .mobileMenu .grp button,
+[data-theme="dark"] .app .mobileMenu .grp a { border-left-color: rgba(10,132,255,.35); }
