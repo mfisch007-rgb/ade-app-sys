@@ -3849,6 +3849,11 @@ app.post('/api/v1/trading/analyze', security.requireLevel(2), (req, res) => {
     const rawMin = body.minConfidence ?? body.minConfidencePercent ?? 0.6;
     const parsed = Number(rawMin) > 1 ? Number(rawMin) / 100 : Number(rawMin);
     const minConfidence = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.6;
+    const rawMax = body.maxConfidencePercent ?? 100;
+    const maxConfidencePercent = Number.isFinite(Number(rawMax)) ? Math.max(0, Math.min(100, Number(rawMax))) : 100;
+    if (maxConfidencePercent < minConfidence * 100) {
+      return res.status(400).json({ success: false, error: "CONFIDENCE_RANGE_INVALID", message: "Maximum signal rating must be greater than or equal to the minimum rating." });
+    }
     let signalGate = null;
     try {
       signalGate = signalQualityGate.gate(result || {}, {
@@ -3859,7 +3864,14 @@ app.post('/api/v1/trading/analyze', security.requireLevel(2), (req, res) => {
     } catch (gateError) {
       signalGate = { pass: false, score: 0, state: "GATE_ERROR", reason: "SIGNAL_GATE_FAILED", requiredAction: gateError?.message || "Gate unavailable." };
     }
-    res.json({ success: true, analysis: result, signalGate, minConfidence });
+    const observedConfidence = Number(result?.confidencePercent ?? (Number(result?.confidence) * 100));
+    const maxConfidencePass = Number.isFinite(observedConfidence)
+      ? observedConfidence <= maxConfidencePercent
+      : maxConfidencePercent >= 100;
+    if (!maxConfidencePass) {
+      signalGate = { ...(signalGate || {}), pass: false, state: "ABOVE_MAX_CONFIDENCE", reason: `Signal rating ${observedConfidence.toFixed(1)}% exceeds the configured maximum ${maxConfidencePercent.toFixed(1)}%.`, maxConfidencePercent };
+    }
+    res.json({ success: true, analysis: result, signalGate, minConfidence, maxConfidencePercent, maxConfidencePass });
   } catch (error) {
     res.status(400).json({ success: false, error: "TRADING_ANALYZE_FAILED", message: error.message });
   }
@@ -3882,6 +3894,11 @@ app.post('/api/v1/trading/paper', security.requireLevel(2), requireDurableStorag
     const rawMin = body.minConfidence ?? body.minConfidencePercent ?? 0.6;
     const parsed = Number(rawMin) > 1 ? Number(rawMin) / 100 : Number(rawMin);
     const minConfidence = Number.isFinite(parsed) ? Math.max(0, Math.min(1, parsed)) : 0.6;
+    const rawMax = body.maxConfidencePercent ?? 100;
+    const maxConfidencePercent = Number.isFinite(Number(rawMax)) ? Math.max(0, Math.min(100, Number(rawMax))) : 100;
+    if (maxConfidencePercent < minConfidence * 100) {
+      return res.status(400).json({ success: false, error: "CONFIDENCE_RANGE_INVALID", message: "Maximum signal rating must be greater than or equal to the minimum rating." });
+    }
     let signalGate = null;
     try {
       signalGate = signalQualityGate.gate(signal, {
@@ -3892,11 +3909,18 @@ app.post('/api/v1/trading/paper', security.requireLevel(2), requireDurableStorag
     } catch (gateError) {
       return res.status(422).json({ success: false, error: "QUALITY_THRESHOLD_BLOCKED", message: "Signal quality gate unavailable — execution blocked fail-closed.", gate: { pass: false, reason: "SIGNAL_GATE_FAILED", requiredAction: gateError?.message || "Gate unavailable." } });
     }
-    if (!signalGate || signalGate.pass !== true) {
-      return res.status(422).json({ success: false, error: "QUALITY_THRESHOLD_BLOCKED", message: signalGate?.reason || "Signal below minimum quality threshold.", gate: signalGate, minConfidence });
+    const observedConfidence = Number(signal?.confidencePercent ?? (Number(signal?.confidence) * 100));
+    const maxConfidencePass = Number.isFinite(observedConfidence)
+      ? observedConfidence <= maxConfidencePercent
+      : maxConfidencePercent >= 100;
+    if (!signalGate || signalGate.pass !== true || !maxConfidencePass) {
+      const reason = !maxConfidencePass
+        ? `Signal rating ${observedConfidence.toFixed(1)}% exceeds the configured maximum ${maxConfidencePercent.toFixed(1)}%.`
+        : signalGate?.reason || "Signal below minimum quality threshold.";
+      return res.status(422).json({ success: false, error: "QUALITY_THRESHOLD_BLOCKED", message: reason, gate: { ...(signalGate || {}), pass: false, maxConfidencePass, maxConfidencePercent }, minConfidence, maxConfidencePercent });
     }
     const record = signalEngine.executePaper({ ...body, actor });
-    res.status(201).json({ success: true, position: record, signalGate, minConfidence });
+    res.status(201).json({ success: true, position: record, signalGate, minConfidence, maxConfidencePercent });
   } catch (error) {
     const code = error.code || "PAPER_EXECUTE_FAILED";
     const status = code === "RISK_REJECTED" ? 422 : code === "DUPLICATE_SUPPRESSED" ? 409 : code === "SIGNAL_NOT_CONFIRMED" ? 400 : code === "BROKER_NOT_CONFIGURED" ? 503 : code === "EXECUTION_STYLE_INVALID" ? 400 : 400;
