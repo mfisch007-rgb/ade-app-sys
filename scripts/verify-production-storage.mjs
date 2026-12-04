@@ -113,8 +113,9 @@ try {
   // A founder bootstrap record is only a valid recovery source when the
   // primary workforce record is absent/empty, matching WorkforceManager.
   const bootstrapState = await storage.get("ade:workforce:founder-bootstrap:v1", null);
-  const bootstrapPersons = bootstrapState?.persons && typeof bootstrapState.persons === "object"
-    ? Object.values(bootstrapState.persons)
+  const bootstrapClaim = bootstrapState?.state;
+  const bootstrapPersons = bootstrapClaim?.persons && typeof bootstrapClaim.persons === "object"
+    ? Object.values(bootstrapClaim.persons)
     : [];
   report.founderBootstrapAvailable = bootstrapPersons.filter(
     (person) => String(person?.role || "").toUpperCase() === "FOUNDER"
