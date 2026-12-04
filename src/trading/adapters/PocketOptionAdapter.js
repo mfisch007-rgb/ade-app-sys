@@ -34,6 +34,7 @@ export class PocketOptionAdapter extends MarketDataAdapter {
     this._ssid = null;
     this._authConfirmed = false;
     this._candleBuffer = new Map();
+    this._quoteBuffer = new Map();
   }
 
   async _doConnect() {
@@ -48,16 +49,8 @@ export class PocketOptionAdapter extends MarketDataAdapter {
       }
     }
 
-    // Try browser automation to extract SSID
-    const browserSSID = await this._extractSSIDViaBrowser();
-    if (browserSSID) {
-      this._ssid = browserSSID;
-      const wsOk = await this._connectWebSocket(this._ssid);
-      if (wsOk) {
-        await this._loadSymbolsViaWS();
-        return { authenticated: this._authConfirmed === true };
-      }
-    }
+    // Browser/session extraction is intentionally disabled. Only operator-supplied
+    // credentials may be used; ADE does not harvest browser sessions or bypass provider controls.
 
     // Public symbols only
     await this._loadSymbols();
@@ -145,41 +138,14 @@ export class PocketOptionAdapter extends MarketDataAdapter {
 
   _handleQuotePayload(payload) {
     const quotes = Array.isArray(payload) ? payload : [payload];
-    this._publish("MARKET_DATA_RECEIVED", { providerId: this.providerId, type: "QUOTES", count: quotes.length });
-  }
-
-  async _extractSSIDViaBrowser() {
-    try {
-      await this.initBrowserContext({ headless: true });
-      const page = await this.newPage();
-      if (!page) return null;
-
-      await page.goto("https://pocketoption.com/en/login/", { waitUntil: "networkidle2", timeout: 30000 });
-
-      // Human-like login (credentials from env)
-      const creds = this.loadCredentials();
-      if (creds.POCKET_OPTION_EMAIL && creds.POCKET_OPTION_PASSWORD) {
-        await this.humanType(page, 'input[name="email"], input[type="email"]', creds.POCKET_OPTION_EMAIL);
-        await this.humanType(page, 'input[name="password"], input[type="password"]', creds.POCKET_OPTION_PASSWORD);
-        await this.humanClick(page, 'button[type="submit"]');
-        await page.waitForNavigation({ waitUntil: "networkidle2", timeout: 30000 }).catch(() => {});
-      }
-
-      // Extract SSID from localStorage or cookies
-      const ssid = await page.evaluate(() => {
-        return localStorage.getItem("ssid") || localStorage.getItem("POCKET_OPTION_SSID") ||
-               document.cookie.split("; ").find(c => c.startsWith("ssid="))?.split("=")[1];
-      });
-
-      if (ssid) {
-        this.config._page = page;
-        return ssid;
-      }
-      return null;
-    } catch (err) {
-      this.state.lastError = `Browser SSID extraction failed: ${err.message}`;
-      return null;
+    for (const quote of quotes) {
+      const symbol = String(quote?.symbol || quote?.asset || "").trim().toUpperCase();
+      const bid = Number(quote?.bid ?? quote?.price ?? quote?.value);
+      const ask = Number(quote?.ask ?? quote?.price ?? quote?.value);
+      if (!symbol || !Number.isFinite(bid) || !Number.isFinite(ask)) continue;
+      this._quoteBuffer.set(symbol, { symbol, bid, ask, spread: Math.abs(ask - bid), timestamp: quote?.time ?? quote?.timestamp ?? Date.now(), source: "POCKET_OPTION_WEBSOCKET" });
     }
+    this._publish("MARKET_DATA_RECEIVED", { providerId: this.providerId, type: "QUOTES", count: quotes.length });
   }
 
   async _loadSymbolsViaWS() {
@@ -225,7 +191,9 @@ export class PocketOptionAdapter extends MarketDataAdapter {
       if (updated.length) return updated.slice(-limit);
     }
 
-    return this._generatePaperCandles(symbol, timeframe, limit);
+    const error = new Error("POCKET_OPTION_CANDLES_UNAVAILABLE: no provider candle records were received. Synthetic prices are disabled.");
+    error.code = "POCKET_OPTION_CANDLES_UNAVAILABLE";
+    throw error;
   }
 
   _tfToSeconds(tf) { const m = { M1: 60, M5: 300, M15: 900, M30: 1800, H1: 3600 }; return m[tf] || 60; }
@@ -235,19 +203,25 @@ export class PocketOptionAdapter extends MarketDataAdapter {
       this._ws.send(JSON.stringify(["subscribeQuotes", { assets: symbols }]));
       await new Promise(r => setTimeout(r, 500));
     }
-    return symbols.map(s => ({ symbol: s, bid: 1.1000, ask: 1.1002, dataQuality: "SIMULATED", source: "SIMULATED_PAPER" }));
+    const quotes = symbols.map((symbol) => this._quoteBuffer.get(String(symbol).toUpperCase())).filter(Boolean);
+    if (!quotes.length) {
+      const error = new Error("POCKET_OPTION_QUOTES_UNAVAILABLE: no provider quote records were received. Synthetic prices are disabled.");
+      error.code = "POCKET_OPTION_QUOTES_UNAVAILABLE";
+      throw error;
+    }
+    return quotes;
   }
 
   liveEligibility() {
-    // Reconciliation: consult the operator-configured SSID (config/env) as
-    // well as the post-connect session. The prior this._ssid-only check made
-    // the canonical Founder verify pre-check fail closed even when SSID env
-    // was legitimately configured, dead-ending the verify path.
     const configuredSsid = this._ssid || this.config?.POCKET_OPTION_SSID || this.config?.POCKET_OPTION_DEMO_SSID || process.env.POCKET_OPTION_SSID || process.env.POCKET_OPTION_DEMO_SSID;
-    if (configuredSsid) {
-      return { eligible: true, mode: "LIVE_IF_APPROVED", venue: this.providerId, note: "SSID configured; live handshake via the Founder verify flow plus explicit human approval per order still required." };
-    }
-    return { eligible: false, mode: "PAPER_ONLY", reason: "No Pocket Option SSID configured." };
+    return {
+      eligible: false,
+      mode: "LIVE_BLOCKED",
+      venue: this.providerId,
+      reason: configuredSsid
+        ? "A session credential is present, but an authorized official live-order API and verified execution handshake are not implemented. Data connectivity alone cannot authorize execution."
+        : "No operator-supplied provider session is configured; live execution is unavailable."
+    };
   }
 
   async executeOrder(order) {
@@ -261,18 +235,6 @@ export class PocketOptionAdapter extends MarketDataAdapter {
     return { success: false, mode: "LIVE_IF_APPROVED", executed: false, order, reason: "No live order transmitted by the adapter. Requires VERIFIED venue, entitlement, and explicit human approval per order." };
   }
 
-  _generatePaperCandles(symbol, timeframe, limit) {
-    const base = symbol.includes("JPY") ? 150 : symbol.includes("XAU") ? 2000 : symbol.includes("BTC") ? 50000 : 1.1;
-    return Array.from({ length: limit }, (_, i) => {
-      const t = Date.now() - (limit - i) * this._tfMs(timeframe);
-      const drift = (Math.random() - 0.5) * 0.002;
-      const o = base * (1 + drift);
-      const h = o * (1 + Math.random() * 0.001);
-      const l = o * (1 - Math.random() * 0.001);
-      const c = l + Math.random() * (h - l);
-      return { timestamp: t, open: o, high: h, low: l, close: c, volume: Math.floor(Math.random() * 1000), dataQuality: "SIMULATED", source: "SIMULATED_PAPER" };
-    });
-  }
 
   _tfMs(tf) { const m = { M1: 60000, M5: 300000, M15: 900000, M30: 1800000, H1: 3600000 }; return m[tf] || 60000; }
 }
