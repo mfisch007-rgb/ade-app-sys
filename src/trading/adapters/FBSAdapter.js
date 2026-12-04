@@ -174,74 +174,50 @@ export class FBSAdapter extends MarketDataAdapter {
     const creds = this.loadCredentials();
     const tfMap = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, H4: 240, D1: 1440 };
 
-    // REST API
-    if (creds.FBS_API_TOKEN && this._apiBase) {
-      const res = await fetch(`${this._apiBase}/candles?symbol=${symbol}&timeframe=${tfMap[timeframe]}&limit=${limit}`, {
-        headers: { Authorization: `Bearer ${creds.FBS_API_TOKEN}` }
-      });
-      if (res.ok) return (await res.json()).candles || [];
+    if (!creds.FBS_API_TOKEN || !this._apiBase) {
+      const error = new Error("FBS_MARKET_DATA_NOT_CONFIGURED: no authenticated official FBS REST feed is available. No synthetic candles will be substituted.");
+      error.code = "FBS_MARKET_DATA_NOT_CONFIGURED";
+      throw error;
     }
 
-    // Web terminal extraction
-    if (this.config._page) {
-      return await this.config._page.evaluate(async (sym, tf, lim) => {
-        // This would interact with the MT5 web terminal UI
-        // Simplified: return mock structure for paper trading
-        return Array.from({ length: lim }, (_, i) => ({
-          timestamp: Date.now() - (lim - i) * 60000,
-          open: 1.1 + Math.random() * 0.01,
-          high: 1.1 + Math.random() * 0.01,
-          low: 1.1 + Math.random() * 0.01,
-          close: 1.1 + Math.random() * 0.01,
-          volume: Math.floor(Math.random() * 1000),
-          dataQuality: "SIMULATED",
-          source: "SIMULATED_PAPER"
-        }));
-      }, symbol, timeframe, limit);
-    }
-
-    // Paper mode fallback
-    return this._generatePaperCandles(symbol, timeframe, limit);
-  }
-
-  _generatePaperCandles(symbol, timeframe, limit) {
-    const base = symbol.includes("JPY") ? 150 : symbol.includes("XAU") ? 2000 : 1.1;
-    return Array.from({ length: limit }, (_, i) => {
-      const t = Date.now() - (limit - i) * this._tfMs(timeframe);
-      const drift = (Math.random() - 0.5) * 0.002;
-      const o = base * (1 + drift);
-      const h = o * (1 + Math.random() * 0.001);
-      const l = o * (1 - Math.random() * 0.001);
-      const c = l + Math.random() * (h - l);
-      return { timestamp: t, open: o, high: h, low: l, close: c, volume: Math.floor(Math.random() * 1000), dataQuality: "SIMULATED", source: "SIMULATED_PAPER" };
+    const res = await fetch(`${this._apiBase}/candles?symbol=${encodeURIComponent(symbol)}&timeframe=${tfMap[timeframe]}&limit=${limit}`, {
+      headers: { Authorization: `Bearer ${creds.FBS_API_TOKEN}` }
     });
+    if (!res.ok) {
+      const error = new Error(`FBS_CANDLES_HTTP_${res.status}: official market-data request failed.`);
+      error.code = "FBS_CANDLES_REQUEST_FAILED";
+      throw error;
+    }
+    const payload = await res.json();
+    const candles = Array.isArray(payload?.candles) ? payload.candles : [];
+    if (!candles.length) {
+      const error = new Error("FBS_CANDLES_EMPTY: provider returned no candle records.");
+      error.code = "FBS_CANDLES_EMPTY";
+      throw error;
+    }
+    return candles;
   }
 
-  _tfMs(tf) { const m = { M1: 60000, M5: 300000, M15: 900000, M30: 1800000, H1: 3600000, H4: 14400000, D1: 86400000 }; return m[tf] || 60000; }
-
-  async _doFetchQuotes(symbols) {
-    if (this.config._page) {
-      return await this.config._page.evaluate((syms) => {
-        return syms.map(s => ({ symbol: s, bid: 1.1000, ask: 1.1002, spread: 0.0002, dataQuality: "SIMULATED", source: "SIMULATED_PAPER" }));
-      }, symbols);
-    }
-    return symbols.map(s => ({ symbol: s, bid: 1.1000, ask: 1.1002, spread: 0.0002, dataQuality: "SIMULATED", source: "SIMULATED_PAPER" }));
+  async _doFetchQuotes() {
+    const error = new Error("FBS_QUOTES_UNAVAILABLE: a verified official quote endpoint is not implemented. No sample prices will be presented as live quotes.");
+    error.code = "FBS_QUOTES_UNAVAILABLE";
+    throw error;
   }
 
   async fetchAccount() {
     const creds = this.loadCredentials();
-    if (creds.FBS_API_TOKEN && this._apiBase) {
-      const res = await fetch(`${this._apiBase}/account`, { headers: { Authorization: `Bearer ${creds.FBS_API_TOKEN}` } });
-      if (res.ok) return await res.json();
+    if (!creds.FBS_API_TOKEN || !this._apiBase) {
+      const error = new Error("FBS_ACCOUNT_NOT_CONNECTED: no authenticated official account endpoint is available.");
+      error.code = "FBS_ACCOUNT_NOT_CONNECTED";
+      throw error;
     }
-    if (this.config._page) {
-      return await this.config._page.evaluate(() => {
-        const balance = document.querySelector('.balance, [data-balance]');
-        const equity = document.querySelector('.equity, [data-equity]');
-        return { balance: balance?.textContent, equity: equity?.textContent };
-      });
+    const res = await fetch(`${this._apiBase}/account`, { headers: { Authorization: `Bearer ${creds.FBS_API_TOKEN}` } });
+    if (!res.ok) {
+      const error = new Error(`FBS_ACCOUNT_HTTP_${res.status}: provider account request failed.`);
+      error.code = "FBS_ACCOUNT_REQUEST_FAILED";
+      throw error;
     }
-    return { mode: "PAPER", balance: 10000, equity: 10000 };
+    return await res.json();
   }
 
   async fetchPositions() {
