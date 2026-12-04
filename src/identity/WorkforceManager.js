@@ -128,7 +128,7 @@ export class WorkforceManager {
 
   async initialize() {
     if (this.#ready) return this.#ready;
-    this.#ready = (async () => {
+    const pending = (async () => {
       this.#assertDurableStore();
       let state;
       try {
@@ -153,7 +153,16 @@ export class WorkforceManager {
       this.#state = state;
       return this;
     })();
-    return this.#ready;
+    // A transient first read must not permanently poison this manager instance.
+    // Share the in-flight initialisation across concurrent callers, but clear
+    // only the rejected promise so the next request can retry the canonical
+    // store. Successful initialisation remains cached as before.
+    const ready = pending.catch((error) => {
+      if (this.#ready === ready) this.#ready = null;
+      throw error;
+    });
+    this.#ready = ready;
+    return ready;
   }
 
   whenReady() {

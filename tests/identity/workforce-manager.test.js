@@ -26,6 +26,37 @@ function tempStore(t) {
 const FOUNDER = { fullName: "Ade Founder", username: "founder", password: "FounderPass!1", pin: "123456" };
 const QUOTA = { fullName: "Ade Quota", username: "quota", password: "QuotaPass!2", pin: "654321" };
 
+test("workforce: initialization retries after a transient storage read failure", async (t) => {
+  const backing = tempStore(t);
+  const seed = new WorkforceManager({ store: backing });
+  await seed.provisionFounder(FOUNDER);
+
+  let failedFirstRead = false;
+  const flakyStore = {
+    isDurable: () => backing.isDurable(),
+    get: async (key, defaultValue) => {
+      if (key === "ade:workforce:v1" && !failedFirstRead) {
+        failedFirstRead = true;
+        throw new Error("transient storage read failure");
+      }
+      return backing.get(key, defaultValue);
+    },
+    set: (...args) => backing.set(...args),
+    insertIfAbsent: (...args) => backing.insertIfAbsent(...args)
+  };
+
+  const wf = new WorkforceManager({ store: flakyStore });
+  await assert.rejects(
+    () => wf.authenticate(FOUNDER.username, FOUNDER.password),
+    /WORKFORCE_STORAGE_UNAVAILABLE/
+  );
+
+  const recovered = await wf.authenticate(FOUNDER.username, FOUNDER.password);
+  assert.ok(recovered, "the same manager instance must recover on a later request");
+  assert.equal(recovered.username, FOUNDER.username);
+  assert.equal(recovered.role, "FOUNDER");
+});
+
 test("workforce: founder provisioning is single, then protects founder", async (t) => {
   const wf = new WorkforceManager({ store: tempStore(t) });
   const founder = await wf.provisionFounder(FOUNDER);
