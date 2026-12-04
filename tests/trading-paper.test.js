@@ -185,6 +185,25 @@ test("trading routes: auth gating + paper lifecycle over HTTP", async () => {
   const body = { kind: "FOREX", instrument: "TUNIT", candles: candles(40, 1.08, 0.0003) };
   const an = await (await fetch(`${baseUrl}/api/v1/trading/analyze`, { method: "POST", headers: H, body: JSON.stringify(body) })).json();
   assert.ok(an.analysis && an.analysis.state);
+
+  // The API, not the caller, owns Binary anti-manipulation enforcement.
+  // Explicit client enforce:false must not downgrade the server safety gate.
+  const binaryGuard = await fetch(`${baseUrl}/api/v1/trading/analyze`, {
+    method: "POST",
+    headers: H,
+    body: JSON.stringify({
+      kind: "BINARY",
+      pair: "EURUSD",
+      timeframe: "M5",
+      candles: candles(60, 1.08, 0.00002),
+      defense: { enforce: false }
+    })
+  });
+  assert.equal(binaryGuard.status, 200);
+  const binaryGuardBody = await binaryGuard.json();
+  assert.equal(binaryGuardBody.analysis.state, "REJECTED_BROKER_MANIPULATION");
+  assert.equal(binaryGuardBody.analysis.manipulation, "INSUFFICIENT_PIP_EDGE");
+  assert.equal(binaryGuardBody.signalGate.pass, false);
   const live = await fetch(`${baseUrl}/api/v1/trading/live`, { method: "POST", headers: H, body: "{}" });
   assert.equal(live.status, 503);
   assert.equal((await live.json()).error, "BROKER_NOT_CONFIGURED");
