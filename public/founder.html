@@ -1338,13 +1338,13 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
      h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},
       h('button',{className:'btn sm',onClick:()=>setTab('FOREX')},'FOREX — Broker Connections & Paper Intelligence'),
       h('button',{className:'btn sm',onClick:()=>setTab('BINARY')},'BINARY — Live Feed + Manipulation Shields'),
-      h('button',{className:'btn sm',onClick:()=>setTab('GAMING')},'GAMING / AVIATOR — Educational Analytics (NOT_SUPPORTED)'),
+      h('button',{className:'btn sm',onClick:()=>setTab('GAMING')},'GAMING / AVIATOR — Round History & Statistical Analytics'),
       h('button',{className:'btn sm',onClick:()=>setTab('LIVE ENGAGEMENT & TRADING PORTAL')},'LIVE ENGAGEMENT PORTAL')
      ),
-     h('div',{style:{fontSize:11,marginTop:8,color:'var(--muted)'}},'Forex → FounderSignalEngine.analyzeForex + MarketDataRegistry/VenueRegistry · Binary → analyzeBinary + BinaryBrokerConnector (paper) + broker-comparison store · Gaming → analyzeGaming (always NOT_SUPPORTED/NO_TRADE) + AviatorHistoryStore. Quality + risk enforced server-side on every paper execution.')
+     h('div',{style:{fontSize:11,marginTop:8,color:'var(--muted)'}},'Forex → provider-backed market data + venue verification + signal analysis · Binary → provider feed + manipulation guards + signal quality · Gaming → AviatorAnalyticsEngine + rolling round-history ingestion, freshness and distribution analysis. Feed source is identified separately; no next-round outcome is guaranteed.')
     )
    ),
-   h('div',{className:'sectionHead'},h('h2',null,'MARKET INTELLIGENCE'),h('p',null,'Paper-mode signal analytics on supplied candles. No live broker is connected — live execution always reports BROKER_NOT_CONFIGURED.')),
+   h('div',{className:'sectionHead'},h('h2',null,'MARKET INTELLIGENCE'),h('p',null,'Provider-backed market data is used only when a provider is verified and fresh. Live execution remains unavailable until an authorized broker and execution adapter are verified.')),
   h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'TRADING STATUS'),h('span',null,'PAPER MODE')),
    h('div',{className:'cardBody'},
      tradeStatus?h('div',{style:{display:'flex',flexWrap:'wrap',gap:8,alignItems:'center'}},
@@ -1571,7 +1571,7 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
    const TAB_BINARY=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'BINARY — Live Feed + Manipulation Shields'),h('p',null,'Tick-stall (15s), 2.5-pip edge, 0.8-pip feed validation. Paper only until VERIFIED broker.')), TAB_TRADING());
    const TAB_GAMING=()=>h('div',{className:'stack'},h('div',{className:'sectionHead'},h('h2',null,'GAMING — Aviator / Crash Analytics (Educational)'),h('p',null,'Rolling history via AviatorHistoryStore, bustTable + MonteCarlo — not prediction. Paper simulation only.')), h('div',{className:'card'},h('div',{className:'cardBody'}, h('div',{style:{display:'flex',gap:8,flexWrap:'wrap'}},h('button',{className:'btn primary',onClick:()=>window.open('/market-lab','_blank')},'Open Market Lab'),h('button',{className:'btn',onClick:()=>setTab('TRADING')},'Go to Trading')))));
    const TAB_LIVE=()=>h('div',{className:'stack'},
-    h('div',{className:'sectionHead'},h('h2',null,'LIVE ENGAGEMENT & TRADING PORTAL'),h('p',null,'Direct connectors for Forex, Binary (OTC & Regular), Aviator/Virtual Engine, Soccer & Prediction Feeds and Market Data Comparison — SignalQualityGate + execution gateways. LIVE vs SIMULATED badges.  States load live from /api/v1/engagement/live-feeds — nothing hardcoded.')),
+    h('div',{className:'sectionHead'},h('h2',null,'LIVE ENGAGEMENT & TRADING PORTAL'),h('p',null,'Direct connectors for Forex, Binary (OTC & Regular), Aviator/Virtual Engine, Soccer & Prediction Feeds and Market Data Comparison — SignalQualityGate + execution gateways. Provider verification, data freshness and execution status load from /api/v1/engagement/live-feeds — no connection is inferred from a registered adapter.')),
     h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'CONNECTORS'),h('span',null,'LIVE FEEDS')),h('div',{className:'cardBody'},
       h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(220px,1fr))',gap:10}},
         ['FOREX','BINARY','AVIATOR','SOCCER'].map(k=>h('div',{key:k,className:'stat'},h('b',null,k),h('span',null,'tap Refresh to load live state')))
