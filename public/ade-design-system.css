@@ -504,3 +504,236 @@ header.top .topRight .pill { flex: 0 0 auto; }
   header.top .topRight { gap: 6px; }
   header.top .brandName strong { font-size: 12px; letter-spacing: .08em; }
 }
+
+
+/* ==========================================================================
+   ADE APEX — enterprise command-surface refinement
+   Additive presentation layer. Existing markup, routes, state and controls
+   remain authoritative; no business or authentication logic is introduced.
+   ========================================================================== */
+:root {
+  --ade-command-bg: #061326;
+  --ade-command-panel: #0b1d34;
+  --ade-command-line: rgba(125, 164, 218, .2);
+  --ade-command-text: #10233f;
+  --ade-command-muted: #62738d;
+  --ade-command-accent: #0a84ff;
+  --ade-command-gold: #ffd700;
+  --ade-command-radius: 18px;
+  --ade-command-shadow: 0 16px 42px rgba(6, 26, 64, .09);
+}
+html { scroll-padding-top: 112px; }
+body { letter-spacing: .002em; }
+button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ade-cyan);
+  outline-offset: 3px;
+}
+.top {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  border-bottom-color: var(--line);
+  box-shadow: 0 8px 28px rgba(6, 26, 64, .075);
+}
+.topInner { gap: clamp(9px, 1.2vw, 18px); }
+.topNav button {
+  position: relative;
+  font-weight: 700;
+  letter-spacing: .015em;
+  transition: color .16s ease, background .16s ease, border-color .16s ease, transform .16s ease;
+}
+.topNav button:hover { transform: translateY(-1px); }
+.topNav button.active::after {
+  content: "";
+  position: absolute;
+  left: 14px; right: 14px; bottom: 3px;
+  height: 2px; border-radius: 2px;
+  background: linear-gradient(90deg, var(--ade-cyan), var(--ade-blue));
+}
+.mobileMenu {
+  max-height: min(72vh, 680px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-bottom: 1px solid var(--line);
+  box-shadow: 0 18px 34px rgba(6, 26, 64, .12);
+}
+.mobileMenu button, .mobileMenu a {
+  transition: background .16s ease, color .16s ease, border-color .16s ease;
+}
+.mobileMenu button.active {
+  border-color: rgba(11, 182, 210, .3);
+  box-shadow: inset 3px 0 0 var(--ade-cyan);
+  font-weight: 800;
+}
+.shell { padding-top: clamp(20px, 2.5vw, 34px); }
+.sectionHead { display: grid; gap: 7px; margin: 10px 0 8px; }
+.sectionHead p { max-width: 76ch; line-height: 1.65; }
+.card {
+  border-color: var(--line);
+  border-radius: var(--ade-command-radius);
+  box-shadow: var(--ade-command-shadow);
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+.card.pad { padding: clamp(16px, 2vw, 24px); }
+.panelTitle {
+  min-height: 54px;
+  padding: 14px clamp(15px, 1.8vw, 22px);
+  background: linear-gradient(100deg, rgba(27, 95, 220, .045), transparent 72%);
+}
+.panelTitle h3 {
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: .16em;
+  line-height: 1.5;
+}
+.cardBody { padding: clamp(15px, 1.8vw, 22px); }
+:where(.feature, .pillar, .nextCard, .scenario-card, .cap, .newsItem) {
+  border-color: var(--line);
+  border-radius: 15px;
+  transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease, background .18s ease;
+}
+:where(.feature, .pillar, .nextCard, .scenario-card, .cap, .newsItem):hover {
+  border-color: rgba(11, 132, 255, .42);
+  box-shadow: 0 14px 34px rgba(6, 26, 64, .11);
+}
+:where(.feature, .pillar, .nextCard, .scenario-card, .cap):focus-visible {
+  outline: 2px solid var(--ade-cyan);
+  outline-offset: 3px;
+}
+.metric, .stat, .ade-kpi {
+  border-radius: 15px;
+}
+.tableWrap {
+  border-top: 1px solid var(--lineSoft);
+}
+.tableWrap th {
+  position: sticky;
+  top: 0;
+  background: var(--bg2);
+  z-index: 1;
+}
+.footer {
+  border-top-color: var(--line);
+}
+.footerInner { align-items: start; }
+.footer h5 { font-size: 10px; letter-spacing: .18em; }
+.footer a, .footer .flink {
+  width: fit-content;
+  max-width: 100%;
+  border-radius: 6px;
+  transition: color .15s ease, transform .15s ease;
+}
+.footer a:hover, .footer .flink:hover {
+  color: var(--ade-blue);
+  transform: translateX(2px);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.btn, .ade-btn, .iconBtn {
+  transition: transform .16s ease, box-shadow .16s ease, border-color .16s ease, background .16s ease;
+}
+.btn:hover, .ade-btn:hover, .iconBtn:hover { transform: translateY(-1px); }
+.btn:active, .ade-btn:active, .iconBtn:active { transform: translateY(0); }
+[data-theme="dark"] body {
+  background:
+    radial-gradient(900px 520px at 12% -12%, rgba(10, 132, 255, .13), transparent 62%),
+    radial-gradient(900px 520px at 94% 0%, rgba(11, 182, 210, .09), transparent 60%),
+    #060f1e;
+  color: #eaf1fc;
+}
+[data-theme="dark"] .top {
+  background: rgba(6, 15, 30, .92);
+  border-bottom-color: rgba(148, 180, 230, .16);
+}
+[data-theme="dark"] .topNav button { color: #b8c8df; }
+[data-theme="dark"] .topNav button:hover,
+[data-theme="dark"] .topNav button.active {
+  color: #f2f7ff;
+  background: rgba(148, 180, 230, .1);
+  border-color: rgba(148, 180, 230, .18);
+}
+[data-theme="dark"] .mobileMenu {
+  background: #08172b;
+  border-color: rgba(148, 180, 230, .18);
+}
+[data-theme="dark"] .mobileMenu button,
+[data-theme="dark"] .mobileMenu a { color: #d4e1f4; }
+[data-theme="dark"] .mobileMenu button:hover,
+[data-theme="dark"] .mobileMenu button.active {
+  color: #fff;
+  background: rgba(10, 132, 255, .14);
+  border-color: rgba(10, 132, 255, .25);
+}
+[data-theme="dark"] .card {
+  background: linear-gradient(150deg, rgba(16, 34, 60, .96), rgba(9, 24, 45, .96));
+  border-color: rgba(148, 180, 230, .18);
+  box-shadow: 0 18px 46px rgba(0, 0, 0, .22);
+}
+[data-theme="dark"] .panelTitle {
+  background: linear-gradient(100deg, rgba(10, 132, 255, .11), transparent 72%);
+  border-bottom-color: rgba(148, 180, 230, .14);
+}
+[data-theme="dark"] .panelTitle h3,
+[data-theme="dark"] .sectionHead h2,
+[data-theme="dark"] .nextCard b,
+[data-theme="dark"] .newsItem .newsTitle { color: #eaf1fc; }
+[data-theme="dark"] .sectionHead p,
+[data-theme="dark"] .footer a,
+[data-theme="dark"] .footer .flink { color: #a8bad4; }
+[data-theme="dark"] .footer {
+  background: linear-gradient(180deg, #08172b, #061326);
+  border-top-color: rgba(148, 180, 230, .16);
+}
+[data-theme="dark"] .footer h5 { color: #9be7f5; }
+[data-theme="dark"] .tableWrap th {
+  color: #b8c8df;
+  background: #102541;
+}
+[data-theme="dark"] .tableWrap td { color: #c4d2e7; }
+[data-theme="dark"] .stat,
+[data-theme="dark"] .newsItem,
+[data-theme="dark"] .nextCard,
+[data-theme="dark"] .scenario-card,
+[data-theme="dark"] .demo-result,
+[data-theme="dark"] .archLayer {
+  color: #dce7f6;
+  background: rgba(255, 255, 255, .045);
+  border-color: rgba(148, 180, 230, .16);
+}
+[data-theme="dark"] .stat b,
+[data-theme="dark"] .archLayer b { color: #eaf1fc; }
+[data-theme="dark"] .btn:not(.primary):not(.coral),
+[data-theme="dark"] .iconBtn {
+  color: #dce7f6;
+  background: rgba(255, 255, 255, .06);
+  border-color: rgba(148, 180, 230, .2);
+}
+@media (max-width: 900px) {
+  .topInner { min-height: 68px; }
+  .mobileMenu { padding: 12px max(16px, var(--page-gutter)) 20px; }
+  .shell { padding-bottom: 42px; }
+}
+@media (max-width: 720px) {
+  .panelTitle { align-items: flex-start; }
+  .footerInner { padding-top: 26px; }
+  .footer a, .footer .flink { min-height: 38px; }
+  .card.pad { padding: 16px; }
+}
+@media (max-width: 430px) {
+  :root { --page-gutter: 14px; --section-gap: 18px; --panel-padding: 15px; }
+  .topInner { gap: 6px; }
+  .brand { gap: 8px; }
+  .brand img { width: 46px; height: 46px; }
+  .shell { padding-top: 18px; }
+  .heroMain { padding: 20px; }
+  .heroActions .btn { flex: 1 1 auto; white-space: normal; text-align: center; }
+  .panelTitle { padding: 13px 14px; }
+  .cardBody { padding: 14px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .topNav button, .mobileMenu button, .mobileMenu a, .card,
+  .feature, .pillar, .nextCard, .scenario-card, .cap, .newsItem,
+  .btn, .ade-btn, .iconBtn, .footer a, .footer .flink {
+    transition: none !important;
+    transform: none !important;
+  }
+}
