@@ -1634,3 +1634,83 @@ body > main#app .pill.bad { border: 1px solid rgba(239,59,82,.35); }
   body > header h1 { font-size: 12.5px; }
   body > .tabs { top: 60px; }
 }
+
+
+/* ADE APEX — workspace sub-navigation hierarchy */
+.app .wsGroups {
+  display: grid;
+  gap: 14px;
+}
+.app .wsGroups > div > .muted {
+  margin: 14px 0 8px !important;
+  padding: 0 0 8px;
+  border-bottom: 1px solid rgba(10,132,255,.18);
+  color: var(--ade-accent-blue) !important;
+  font-family: var(--ade-font-display);
+  font-size: 9px !important;
+  font-weight: 850 !important;
+  letter-spacing: .18em !important;
+}
+.app .wsGrid {
+  gap: 10px;
+}
+.app .wsMod {
+  min-height: 68px;
+  padding: 12px;
+  border: 1px solid rgba(6,26,64,.12);
+  border-radius: 14px;
+  background: linear-gradient(150deg, rgba(255,255,255,.94), rgba(241,246,252,.84));
+  box-shadow: 0 6px 18px rgba(6,26,64,.04);
+  transition: border-color .16s ease, background .16s ease, box-shadow .16s ease, transform .16s ease;
+}
+.app .wsMod:hover {
+  border-color: rgba(10,132,255,.42);
+  background: #fff;
+  box-shadow: 0 12px 28px rgba(10,132,255,.1);
+  transform: translateY(-1px);
+}
+.app .wsMod.active {
+  border-color: rgba(10,132,255,.55);
+  background: linear-gradient(145deg, rgba(10,132,255,.1), rgba(19,184,212,.055));
+  box-shadow: inset 3px 0 0 var(--ade-accent-blue), 0 10px 24px rgba(10,132,255,.08);
+}
+.app .wsMod .mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, #0754b8, #0a84ff);
+  box-shadow: 0 5px 14px rgba(10,132,255,.18);
+}
+.app .wsMod .t {
+  color: var(--ade-ink-strong);
+  font-family: var(--ade-font-display);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.app .wsMod .d { color: var(--ade-ink-soft); font-size: 10.5px; line-height: 1.55; }
+[data-theme="dark"] .app .wsGroups > div > .muted {
+  border-bottom-color: rgba(148,180,230,.17);
+  color: #75c9ff !important;
+}
+[data-theme="dark"] .app .wsMod {
+  border-color: rgba(148,180,230,.17);
+  background: linear-gradient(150deg, rgba(16,35,61,.96), rgba(8,23,43,.96));
+  box-shadow: 0 8px 20px rgba(0,0,0,.16);
+}
+[data-theme="dark"] .app .wsMod:hover {
+  border-color: rgba(10,132,255,.48);
+  background: rgba(10,132,255,.1);
+}
+[data-theme="dark"] .app .wsMod.active {
+  border-color: rgba(10,132,255,.58);
+  background: linear-gradient(145deg, rgba(10,132,255,.18), rgba(19,184,212,.08));
+}
+[data-theme="dark"] .app .wsMod .t { color: #eaf1fc; }
+[data-theme="dark"] .app .wsMod .d { color: #aebfd7; }
+@media (max-width: 480px) {
+  .app .wsGrid { grid-template-columns: 1fr; }
+  .app .wsMod { min-height: 62px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app .wsMod { transition: none !important; transform: none !important; }
+}
