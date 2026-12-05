@@ -2858,6 +2858,7 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
         claimedOnly: true,
         verified: false
       },
+      authorization,
       consent: body.consent && typeof body.consent === "object"
         ? {
             accepted: Boolean(body.consent.accepted),
@@ -2929,7 +2930,6 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
         processDelays: intakeContext.processDelays,
         operationalRisks: intakeContext.operationalRisks,
         companyProfile,
-        departments: evidence.departments,
         assessment: { area: evidence.area, confidence: evidence.confidence, evidence: evidence.findings }
       },
       tenantScope, actor, purpose: "PROCARTA_ASSESSMENT"
