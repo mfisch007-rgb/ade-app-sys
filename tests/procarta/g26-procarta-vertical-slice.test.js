@@ -178,6 +178,8 @@ test("G26.4+8 — valid request produces a real, truthful structured result", as
   assert.ok(result.intent, "intake-derived intent");
   assert.ok(Array.isArray(result.findings) && result.findings.length > 0);
   assert.ok(Array.isArray(result.recommendedNextActions));
+  assert.equal(result.assessment.generatedBy, "DETERMINISTIC_LINGUISTIC_ANALYSIS");
+  assert.ok(Array.isArray(result.assessment.areas));
   assert.equal(result.stored, true);
   assert.equal(result.audited, true);
   assert.ok(result.executedAt);
