@@ -1337,7 +1337,7 @@ h('div',null,h('div',{className:'sectionHead'},h('h2',null,'Feedback'),h('p',nul
     const ev=Array.isArray(a&&a.evidence)?a.evidence:[];
     const evCount=ev.length;
     const evConf=Math.round(Number((a&&(a.signalConfidence!=null?a.signalConfidence:a.confidence))||0)*100);
-    const clean=v=>escH(String(v==null||v===''?'Not supplied':v).replace(/\\s+/g,' ').slice(0,112));
+    const clean=v=>escH(String(v==null||v===''?'Not supplied':v).replace(/\s+/g,' ').slice(0,112));
     const lanes=[
       {title:'OBSERVATION',tag:'ESTIMATED',detail:a&&a.observation,color:'#c58a16'},
       {title:'BOTTLENECK SIGNAL',tag:'ESTIMATED',detail:a&&a.bottleneck,color:'#c58a16'},
