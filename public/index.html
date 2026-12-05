@@ -1399,9 +1399,28 @@ h('div',null,h('div',{className:'sectionHead'},h('h2',null,'Feedback'),h('p',nul
     children.push(h('div',{style:{marginTop:6}},row('RECOMMENDED NEXT STEP',a.recommendedNextStep)));
     if(Array.isArray(req.systems)&&req.systems.length)children.push(row('SYSTEMS REFERENCED',req.systems.join(' · ')));
     if(Array.isArray(req.workflows)&&req.workflows.length)children.push(row('WORKFLOWS IDENTIFIED',req.workflows.join(' · ')));
-    if(Array.isArray(a.areas)&&a.areas.length){
-      const maxAreaScore=Math.max(1,...a.areas.map(x=>Number(x.score)||0));
-      children.push(h('div',{className:'card',style:{marginTop:12}},h('div',{className:'cardBody'},h('h4',{style:{margin:'0 0 10px',fontSize:12,color:'var(--ocean)'}},'BUSINESS AREA SIGNALS'),...a.areas.map((area,i)=>h('div',{key:area.area||i,style:{marginBottom:9}},h('div',{style:{display:'flex',justifyContent:'space-between',gap:8,fontSize:11,marginBottom:4}},h('b',null,area.area||area.name||'AREA'),h('span',{className:'muted'},'Signal '+String(area.score))),h('div',{style:{height:7,background:'rgba(10,61,145,.10)',borderRadius:99,overflow:'hidden'}},h('div',{style:{height:7,width:(Math.max(0,Number(area.score)||0)/maxAreaScore*100)+'%',background:'var(--cyan)',borderRadius:99}}))))));
+    if (Array.isArray(a.areas) && a.areas.length) {
+      const maxAreaScore = Math.max(1, ...a.areas.map(x => Number(x.score) || 0));
+      const areaCards = a.areas.map((area, i) => {
+        const score = Math.max(0, Number(area.score) || 0);
+        return h('div', { key: area.area || i, style: { marginBottom: 9 } },
+          h('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 8, fontSize: 11, marginBottom: 4 } },
+            h('b', null, area.area || area.name || 'AREA'),
+            h('span', { className: 'muted' }, 'Signal ' + String(area.score))
+          ),
+          h('div', { style: { height: 7, background: 'rgba(10,61,145,.10)', borderRadius: 99, overflow: 'hidden' } },
+            h('div', { style: { height: 7, width: (score / maxAreaScore * 100) + '%', background: 'var(--cyan)', borderRadius: 99 } })
+          )
+        );
+      });
+      children.push(
+        h('div', { className: 'card', style: { marginTop: 12 } },
+          h('div', { className: 'cardBody' },
+            h('h4', { style: { margin: '0 0 10px', fontSize: 12, color: 'var(--ocean)' } }, 'BUSINESS AREA SIGNALS'),
+            ...areaCards
+          )
+        )
+      );
     }
     if(Array.isArray(a.evidence)&&a.evidence.length){
       children.push(h('div',{className:'card',style:{marginTop:12}},h('div',{className:'cardBody'},h('h4',{style:{margin:'0 0 8px',fontSize:12,color:'var(--ocean)'}},'EVIDENCE ITEMS RETURNED'),h('ul',{style:{margin:0,paddingLeft:18}},a.evidence.map((item,i)=>h('li',{key:i,style:{fontSize:12,lineHeight:1.5,marginBottom:5}},typeof item==='string'?item:[item.area,item.signal,item.description,item.evidence].filter(Boolean).join(' — ')||'Evidence item')))));
