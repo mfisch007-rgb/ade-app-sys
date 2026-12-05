@@ -466,10 +466,10 @@ function PaymentModal({ amount, companyName, email, onClose }) {
 }
 
 /* ─── AI SIMULATION ENGINE (GENERATES FULL ADE MAPS) ─────────── */
-// DETERMINISTIC STRUCTURAL PROJECTION — derives lane/node layout from the
-// submitted form (company/process text) using a fixed template. It is NOT
-// server-measured BPMN and MUST be labeled as projection wherever rendered
-// until replaced by GET /api/v1/procarta/topology?caseId=CASE-2026-* output.
+// EVIDENCE-INFORMED WORKFLOW MAPS — nodes are derived from the client's
+// submitted process, pain points, systems and goals. They are not measured
+// BPMN or verified root-cause findings. The separate case-journey map is
+// loaded from the canonical server topology endpoint when a case is created.
 function splitFormItems(value, limit = 6) {
   return String(value || "").split(/\r?\n|;|→|->|,|\bthen\b/i).map(s => s.trim()).filter(Boolean).filter((s, i, a) => a.findIndex(x => x.toLowerCase() === s.toLowerCase()) === i).slice(0, limit);
 }
@@ -922,6 +922,7 @@ export default function ADEProcarta() {
       {screen === "sigs" && (
         <div style={{ maxWidth: 650, margin: "0 auto", padding: 24 }}>
           <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>DIGITAL SIGNATURES</div>} />
+          <p style={{ color: BRAND.sub, fontSize: 11, lineHeight: 1.55, marginTop: 16 }}>Each listed authorised officer must sign. The captured PNG is submitted with your consent and retained on the canonical case record if server storage succeeds; it is client-submitted evidence, not independent identity verification.</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 20 }}>
             {signatures.map((s, i) => (
               <SignaturePad key={i} label={s.name || `Officer ${i + 1}`} role={s.role || "Authorized Signatory"} saved={s.sig} onSave={(sig) => {
