@@ -326,7 +326,7 @@ function SignaturePad({ label, role, onSave, saved }) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     const c = canRef.current; if (!c || saved) return;
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const dw = c.offsetWidth || 300, dh = 100;
     c.width = dw * dpr; c.height = dh * dpr;
     const ctx = c.getContext("2d"); ctx.scale(dpr, dpr);
@@ -489,14 +489,16 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
   const manualItems = splitFormItems(fd.manualWork, 2);
   const delayItems = splitFormItems(fd.processDelays, 2);
   const riskItems = splitFormItems(fd.operationalRisks, 2);
+  const painSignals = [...painItems, ...delayItems, ...riskItems].slice(0, 3);
   const systems = [...splitFormItems(fd.software, 3), ...splitFormItems(fd.commTools, 2)].slice(0, 5);
+  const hasSystems = systems.length > 0 || (Array.isArray(procarta?.structure?.systems) && procarta.structure.systems.length > 0);
   const goals = splitFormItems(fd.automationGoals, 3);
   const steps = processSteps.length ? processSteps : ["Process steps not supplied"];
-  const painSignals = painItems.length ? painItems : ["No pain-point detail supplied"];
+  const painSignalsForMap = painSignals.length ? painSignals : ["No pain-point detail supplied"];
   const tools = systems.length ? systems : (Array.isArray(procarta?.structure?.systems) && procarta.structure.systems.length ? procarta.structure.systems : ["Systems not listed"]);
   const outcomes = goals.length ? goals : ["Target outcome not supplied"];
   const hasProcess = processSteps.length > 0;
-  const hasPain = painItems.length > 0;
+  const hasPain = painSignals.length > 0;
   const decision = procarta?.decision?.decision || "NOT RETURNED";
   const confidence = assessment?.signalConfidence != null ? Math.round(Number(assessment.signalConfidence) * 100) + "%" : (procarta?.confidence != null ? Math.round(Number(procarta.confidence) * 100) + "%" : "NOT RETURNED");
   const findingText = findings.length ? findings.map(f => (f.title || f.id || "Finding") + ": " + (f.description || "")).join(" | ") : "No canonical finding list was returned.";
@@ -530,14 +532,14 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
     flowNodes.push({ id, label: mapLabel(step, 20), type: "process", lane_id: "flow", x: steps.length === 1 ? 0.52 : 0.17 + (i * 0.66 / Math.max(1, steps.length - 1)), sublabel: hasProcess ? "SUBMITTED STEP" : "NOT PROVIDED" });
   });
   flowNodes.push({ id: "end", label: "BUSINESS OUTPUT", type: "end", lane_id: "flow", x: 0.94, sublabel: "TO BE VALIDATED" });
-  painSignals.slice(0, 2).forEach((pain, i) => flowNodes.push({ id: "pain-" + i, label: hasPain ? "FRICTION SIGNAL" : "PAIN POINT GAP", type: "decision", lane_id: "friction", x: i === 0 ? 0.35 : 0.72, is_critical: hasPain, sublabel: mapLabel(pain, 22) }));
+  painSignalsForMap.slice(0, 2).forEach((pain, i) => flowNodes.push({ id: "pain-" + i, label: hasPain ? "FRICTION SIGNAL" : "PAIN POINT GAP", type: "decision", lane_id: "friction", x: i === 0 ? 0.35 : 0.72, is_critical: hasPain, sublabel: mapLabel(pain, 22) }));
   if (manualItems.length) flowNodes.push({ id: "manual-work", label: "MANUAL WORK", type: "process", lane_id: "friction", x: 0.88, is_critical: true, sublabel: mapLabel(manualItems[0], 22) });
-  flowNodes.push({ id: "systems", label: systems.length ? "SYSTEMS / TOOLS" : "SYSTEMS NOT LISTED", type: "data", lane_id: "systems", x: 0.52, sublabel: mapLabel(tools.join(", "), 22) });
+  flowNodes.push({ id: "systems", label: hasSystems ? "SYSTEMS / TOOLS" : "SYSTEMS NOT LISTED", type: "data", lane_id: "systems", x: 0.52, sublabel: mapLabel(tools.join(", "), 22) });
   flowNodes.push({ id: "target", label: goals.length ? "TARGET OUTCOME" : "TARGET NOT SET", type: "subprocess", lane_id: "target", x: 0.52, sublabel: mapLabel(outcomes[0], 22) });
   const flowConnections = [];
   flowConnections.push({ from: "start", to: processNodeIds[0], label: "submitted" });
   processNodeIds.forEach((id, i) => flowConnections.push({ from: id, to: processNodeIds[i + 1] || "end", label: i === processNodeIds.length - 1 ? "output" : "handoff" }));
-  painSignals.slice(0, 2).forEach((_, i) => flowConnections.push({ from: "pain-" + i, to: processNodeIds[Math.min(processNodeIds.length - 1, Math.floor((i + 1) * processNodeIds.length / 2))], label: "reported — verify", type: "reject", weight: "thick" }));
+  painSignalsForMap.slice(0, 2).forEach((_, i) => flowConnections.push({ from: "pain-" + i, to: processNodeIds[Math.min(processNodeIds.length - 1, Math.floor((i + 1) * processNodeIds.length / 2))], label: "reported — verify", type: "reject", weight: "thick" }));
   flowConnections.push({ from: "systems", to: processNodeIds[0], label: "listed context", weight: "thin" });
   flowConnections.push({ from: "target", to: "end", label: "desired outcome", weight: "thin" });
   const mapOne = {
@@ -796,7 +798,7 @@ export default function ADEProcarta() {
         } catch {}
       }
       setProjectionNotice(
-        "Case " + serverCaseId + " recorded. PROCARTA: " + procartaMode +
+        (serverCaseId ? "Case " + serverCaseId + " recorded. " : "Assessment accepted; no case ID was returned. ") + "PROCARTA: " + procartaMode +
         " · decision: " + (j.procarta?.decision?.decision || "NOT RETURNED") +
         " · signature evidence: " + (j.signatureEvidenceStatus || "NOT RETURNED") +
         (procartaWarning ? " · warning: " + procartaWarning : "") +
