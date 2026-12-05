@@ -1003,7 +1003,8 @@ const loadAccount=async(tok)=>{try{const r=await api('/api/v1/account/session',{
   const readRetainedCase=()=>{try{const s=localStorage.getItem('ade_pending_case');if(!s)return null;const o=JSON.parse(s);return o&&o.id?o:null}catch{return null}};
   const clearRetainedCase=()=>{try{localStorage.removeItem('ade_pending_case')}catch{}};
   const openRetainedCase=async(id)=>{if(!id)return;if(!tokenRef.current){setAcctMode('signin');setAuth(true);notify('Sign in to open this case in Workflows — your retained reference is kept.');return}try{const r=await api('/api/v1/cases/'+encodeURIComponent(id),{method:'PATCH',body:JSON.stringify({attachToAccount:true})});if(r&&r.attached){clearRetainedCase();notify('Case '+id+' attached to your account.')}}catch(e){notify(e.message);return}try{if(section!=='Workspace')go('Workspace');setWsModule('workflows');await loadCaseDetail(id)}catch(e){notify(e.message)}};
-  const splitProcartaInput=v=>String(v||"").split(/\r?\n|[,;]+/).map(x=>x.trim()).filter(Boolean).slice(0,20);
+   const splitProcartaInput=v=>String(v||"").split(/\r?\n|[,;]+/).map(x=>x.trim()).filter(Boolean).slice(0,20);
+   const procartaDetailField=(id,label,value,field,placeholder)=>h('label',{htmlFor:id},label,h('textarea',{id,'data-testid':id,value:value||'',onChange:e=>setPDetails(d=>({...d,[field]:e.target.value})),placeholder,rows:3}));
   const submitProcarta=async()=>{
     if(pBusy)return;
     if(!pDesc.trim()){setPErr('Describe the part of your business that needs help.');return}

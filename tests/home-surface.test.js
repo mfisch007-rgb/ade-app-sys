@@ -31,6 +31,21 @@ for (const file of ["index.html", "founder.html", "admin/index.html"]) {
   });
 }
 
+// 1b. Runtime helper references inside the bundle must resolve at execution
+// time; syntax checks alone cannot catch an undefined helper called by a
+// component (the original `procartaDetailField is not defined` blank render).
+test("HOME-1b - every PROCARTA helper called by the public bundle is defined", () => {
+  const code = inlineScripts(readPublic("index.html")).join("\n");
+  const called = new Set(
+    [...code.matchAll(/\b(procarta[A-Za-z0-9_]+)\s*\(/g)].map((match) => match[1])
+  );
+  assert.ok(called.size > 0, "public bundle calls PROCARTA helpers");
+  for (const name of called) {
+    const definition = new RegExp(`(?:const|let|var|function)\\s+${name}\\b`);
+    assert.ok(definition.test(code), `${name} is defined in the public bundle`);
+  }
+});
+
 // 2. Mount contract: root element + single createRoot render, no competing init.
 test("HOME-2 — Home document mounts exactly one application root", () => {
   const html = readPublic("index.html");

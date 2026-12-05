@@ -12,6 +12,17 @@ function trackPageErrors(page) {
   return errors;
 }
 
+async function openFounderTab(page, name) {
+  const hamburger = page.getByRole("button", { name: "Toggle navigation" });
+  await hamburger.waitFor({ state: "visible" });
+  if ((await hamburger.getAttribute("aria-expanded")) !== "true") {
+    await hamburger.click();
+  }
+  const tab = page.getByRole("button", { name, exact: true }).first();
+  await tab.waitFor({ state: "visible" });
+  await tab.click();
+}
+
 test.describe.serial("Founder console journey", () => {
   test.beforeEach(async ({ request }) => {
     await ensureFounder(request);
@@ -21,15 +32,14 @@ test.describe.serial("Founder console journey", () => {
     const pageErrors = trackPageErrors(page);
     await loginFounderPage(page);
     await expect(page.getByTestId("founder-nav")).toBeVisible();
-    await expect(page.getByRole("button", { name: "AWBULI", exact: true }).first()).toBeVisible();
 
-    await page.getByRole("button", { name: "AWBULI", exact: true }).first().click();
+    await openFounderTab(page, "AWBULI");
     await expect(page.getByTestId("awbuli-founder-tab")).toBeVisible();
     await page.getByTestId("awbuli-public-number").fill("+2348031234567");
     await page.getByTestId("awbuli-public-save").click();
     await expect(page.getByText(/Saved\. Public click-to-chat is published/)).toBeVisible();
 
-    await page.getByRole("button", { name: "ANNOUNCEMENTS", exact: true }).first().click();
+    await openFounderTab(page, "ANNOUNCEMENTS");
     await expect(page.getByTestId("announcement-title")).toBeVisible();
     const title = `E2E media announcement ${Date.now()}`;
     await page.getByTestId("announcement-title").fill(title);
@@ -49,6 +59,7 @@ test.describe.serial("Founder console journey", () => {
     await expect(card.locator("img")).toBeVisible();
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.locator("details.homeDeepDive > summary").click();
     const publicCard = page.getByTestId("public-announcement").filter({ hasText: title });
     await expect(publicCard).toBeVisible();
     await expect(publicCard.locator("img")).toBeVisible();
@@ -65,7 +76,7 @@ test.describe.serial("Founder console journey", () => {
   test("launches the Personal Browser on the blank provider and captures a screenshot", async ({ page }) => {
     const pageErrors = trackPageErrors(page);
     await loginFounderPage(page);
-    await page.getByRole("button", { name: "PERSONAL BROWSER", exact: true }).first().click();
+    await openFounderTab(page, "PERSONAL BROWSER");
     await expect(page.getByTestId("personal-browser-tab")).toBeVisible();
     await expect(page.getByTestId("pb-status")).toHaveText("AVAILABLE");
     await page.getByTestId("pb-provider").selectOption("BLANK");
