@@ -56,3 +56,23 @@ test("ux: responsive foundations intact (no clipping regressions)", () => {
   assert.ok(html.includes("max-width:100%"), "fluid max-width guard");
   assert.ok(html.includes("min-height:44px") || html.includes("min-height:48px"), "touch targets preserved");
 });
+
+
+test("ux: public home uses progressive disclosure without removing the full ADE overview", () => {
+  assert.ok(html.includes("homeDeepDive"));
+  assert.ok(html.includes("Explore the complete ADE ecosystem"));
+  assert.ok(html.includes("Nothing has been removed"));
+  assert.ok(html.includes("Run a business diagnostic"));
+  assert.ok(html.includes("Explore ADE products"));
+});
+
+test("ux: PROCARTA free tier collects structured evidence and renders a mobile-readable diagnostic swimlane", () => {
+  for (const marker of [
+    "procartaMoreDetails", "PROCESS STEPS IN ORDER", "DEPARTMENTS / TEAMS",
+    "MANUAL / DUPLICATED WORK", "PROCESS VOLUME", "BUSINESS AREA SIGNALS",
+    "EVIDENCE ITEMS RETURNED", "PROCARTA DIAGNOSTIC SWIMLANE",
+    "DEPARTMENTS / OWNERSHIP", "topoDesktopOnly{display:block}"
+  ]) {
+    assert.ok(html.includes(marker), `missing PROCARTA diagnostic feature: ${marker}`);
+  }
+});
