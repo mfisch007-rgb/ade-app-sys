@@ -2753,17 +2753,31 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
     const actor = req.person?.username || req.identity?.subject || "public";
     const body = req.body || {};
     const evidence = buildAssessmentEvidence(body, { tenantScope, actor });
+    const boundedText = (value, max = 2000) => typeof value === "string" ? value.trim().slice(0, max) : null;
     const text = [
       assessmentToIntakeText(evidence),
-      typeof body.processes === "string" && body.processes.trim() ? `Processes: ${body.processes.trim().slice(0, 2000)}` : null,
-      typeof body.painPoints === "string" && body.painPoints.trim() ? `Pain points: ${body.painPoints.trim().slice(0, 2000)}` : null,
-      typeof body.automationGoals === "string" && body.automationGoals.trim() ? `Automation goals: ${body.automationGoals.trim().slice(0, 2000)}` : null
-    ].filter(Boolean).join(" ").slice(0, 5000);
+      ["Processes", body.processes],
+      ["Pain points", body.painPoints],
+      ["Automation goals", body.automationGoals],
+      ["Manual work", body.manualWork],
+      ["Process delays", body.processDelays],
+      ["Operational risks", body.operationalRisks],
+      ["Technology gaps", body.techGaps],
+      ["Departments", body.departments],
+      ["Reporting structure", body.reporting],
+      ["Systems and tools", [body.software, body.commTools].filter(Boolean).join("; ")],
+      ["Target timeline", body.timeline],
+      ["Services", body.services],
+      ["Client base", body.clientBase],
+      ["Geographic coverage", body.geography],
+      ["Unique value proposition", body.uvp]
+    ].map(([label, value]) => typeof value === "string" && value.trim() ? `${label}: ${value.trim().slice(0, 1200)}` : null)
+      .filter(Boolean).join(" ").slice(0, 12000);
     const contact = {
       organization: evidence.organization || null,
-      email: typeof body.email === "string" ? body.email.slice(0, 254) : (typeof body.contactEmail === "string" ? body.contactEmail.slice(0, 254) : null),
-      phone: typeof body.phone === "string" ? body.phone.slice(0, 40) : (typeof body.contactPhone === "string" ? body.contactPhone.slice(0, 40) : null),
-      name: typeof body.contactName === "string" ? body.contactName.slice(0, 120) : null,
+      email: boundedText(body.email || body.contactEmail || body.companyEmail, 254),
+      phone: boundedText(body.phone || body.contactPhone, 40),
+      name: boundedText(body.contactName || body.officers?.[0]?.name, 120),
       regNo: evidence.regNo || null
     };
     const authorization = body.authorization && typeof body.authorization === "object"
@@ -2773,11 +2787,51 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
         }
       : { publicAnalysis: false, connectedSystems: false };
     const officers = Array.isArray(body.officers)
-      ? body.officers.slice(0, 20).map((o) => ({
-          name: typeof o?.name === "string" ? o.name.slice(0, 120) : null,
-          role: typeof o?.role === "string" ? o.role.slice(0, 120) : null
-        }))
+      ? body.officers.slice(0, 5).map((o) => {
+          const rawSignature = typeof o?.signatureDataUrl === "string" ? o.signatureDataUrl : "";
+          const signatureDataUrl = rawSignature.length <= 120000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(rawSignature)
+            ? rawSignature : null;
+          const signatureSha256 = signatureDataUrl
+            ? crypto.createHash("sha256").update(signatureDataUrl).digest("hex")
+            : null;
+          return {
+            name: boundedText(o?.name, 120),
+            role: boundedText(o?.role, 120),
+            email: boundedText(o?.email, 254),
+            phone: boundedText(o?.phone, 40),
+            signature: signatureDataUrl ? {
+              dataUrl: signatureDataUrl,
+              sha256: signatureSha256,
+              submittedAt: new Date().toISOString(),
+              assertedByClient: true,
+              verified: false
+            } : null
+          };
+        })
       : [];
+    const signedOfficers = officers.filter((officer) => officer.signature);
+    const signatureImagesTransmitted = officers.length > 0 && signedOfficers.length === officers.length;
+    const signatureConfirmed = Boolean(body.signatureConfirmed) && signatureImagesTransmitted;
+    const companyProfile = {
+      country: boundedText(body.country, 100),
+      address: boundedText(body.address, 500),
+      website: boundedText(body.website, 300),
+      founded: boundedText(body.founded, 40),
+      companyType: boundedText(body.companyType, 120),
+      description: boundedText(body.description, 3000),
+      services: boundedText(body.services, 2000),
+      clientBase: boundedText(body.clientBase, 1200),
+      geography: boundedText(body.geography, 500),
+      revenueStage: boundedText(body.revenueStage, 120),
+      uvp: boundedText(body.uvp, 1200),
+      departments: boundedText(body.departments, 1200),
+      hierarchy: boundedText(body.hierarchy, 1200),
+      reporting: boundedText(body.reporting, 1200),
+      commTools: boundedText(body.commTools, 1000),
+      software: boundedText(body.software, 1000),
+      techGaps: boundedText(body.techGaps, 2000),
+      timeline: boundedText(body.timeline, 120)
+    };
     const quoteTotal = body.quoteTotal === null || body.quoteTotal === undefined || body.quoteTotal === ""
       ? null
       : Number(body.quoteTotal);
@@ -2786,10 +2840,17 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
       businessType: evidence.businessType || null,
       orgSize: evidence.orgSize || null,
       regNo: evidence.regNo || null,
-      staffCount: typeof body.staffCount === "string" ? body.staffCount.slice(0, 80) : null,
-      processes: typeof body.processes === "string" ? body.processes.slice(0, 2000) : null,
-      painPoints: typeof body.painPoints === "string" ? body.painPoints.slice(0, 2000) : null,
-      automationGoals: typeof body.automationGoals === "string" ? body.automationGoals.slice(0, 2000) : null,
+      staffCount: boundedText(body.staffCount, 80),
+      processes: boundedText(body.processes, 3000),
+      painPoints: boundedText(body.painPoints, 3000),
+      automationGoals: boundedText(body.automationGoals, 2000),
+      manualWork: boundedText(body.manualWork, 2000),
+      processDelays: boundedText(body.processDelays, 2000),
+      operationalRisks: boundedText(body.operationalRisks, 2000),
+      departments: evidence.departments,
+      branches: evidence.branches,
+      employees: evidence.employees,
+      companyProfile,
       officers,
       commercial: {
         quoteTotalNgn: Number.isFinite(quoteTotal) && quoteTotal >= 0 ? quoteTotal : null,
@@ -2806,8 +2867,11 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
             verified: false
           }
         : null,
-      signatureConfirmed: Boolean(body.signatureConfirmed),
-      signatureImagesTransmitted: false
+      signatureConfirmed,
+      signatureImagesTransmitted,
+      signatureEvidenceStatus: signatureImagesTransmitted ? "CLIENT_SUBMITTED_UNVERIFIED" : "NOT_RECEIVED_OR_INVALID",
+      signatoryCount: officers.length,
+      signedCount: signedOfficers.length
     };
     // Full operational payload: the authoritative pipeline/case layer (and its
     // PROCARTA context + DecisionEngine consumers) must see contact, channel,
@@ -2826,7 +2890,9 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
       processes: intakeContext.processes,
       painPoints: intakeContext.painPoints,
       automationGoals: intakeContext.automationGoals,
-      useCase: typeof body.useCase === "string" ? body.useCase.slice(0, 500) : (typeof body.focus === "string" ? body.focus.slice(0, 500) : null)
+      companyProfile,
+      officers: officers.map(({ name, role, email, phone }) => ({ name, role, email, phone })),
+      useCase: boundedText(body.useCase || body.focus, 500)
     });
     const assessmentEventId = `evt-assessment-${crypto.createHash("sha256").update(idempotencyMaterial).digest("hex").slice(0, 24)}`;
     const result = await operationalPipeline.run({
@@ -2849,11 +2915,21 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
         departments: evidence.departments,
         useCase: typeof body.useCase === "string" ? body.useCase.slice(0, 500) : (typeof body.focus === "string" ? body.focus.slice(0, 500) : null),
         signature: {
-          confirmed: Boolean(body.signatureConfirmed),
+          confirmed: signatureConfirmed,
           assertedByClient: true,
           verified: false,
-          imageTransmitted: false
+          imageTransmitted: signatureImagesTransmitted,
+          signatoryCount: officers.length,
+          signedCount: signedOfficers.length
         },
+        processes: intakeContext.processes,
+        painPoints: intakeContext.painPoints,
+        automationGoals: intakeContext.automationGoals,
+        manualWork: intakeContext.manualWork,
+        processDelays: intakeContext.processDelays,
+        operationalRisks: intakeContext.operationalRisks,
+        companyProfile,
+        departments: evidence.departments,
         assessment: { area: evidence.area, confidence: evidence.confidence, evidence: evidence.findings }
       },
       tenantScope, actor, purpose: "PROCARTA_ASSESSMENT"
@@ -2880,6 +2956,15 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
           contact,
           systems: Array.isArray(body.systems) ? body.systems.slice(0, 50) : [],
           authorization,
+          businessType: intakeContext.businessType,
+          industry: intakeContext.industry,
+          orgSize: intakeContext.orgSize,
+          staffCount: intakeContext.staffCount,
+          useCase: boundedText(body.useCase || body.focus || body.automationGoals, 500),
+          processes: intakeContext.processes,
+          painPoints: intakeContext.painPoints,
+          automationGoals: intakeContext.automationGoals,
+          departments: evidence.departments,
           source: "FORM"
         });
       } catch (e) {
@@ -2895,6 +2980,9 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
         caseId: result.caseId,
         procartaExecuted: Boolean(procarta),
         procartaError: procartaError?.code || null,
+        signatureImagesTransmitted,
+        signatoryCount: officers.length,
+        signedCount: signedOfficers.length,
         at: new Date().toISOString()
       });
     } catch {}
@@ -2906,7 +2994,11 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
       eventId: result.eventId,
       contactPersisted: Boolean(result.caseId),
       procarta,
-      procartaError
+      procartaError,
+      signatureImagesTransmitted,
+      signatureEvidenceStatus: intakeContext.signatureEvidenceStatus,
+      signatoryCount: officers.length,
+      signedCount: signedOfficers.length
     });
   } catch (e) { res.status(400).json({ success: false, error: e.code || "ASSESSMENT_FAILED", message: e.message }); }
 });
