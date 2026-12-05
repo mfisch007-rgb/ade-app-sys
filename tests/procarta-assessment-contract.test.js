@@ -56,6 +56,10 @@ test("PROCARTA-ASSESSMENT-1: public assessment persists contact context and exec
   assert.equal(body.procarta.caseId, body.caseId);
   assert.equal(body.procarta.stored, true);
   assert.equal(body.procarta.audited, true);
+  assert.equal(body.signatureImagesTransmitted, false, "a client Boolean cannot substitute for a transmitted signature image");
+  assert.equal(body.signatureEvidenceStatus, "NOT_RECEIVED_OR_INVALID");
+  assert.equal(body.procarta.assessment.generatedBy, "DETERMINISTIC_LINGUISTIC_ANALYSIS");
+  assert.ok(Array.isArray(body.procarta.assessment.evidence));
   const persisted = filesUnder(tmpRoot).some((file) => {
     try { return fs.readFileSync(file, "utf8").includes(email); } catch { return false; }
   });
@@ -107,4 +111,51 @@ test("PROCARTA-ASSESSMENT-2: onboarding and browser mirror do not claim verified
     assert.doesNotMatch(source, /38%/);
     assert.doesNotMatch(source, /GENERATE AI PROCESS MAPS/);
   }
+});
+
+
+test("PROCARTA-ASSESSMENT-4: client-submitted signature evidence is persisted but never identity-verified", async (t) => {
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const port = server.address().port;
+  const signatureDataUrl = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+nm5sAAAAASUVORK5CYII=";
+  const response = await fetch(`http://127.0.0.1:${port}/api/v1/procarta/assessment`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      organization: "Signed Assessment Co",
+      companyName: "Signed Assessment Co",
+      industry: "Logistics",
+      staffCount: "Small (21-100)",
+      processes: "Order intake; manual approval; dispatch",
+      painPoints: "Approval delays and duplicate data entry",
+      automationGoals: "Track approvals and dispatch status",
+      software: "Spreadsheet; accounting software",
+      departments: "Sales; Operations; Finance",
+      authorization: { publicAnalysis: true, connectedSystems: false },
+      officers: [{
+        name: "Ada Owner",
+        role: "Managing Director",
+        email: "ada-owner@example.test",
+        phone: "+2348000000000",
+        signatureDataUrl
+      }],
+      signatureConfirmed: true,
+      consent: { accepted: true, at: new Date().toISOString(), termsVersion: "PROCARTA-TEST" }
+    })
+  });
+  const body = await response.json();
+  assert.equal(response.status, 201);
+  assert.equal(body.signatureImagesTransmitted, true);
+  assert.equal(body.signatureEvidenceStatus, "CLIENT_SUBMITTED_UNVERIFIED");
+  assert.equal(body.signatoryCount, 1);
+  assert.equal(body.signedCount, 1);
+  assert.equal(body.procarta.assessment.generatedBy, "DETERMINISTIC_LINGUISTIC_ANALYSIS");
+  assert.ok(body.procarta.assessment.areas.length > 0);
+  assert.equal(JSON.stringify(body).includes(signatureDataUrl), false, "signature image must not be echoed to the public caller");
+  const persisted = filesUnder(tmpRoot).some((file) => {
+    try { return fs.readFileSync(file, "utf8").includes(signatureDataUrl); } catch { return false; }
+  });
+  assert.equal(persisted, true, "signature image is retained on the canonical case record");
 });
