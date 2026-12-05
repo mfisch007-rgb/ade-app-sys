@@ -683,7 +683,7 @@ a{color:var(--royal)}
 .truthChip.obs{background:rgba(18,144,106,.1);border-color:rgba(18,144,106,.45);color:#0c6b4d}
 .truthChip.sim{background:rgba(217,58,78,.08);border-color:rgba(217,58,78,.4);color:#b02a3e}
 .truthChip.unk{background:rgba(90,106,133,.1);border-color:rgba(90,106,133,.4);color:#4c5a75}
-.topoCards{display:none;margin-top:10px;grid-gap:8px}
+.topoCards{display:none;margin-top:10px;grid-gap:8px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
 .topoCard{border:1px solid var(--lineSoft);border-radius:10px;padding:9px 12px;background:#fff;font-size:12px}
 .topoCard b{display:block;color:var(--ocean);font-size:10.5px;letter-spacing:.1em;margin-bottom:2px}
 /* ── AWBULI pipeline strip ── */
@@ -1333,45 +1333,54 @@ h('div',null,h('div',{className:'sectionHead'},h('h2',null,'Feedback'),h('p',nul
      SIMULATED (bounded demo only — none in this assessment), UNKNOWN / NOT ESTABLISHED. */
   const escH=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   const shortH=(s,n)=>{s=String(s==null?'':s);return escH(s.length>(n||72)?s.slice(0,n||72)+'…':s)};
-  const procartaTopoSVG=(a,cid)=>{
+  const procartaTopoSVG=(a,cid,req,submitted)=>{
     const ev=Array.isArray(a&&a.evidence)?a.evidence:[];
-    const evCount=ev.length;
     const evConf=Math.round(Number((a&&(a.signalConfidence!=null?a.signalConfidence:a.confidence))||0)*100);
+    const workflow=(submitted&&submitted.processes)||(req&&Array.isArray(req.workflows)?req.workflows.join(' → '):'')||(req&&req.description)||'No ordered workflow supplied';
+    const systems=(submitted&&submitted.systems)||(req&&Array.isArray(req.systems)?req.systems.join(', '):'')||'No systems inventory supplied';
+    const departments=(submitted&&submitted.departments)||(req&&Array.isArray(req.departments)?req.departments.join(', '):'')||'No department ownership supplied';
     const clean=v=>escH(String(v==null||v===''?'Not supplied':v).replace(/\s+/g,' ').slice(0,112));
     const lanes=[
+      {title:'SUBMITTED WORKFLOW',tag:'OBSERVED INPUT',detail:workflow,color:'#12906a'},
+      {title:'DEPARTMENTS / OWNERSHIP',tag:'OBSERVED INPUT',detail:departments,color:'#12906a'},
+      {title:'SYSTEMS / TOOLS',tag:'OBSERVED INPUT',detail:systems,color:'#12906a'},
       {title:'OBSERVATION',tag:'ESTIMATED',detail:a&&a.observation,color:'#c58a16'},
       {title:'BOTTLENECK SIGNAL',tag:'ESTIMATED',detail:a&&a.bottleneck,color:'#c58a16'},
       {title:'DELAY / WASTE',tag:'ESTIMATED',detail:[a&&a.digestionDelay,a&&a.wasteReasoning].filter(Boolean).join(' '),color:'#d97706'},
       {title:'PROCESS RISK',tag:'ESTIMATED',detail:a&&a.risk,color:'#c2413b'},
       {title:'IMPROVEMENT PATH',tag:'RECOMMENDED',detail:[a&&a.improvement,a&&a.recommendedNextStep].filter(Boolean).join(' '),color:'#0a3d91'},
-      {title:'EVIDENCE / ROOT CAUSE',tag:'UNKNOWN',detail:evCount+' evidence item(s) · confidence '+evConf+'% · root cause '+(a&&a.rootCauseStatus||'NOT ESTABLISHED'),color:'#64748b'}
+      {title:'EVIDENCE / ROOT CAUSE',tag:'UNKNOWN',detail:ev.length+' evidence item(s) · confidence '+evConf+'% · root cause '+(a&&a.rootCauseStatus||'NOT ESTABLISHED'),color:'#64748b'}
     ];
     const row=(item,i)=>{
       const y=42+i*59;
       return '<g><rect x="8" y="'+y+'" width="904" height="51" rx="9" fill="'+(i%2?'#f1f5f9':'#ffffff')+'" stroke="#d7e0ec"/>'
         +'<rect x="8" y="'+y+'" width="5" height="51" rx="2" fill="'+item.color+'"/>'
-        +'<text x="25" y="'+(y+20)+'" font-size="11" font-weight="800" letter-spacing=".6" fill="#0b1c36" font-family="Inter,sans-serif">'+clean(item.title)+'</text>'
+        +'<text x="25" y="'+(y+20)+'" font-size="10.5" font-weight="800" letter-spacing=".4" fill="#0b1c36" font-family="Inter,sans-serif">'+clean(item.title)+'</text>'
         +'<text x="25" y="'+(y+37)+'" font-size="8.5" font-weight="800" letter-spacing="1" fill="'+item.color+'" font-family="Inter,sans-serif">'+clean(item.tag)+'</text>'
         +'<line x1="210" y1="'+(y+7)+'" x2="210" y2="'+(y+44)+'" stroke="#d7e0ec"/>'
         +'<text x="228" y="'+(y+30)+'" font-size="11.5" fill="#334155" font-family="Inter,sans-serif">'+clean(item.detail)+'</text></g>'
         +(i<lanes.length-1?'<path d="M560 '+(y+51)+' V'+(y+59)+'" stroke="#7c89a1" stroke-width="1.5" marker-end="url(#procartaLaneArrow)"/>':'');
     };
-    return '<svg viewBox="0 0 920 405" role="img" aria-label="PROCARTA deterministic diagnostic swimlane for '+clean(cid||'case')+'"><defs><marker id="procartaLaneArrow" markerWidth="8" markerHeight="7" refX="7" refY="3.5" orient="auto"><polygon points="0 0,8 3.5,0 7" fill="#7c89a1"/></marker></defs>'
+    return '<svg viewBox="0 0 920 580" role="img" aria-label="PROCARTA deterministic diagnostic swimlane for '+clean(cid||'case')+'"><defs><marker id="procartaLaneArrow" markerWidth="8" markerHeight="7" refX="7" refY="3.5" orient="auto"><polygon points="0 0,8 3.5,0 7" fill="#7c89a1"/></marker></defs>'
       +'<text x="8" y="20" font-size="11" font-weight="800" letter-spacing="1.6" fill="#0a3d91" font-family="Inter,sans-serif">PROCARTA DIAGNOSTIC SWIMLANE · '+clean(cid||'PENDING CASE')+' · DETERMINISTIC / EVIDENCE-LABELLED</text>'
       +lanes.map(row).join('')+'</svg>';
   };
-  const procartaTopoCards=(a,cid)=>{
+  const procartaTopoCards=(a,cid,req,submitted)=>{
     const item=(t,v,chip,cls)=>h('div',{className:'topoCard'},h('b',null,t),h('div',null,v),h('span',{className:'truthChip '+cls,style:{marginTop:6}},chip));
     const evidence=Array.isArray(a&&a.evidence)?a.evidence:[];
+    const workflow=(submitted&&submitted.processes)||(req&&Array.isArray(req.workflows)?req.workflows.join(' → '):'')||'Not supplied';
+    const systems=(submitted&&submitted.systems)||(req&&Array.isArray(req.systems)?req.systems.join(', '):'')||'Not supplied';
     const conf=Math.round(Number((a&&(a.signalConfidence!=null?a.signalConfidence:a.confidence))||0)*100);
     return h('div',{className:'topoCards'},
-      item('1 · OBSERVATION',shortH(a&&a.observation,150),'ESTIMATED','est'),
-      item('2 · BOTTLENECK',shortH(a&&a.bottleneck,150),'ESTIMATED','est'),
-      item('3 · DELAY / WASTE',shortH([a&&a.digestionDelay,a&&a.wasteReasoning].filter(Boolean).join(' '),150),'ESTIMATED','est'),
-      item('4 · PROCESS RISK',shortH(a&&a.risk,150),'ESTIMATED','est'),
-      item('5 · IMPROVEMENT',shortH(a&&a.recommendedNextStep,150),'RECOMMENDED','est'),
-      item('6 · EVIDENCE',evidence.length+' item(s) · signal confidence '+conf+'%','OBSERVED','obs'),
-      item('7 · ROOT CAUSE','NOT ESTABLISHED — discovery required before any causal claim.','UNKNOWN','unk')
+      item('1 · SUBMITTED WORKFLOW',shortH(workflow,150),'OBSERVED','obs'),
+      item('2 · SYSTEMS / TOOLS',shortH(systems,150),'OBSERVED','obs'),
+      item('3 · OBSERVATION',shortH(a&&a.observation,150),'ESTIMATED','est'),
+      item('4 · BOTTLENECK',shortH(a&&a.bottleneck,150),'ESTIMATED','est'),
+      item('5 · DELAY / WASTE',shortH([a&&a.digestionDelay,a&&a.wasteReasoning].filter(Boolean).join(' '),150),'ESTIMATED','est'),
+      item('6 · PROCESS RISK',shortH(a&&a.risk,150),'ESTIMATED','est'),
+      item('7 · IMPROVEMENT',shortH(a&&a.recommendedNextStep,150),'RECOMMENDED','est'),
+      item('8 · EVIDENCE',evidence.length+' item(s) · signal confidence '+conf+'%','OBSERVED','obs'),
+      item('9 · ROOT CAUSE','NOT ESTABLISHED — discovery required before any causal claim.','UNKNOWN','unk')
     );
   };
   const PResult=()=>{
@@ -1386,7 +1395,7 @@ h('div',null,h('div',{className:'sectionHead'},h('h2',null,'Feedback'),h('p',nul
   if(c&&c.id)children.push(h('p',{className:'muted',style:{margin:0}},'Case reference: '+c.id));
   if(readback)children.push(h('p',{className:'muted',style:{margin:'2px 0 0'}},'ADE read back: '+readback));
   if(a){
-    children.push(row('OBSERVATION',a.observation),row('BOTTLENECK',a.bottleneck),row('DELAY — WASTE',(a.digestionDelay||'')+(a.wasteReasoning?' '+a.wasteReasoning:'')),row('PROCESS RISK',a.risk),row('POSSIBLE IMPROVEMENT AREA',a.improvement),row('SIGNAL CONFIDENCE · EVIDENCE',Math.round((Number(a.signalConfidence!=null?a.signalConfidence:a.confidence)||0)*100)+'%'+(a.evidence&&a.evidence.length?' — '+a.evidence.join(' '):'')+' Root cause: '+(a.rootCauseStatus||'NOT_ESTABLISHED')+' — discovery required before any causal claim.'));
+    children.push(row('OBSERVATION',a.observation),row('BOTTLENECK',a.bottleneck),row('DELAY — WASTE',(a.digestionDelay||'')+(a.wasteReasoning?' '+a.wasteReasoning:'')),row('PROCESS RISK',a.risk),row('POSSIBLE IMPROVEMENT AREA',a.improvement),row('SIGNAL CONFIDENCE',Math.round((Number(a.signalConfidence!=null?a.signalConfidence:a.confidence)||0)*100)+'% · Root cause status: '+(a.rootCauseStatus||'NOT_ESTABLISHED')+' — discovery required before any causal claim.'),row('HUMAN REVIEW',a.humanReviewRequired?'REQUIRED':'AVAILABLE'));
     children.push(h('div',{style:{marginTop:6}},row('RECOMMENDED NEXT STEP',a.recommendedNextStep)));
     if(Array.isArray(req.systems)&&req.systems.length)children.push(row('SYSTEMS REFERENCED',req.systems.join(' · ')));
     if(Array.isArray(req.workflows)&&req.workflows.length)children.push(row('WORKFLOWS IDENTIFIED',req.workflows.join(' · ')));
@@ -1397,7 +1406,7 @@ h('div',null,h('div',{className:'sectionHead'},h('h2',null,'Feedback'),h('p',nul
     if(Array.isArray(a.evidence)&&a.evidence.length){
       children.push(h('div',{className:'card',style:{marginTop:12}},h('div',{className:'cardBody'},h('h4',{style:{margin:'0 0 8px',fontSize:12,color:'var(--ocean)'}},'EVIDENCE ITEMS RETURNED'),h('ul',{style:{margin:0,paddingLeft:18}},a.evidence.map((item,i)=>h('li',{key:i,style:{fontSize:12,lineHeight:1.5,marginBottom:5}},typeof item==='string'?item:[item.area,item.signal,item.description,item.evidence].filter(Boolean).join(' — ')||'Evidence item')))));
     }
-    children.push(h('div',{className:'topoWrap','data-testid':'procarta-topology'},h('div',{className:'topoScroll topoDesktopOnly',dangerouslySetInnerHTML:{__html:procartaTopoSVG(a,c&&c.id)}}),procartaTopoCards(a,c&&c.id),h('div',{className:'topoLegend'},h('span',{className:'truthChip est'},'ESTIMATED · deterministic analysis'),h('span',{className:'truthChip obs'},'OBSERVED · server-received fact'),h('span',{className:'truthChip sim'},'SIMULATED · none in this assessment'),h('span',{className:'truthChip unk'},'UNKNOWN / NOT ESTABLISHED · root cause'))));
+    children.push(h('div',{className:'topoWrap','data-testid':'procarta-topology'},h('div',{className:'topoScroll topoDesktopOnly',dangerouslySetInnerHTML:{__html:procartaTopoSVG(a,c&&c.id,req,pDetails)}}),procartaTopoCards(a,c&&c.id,req,pDetails),h('div',{className:'topoLegend'},h('span',{className:'truthChip est'},'ESTIMATED · deterministic analysis'),h('span',{className:'truthChip obs'},'OBSERVED · server-received fact'),h('span',{className:'truthChip sim'},'SIMULATED · none in this assessment'),h('span',{className:'truthChip unk'},'UNKNOWN / NOT ESTABLISHED · root cause'))));
     children.push(a.humanReviewRequired?h('p',{className:'formHint',style:{marginTop:10}},'An ADE human operator will confirm scope and structure the first discovery call. Your case is logged and visible to the ADE team.'):h('p',{className:'formHint',style:{marginTop:10}},'Assessment is deterministic and was generated from your submission. A human operator can still review this case.'));
     children.push(h('div',{style:{marginTop:12,display:'flex',gap:8,flexWrap:'wrap'}},h('button',{className:'btn primary',onClick:()=>{try{if(c&&c.id){setPendingProcartaCase(c.id);setIntakeDesc('Follow-up on PROCARTA case '+c.id+': '+(pDesc||'').slice(0,500));}else if(pDesc){setIntakeDesc(pDesc);}if(pOrg)setIntakeOrg(pOrg);setIntakeKind('IMPLEMENTATION_NEED');}catch{}go('Community')}},'Continue with ADE — Request Service'),h('button',{className:'btn',onClick:()=>go('Community')},'Talk to the ADE team'),h('button',{className:'btn',onClick:()=>retainProcartaCase(c&&c.id)},'Retain Case Reference')));
     if(c&&c.id)children.push(h('div',{'data-testid':'procarta-case-drill',style:{marginTop:10,display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}},h('span',{className:'muted',style:{fontSize:11}},'CASE '+c.id+' · Evidence → Findings → Workflow → Notification:'),h('button',{className:'btn sm',onClick:()=>openRetainedCase(c.id)},'Open in Workflows'),h('button',{className:'btn sm',onClick:()=>{if(token){if(section!=='Workspace')go('Workspace');setWsModule('notifications')}else{setAcctMode('signin');setAuth(true);notify('Sign in to view the review notification.')}}},'View Notification'),h('span',{className:'muted',style:{fontSize:11}},'Feedback & audit trail live in the workspace case view.')));
