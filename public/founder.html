@@ -71,12 +71,21 @@ a:hover{text-decoration:underline}
 .badge.bad{color:var(--bad);border-color:rgba(255,82,82,.35);background:rgba(255,82,82,.08)}
 .badge.muted{color:var(--faint)}
 .badge.blue{color:var(--blue);border-color:rgba(30,136,229,.35);background:rgba(30,136,229,.08)}
-.hamburger{display:none}
+.hamburger{display:inline-flex}
 
 .mobileMenu{display:none;border-top:1px solid var(--line);background:rgba(7,17,31,.98);padding:10px 16px 18px;gap:4px}
-.mobileMenu.open{display:grid}
+.mobileMenu.open{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));align-items:start;gap:12px;max-height:calc(100vh - 84px);overflow:auto;padding:14px clamp(12px,2vw,28px) 18px}
 .mobileMenu button{all:unset;cursor:pointer;min-height:46px;padding:11px 12px;border-radius:12px;color:var(--muted);font-size:14px;font-weight:600;border:1px solid transparent}
 .mobileMenu button:hover,.mobileMenu button.active{color:var(--gold);background:var(--goldDim);border-color:rgba(212,168,67,.2)}
+.topNav{display:none!important}
+.founderMenuCard{min-width:0;border:1px solid var(--line);border-radius:14px;background:linear-gradient(145deg,rgba(16,34,56,.98),rgba(7,17,31,.98));padding:12px;display:flex;flex-direction:column;gap:9px;box-shadow:var(--shadowSm)}
+.founderMenuTitle{font-size:10px;font-weight:800;letter-spacing:.14em;color:var(--gold);padding:2px 4px 8px;border-bottom:1px solid var(--line)}
+.founderMenuItems{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:7px;align-items:stretch}
+.mobileMenu .founderMenuItems button{display:flex;align-items:center;justify-content:flex-start;width:100%;min-width:0;min-height:42px;padding:9px 11px;text-align:left;line-height:1.25;overflow-wrap:anywhere;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);font-size:12px}
+.mobileMenu .founderMenuItems a{display:flex;align-items:center;min-width:0;min-height:42px;padding:9px 11px;border-radius:10px;color:var(--muted);text-decoration:none;font-size:12px;font-weight:700;background:rgba(255,255,255,.025);border:1px solid rgba(255,255,255,.06);overflow-wrap:anywhere}
+.mobileMenu .founderMenuItems a:hover{color:var(--gold);background:var(--goldDim);border-color:rgba(212,168,67,.2)}
+@media(max-width:600px){.mobileMenu.open{grid-template-columns:1fr;padding:10px 12px 16px}.founderMenuItems{grid-template-columns:repeat(2,minmax(0,1fr))}.founderMenuCard{padding:10px}}
+
 
 .shell{width:min(calc(100% - 2*var(--page-gutter)),var(--content-max));margin:0 auto;padding:24px 0 60px;flex:1}
 .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--shadowSm);backdrop-filter:blur(8px);transition:transform .18s ease, box-shadow .18s ease}
@@ -250,6 +259,12 @@ const {useEffect,useMemo,useState,useCallback,useRef}=React;
 const h=React.createElement;
 
   const TABS=['AWBULI','PERSONAL BROWSER','OVERVIEW','INBOX','WORKFORCE','PILOTS','COMMERCIAL','PARTNERS','INTEGRATIONS','TRADING','FOREX','BINARY','GAMING','LIVE ENGAGEMENT & TRADING PORTAL','FEATURE CONTROL','PRODUCT THEATER','ANNOUNCEMENTS','AUDIT','EXTERNAL SERVICES'];
+  const FOUNDER_NAV_GROUPS=[
+   {title:'COMMAND & EXPERIENCE',items:['OVERVIEW','PERSONAL BROWSER','INBOX']},
+   {title:'PEOPLE & BUSINESS OPERATIONS',items:['WORKFORCE','PILOTS','COMMERCIAL','PARTNERS','AWBULI']},
+   {title:'MARKETS & ENGAGEMENT',items:['TRADING','FOREX','BINARY','GAMING','LIVE ENGAGEMENT & TRADING PORTAL']},
+   {title:'PLATFORM & GOVERNANCE',items:['INTEGRATIONS','FEATURE CONTROL','PRODUCT THEATER','ANNOUNCEMENTS','AUDIT','EXTERNAL SERVICES']}
+  ];
 const PILOT_STAGES=['PROSPECT','QUALIFIED','ASSESSMENT','BASELINE','PILOT','HUMAN REVIEW','IMPLEMENTATION','RE-MEASUREMENT','EVIDENCE','SUCCESS'];
 const ROLES=['FOUNDER','ADMIN','OPERATOR','ANALYST','PARTNER','VIEWER'];
 const AUTHORITY_ROLES=['VIEWER','ANALYST','OPERATOR','ADMIN','FOUNDER'];const authorityOf=(role)=>AUTHORITY_ROLES.indexOf(String(role||'').toUpperCase());
@@ -944,7 +959,8 @@ function App(){
    h('div',{className:'stat'},h('b',null,runtime?.storage?.configured?'YES':'NO'),h('span',null,'Storage Provider')),
    h('div',{className:'stat'},h('b',null,overview?.connections?.length??'—'),h('span',null,'Connections'))
   ),
-  h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'PRODUCT VISIBILITY'),h('span',null,(productSurface&&productSurface.summary)?(String(productSurface.summary.total!=null?productSurface.summary.total:(productSurface.surfaces||[]).length)+' PRODUCTS · SERVER-REPORTED'):'SERVER-REPORTED')),
+    (()=>{const rows=[{label:'EVENTS PUBLISHED',value:metrics?.eventBus?.published},{label:'EVENTS DELIVERED',value:metrics?.eventBus?.delivered},{label:'INTENTS DISPATCHED',value:metrics?.kernel?.intentsDispatched},{label:'INTENTS SUCCEEDED',value:metrics?.kernel?.intentsSucceeded},{label:'KERNEL ERRORS',value:metrics?.kernel?.errors,key:'errors'}];const vals=rows.map(r=>r.value==null?null:Number(r.value));const max=Math.max(1,...vals.filter(v=>Number.isFinite(v)));const hasData=vals.some(v=>Number.isFinite(v));return h('div',{className:'card','data-testid':'founder-activity-graph'},h('div',{className:'panelTitle'},h('h3',null,'SYSTEM ACTIVITY GRAPH'),h('span',null,'LIVE SERVER SNAPSHOT')),h('div',{className:'cardBody'},hasData?h('div',null,h('svg',{viewBox:'0 0 760 210',role:'img','aria-label':'Relative system activity counters from ADE server telemetry',style:{width:'100%',height:'auto',display:'block'}},rows.map((r,i)=>{const v=vals[i],y=14+i*37,w=v==null?0:Math.max(0,420*v/max);return h('g',{key:r.label},h('text',{x:0,y:y+13,fill:'var(--muted)',fontSize:11,fontWeight:700},r.label),h('rect',{x:190,y,width:420,height:14,rx:7,fill:'rgba(21,101,192,.14)'}),h('rect',{x:190,y,width:w,height:14,rx:7,fill:r.key==='errors'?'#E53935':'#42A5F5'}),h('text',{x:630,y:y+13,fill:'var(--ink)',fontSize:12,fontWeight:800},v==null?'—':String(v)))})),h('p',{className:'formHint',style:{margin:'4px 0 0'}},'Counter snapshot from the server telemetry endpoint. Bar lengths are relative to the largest value in this snapshot; this is not a historical trend.')):h(EmptyState,{title:'Telemetry is not available yet',desc:'The graph will render when the server metrics endpoint returns counters.',hint:'No sample or fabricated values are shown.',iconSize:28})));})(),
+h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'PRODUCT VISIBILITY'),h('span',null,(productSurface&&productSurface.summary)?(String(productSurface.summary.total!=null?productSurface.summary.total:(productSurface.surfaces||[]).length)+' PRODUCTS · SERVER-REPORTED'):'SERVER-REPORTED')),
    h('div',{className:'cardBody'},
     (productSurface&&Array.isArray(productSurface.surfaces)&&productSurface.surfaces.length)?h('div',{style:{display:'grid',gap:6,maxHeight:280,overflowY:'auto'}},productSurface.surfaces.slice(0,48).map((su,i)=>h('div',{key:su.id||i,style:{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8,padding:'7px 10px',border:'1px solid var(--lineSoft)',borderRadius:10,background:'var(--ocean)'}},h('div',null,h('div',{style:{fontSize:11,fontWeight:800,color:'var(--gold)'}},su.label||su.id||'PRODUCT'),su.summary?h('div',{style:{fontSize:10,color:'var(--faint)',maxWidth:'420px',lineHeight:1.4}},su.summary):null,h('div',{style:{fontSize:10,color:'var(--faint)'}},(su.category||su.owner||'ADE')+' · '+(su.activation?.state||su.errorRecovery||'—'))),h('span',{className:'badge '+(su.status==='AVAILABLE'||su.status==='ACTIVATED'?'good':su.status==='CONFIGURATION_REQUIRED'?'warn':'muted')},String(su.status||'—'))))):h('div',{className:'muted'},'Loading product visibility from /api/v1/product-surface — server-reported states only, nothing invented.'))),
    h('div',{className:'card'},h('div',{className:'panelTitle'},h('h3',null,'SYSTEM HEALTH DETAIL'),h('span',null,'LIVE')),
@@ -1801,7 +1817,15 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
       h('button',{className:'iconBtn hamburger',onClick:()=>setMenuOpen(v=>!v),'aria-expanded':menuOpen?'true':'false','aria-label':'Toggle navigation',title:'Menu'},menuOpen?'✕':'☰')
     )
    ),
-   menuOpen&&h('nav',{className:'mobileMenu open','aria-label':'Mobile'},visibleTabs.map(t=>h('button',{key:t,className:tab===t?'active':'',onClick:()=>{setTab(t);setMenuOpen(false)}},t)),h('a',{href:'/#/Workspace',style:{display:'block',padding:'12px 14px',minHeight:48,fontWeight:800},onClick:()=>setMenuOpen(false)},'→ CANONICAL WORKSPACE'),h('div',{style:{fontSize:11,color:'var(--muted)',padding:'12px 12px 4px',letterSpacing:'.16em',fontWeight:800,borderTop:'1px solid var(--line)',marginTop:'8px'}},'ECOSYSTEM'),h('a',{href:'/awbuli',style:{display:'block',minHeight:48,padding:'12px 14px',fontWeight:700},onClick:()=>setMenuOpen(false)},'AWBULI — WhatsApp Business Messaging'),h('a',{href:'/procarta',style:{display:'block',minHeight:48,padding:'12px 14px',fontWeight:700},onClick:()=>setMenuOpen(false)},'PROCARTA — Business Diagnostics'),h('a',{href:'/signin',style:{display:'block',minHeight:48,padding:'12px 14px',fontWeight:700},onClick:()=>setMenuOpen(false)},'I Have an Invitation Code'))
+    menuOpen&&h('nav',{className:'mobileMenu open founderMenuGrid','aria-label':'Founder navigation'},
+     FOUNDER_NAV_GROUPS.map(group=>{const items=group.items.filter(t=>visibleTabs.includes(t));if(!items.length)return null;return h('section',{className:'founderMenuCard',key:group.title},h('div',{className:'founderMenuTitle'},group.title),h('div',{className:'founderMenuItems'},items.map(t=>h('button',{key:t,className:tab===t?'active':'','aria-current':tab===t?'page':null,onClick:()=>{setTab(t);setMenuOpen(false)}},t))))}),
+     h('section',{className:'founderMenuCard founderMenuUtility'},h('div',{className:'founderMenuTitle'},'WORKSPACE & ECOSYSTEM'),h('div',{className:'founderMenuItems'},
+      h('a',{href:'/#/Workspace',onClick:()=>setMenuOpen(false)},'Open Canonical Workspace'),
+      h('a',{href:'/awbuli',onClick:()=>setMenuOpen(false)},'AWBULI — WhatsApp Business Messaging'),
+      h('a',{href:'/procarta',onClick:()=>setMenuOpen(false)},'PROCARTA — Business Diagnostics'),
+      h('a',{href:'/signin',onClick:()=>setMenuOpen(false)},'I Have an Invitation Code')
+     ))
+    ),
   ),
    h('main',{className:'shell'},
     h('div',{className:'heroCard',style:{padding:'18px 20px',marginBottom:'18px',display:'flex',alignItems:'center',gap:'16px',flexWrap:'wrap'}},
