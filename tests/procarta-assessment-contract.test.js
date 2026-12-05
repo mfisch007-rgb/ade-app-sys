@@ -128,7 +128,7 @@ test("PROCARTA-ASSESSMENT-4: client-submitted signature evidence is persisted bu
       companyName: "Signed Assessment Co",
       industry: "Logistics",
       staffCount: "Small (21-100)",
-      processes: "Order intake; manual approval; dispatch",
+      processes: "Procurement request intake; manual approval; inventory dispatch",
       painPoints: "Approval delays and duplicate data entry",
       automationGoals: "Track approvals and dispatch status",
       software: "Spreadsheet; accounting software",
