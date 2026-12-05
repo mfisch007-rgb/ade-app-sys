@@ -84,6 +84,16 @@ export class ProcartaExecutionEngine {
       phone: payload?.phone || null,
       name: payload?.name || null,
       systems: payload?.systems,
+      businessType: payload?.businessType || payload?.industry || null,
+      industry: payload?.industry || payload?.businessType || null,
+      orgSize: payload?.orgSize || payload?.staffCount || null,
+      staffCount: payload?.staffCount || null,
+      useCase: payload?.useCase || payload?.automationGoals || payload?.focus || null,
+      focus: payload?.focus || payload?.useCase || null,
+      processes: payload?.processes || null,
+      painPoints: payload?.painPoints || null,
+      automationGoals: payload?.automationGoals || null,
+      departments: payload?.departments || null,
       authorization: payload?.authorization || {
         publicAnalysis: false,
         connectedSystems: false
@@ -121,7 +131,9 @@ export class ProcartaExecutionEngine {
       authorization: normalized.authorization || {
         publicAnalysis: false,
         connectedSystems: false
-      }
+      },
+      assessment: request.assessment || null,
+      areaSignals: Array.isArray(request.assessment?.areas) ? request.assessment.areas : []
     };
   }
 
@@ -365,7 +377,8 @@ export class ProcartaExecutionEngine {
         "intake-classification",
         "system-signals",
         "workflow-signals",
-        "decision-engine"
+        "decision-engine",
+        "deterministic-intake-assessment"
       ]
     };
 
@@ -378,6 +391,7 @@ export class ProcartaExecutionEngine {
       decision,
       structure,
       analysis,
+      assessment: request.assessment || null,
       findings,
       recommendedNextActions,
       ai,
@@ -396,6 +410,7 @@ export class ProcartaExecutionEngine {
         executedAt: result.executedAt,
         intent: result.intent,
         confidence: result.confidence,
+        assessment: request.assessment || null,
         findings,
         recommendedNextActions
       },
