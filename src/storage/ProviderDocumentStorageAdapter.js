@@ -51,6 +51,7 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
     this._lastWriteError = null;
     this._queuedBeforeHydration = [];
     this._writeQueue = Promise.resolve();
+    this._pendingWrites = 0;
     this._hydratePromise = this.#hydrate();
   }
 
@@ -118,6 +119,14 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
     return this._lastReadError || null;
   }
 
+  lastWriteError() {
+    return this._lastWriteError || null;
+  }
+
+  pendingWrites() {
+    return this._pendingWrites;
+  }
+
   lastError() {
     return this._hydrationError || this._lastReadError || this._lastWriteError || null;
   }
@@ -141,10 +150,17 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
   }
 
   #enqueuePersist(value) {
+    this._pendingWrites += 1;
     const operation = this._writeQueue.then(async () => {
       await this.provider.set(this.key, value);
     });
-    this._writeQueue = operation.catch(() => {});
+    this._writeQueue = operation
+      .catch((error) => {
+        this._lastWriteError = error;
+      })
+      .finally(() => {
+        this._pendingWrites = Math.max(0, this._pendingWrites - 1);
+      });
     return operation;
   }
 

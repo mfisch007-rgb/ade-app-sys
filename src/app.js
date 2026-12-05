@@ -3981,7 +3981,7 @@ app.post('/api/v1/trading/analyze', security.requireLevel(2), (req, res) => {
   }
 });
 
-app.post('/api/v1/trading/paper', security.requireLevel(2), requireDurableStorage, (req, res) => {
+app.post('/api/v1/trading/paper', security.requireLevel(2), requireDurableStorage, async (req, res) => {
   try {
     const actor = req.identity?.sub || req.identity?.subject || "founder";
     const body = req.body || {};
@@ -4023,18 +4023,18 @@ app.post('/api/v1/trading/paper', security.requireLevel(2), requireDurableStorag
         : signalGate?.reason || "Signal below minimum quality threshold.";
       return res.status(422).json({ success: false, error: "QUALITY_THRESHOLD_BLOCKED", message: reason, gate: { ...(signalGate || {}), pass: false, maxConfidencePass, maxConfidencePercent }, minConfidence, maxConfidencePercent });
     }
-    const record = signalEngine.executePaper({ ...body, actor });
+    const record = await signalEngine.executePaperAsync({ ...body, actor });
     res.status(201).json({ success: true, position: record, signalGate, minConfidence, maxConfidencePercent });
   } catch (error) {
     const code = error.code || "PAPER_EXECUTE_FAILED";
-    const status = code === "RISK_REJECTED" ? 422 : code === "DUPLICATE_SUPPRESSED" ? 409 : code === "SIGNAL_NOT_CONFIRMED" ? 400 : code === "BROKER_NOT_CONFIGURED" ? 503 : code === "EXECUTION_STYLE_INVALID" ? 400 : 400;
+    const status = code === "RISK_REJECTED" ? 422 : code === "DUPLICATE_SUPPRESSED" ? 409 : code === "SIGNAL_NOT_CONFIRMED" ? 400 : code === "BROKER_NOT_CONFIGURED" ? 503 : code === "EXECUTION_STYLE_INVALID" ? 400 : code === "TRADING_PERSIST_FAILED" ? 503 : 400;
     res.status(status).json({ success: false, error: code, message: error.message });
   }
 });
 
-app.post('/api/v1/trading/paper/:id/close', security.requireLevel(2), requireDurableStorage, (req, res) => {
+app.post('/api/v1/trading/paper/:id/close', security.requireLevel(2), requireDurableStorage, async (req, res) => {
   try {
-    const record = signalEngine.closePaper({
+    const record = await signalEngine.closePaperAsync({
       id: req.params.id,
       ...(req.body || {}),
       actor: tradingActorCandidates(req),
@@ -4043,7 +4043,7 @@ app.post('/api/v1/trading/paper/:id/close', security.requireLevel(2), requireDur
     res.json({ success: true, position: record });
   } catch (error) {
     const code = error.code || "PAPER_CLOSE_FAILED";
-    res.status(code === "PAPER_ALREADY_CLOSED" ? 409 : code === "PAPER_NOT_FOUND" ? 404 : code === "PAPER_NOT_AUTHORIZED" ? 403 : 400).json({ success: false, error: code, message: error.message });
+    res.status(code === "PAPER_ALREADY_CLOSED" ? 409 : code === "PAPER_NOT_FOUND" ? 404 : code === "PAPER_NOT_AUTHORIZED" ? 403 : code === "TRADING_PERSIST_FAILED" ? 503 : 400).json({ success: false, error: code, message: error.message });
   }
 });
 
@@ -4162,13 +4162,13 @@ app.post('/api/v1/trading/live', security.requireLevel(2), requireDurableStorage
   }
 });
 
-app.post('/api/v1/trading/emergency-stop', security.requireLevel(2), requireDurableStorage, (req, res) => {
+app.post('/api/v1/trading/emergency-stop', security.requireLevel(2), requireDurableStorage, async (req, res) => {
   try {
     const engaging = req.body?.on === true;
     if (!engaging && !tradingIsFounder(req)) {
       return res.status(403).json({ success: false, error: "FOUNDER_RELEASE_REQUIRED", message: "Releasing the emergency stop requires Founder authority." });
     }
-    const outcome = signalEngine.setEmergencyStop(engaging);
+    const outcome = await signalEngine.setEmergencyStopAsync(engaging);
     try {
       kernel?.eventBus?.publish?.("trading.emergency-stop", {
         on: req.body?.on === true,
@@ -4181,7 +4181,8 @@ app.post('/api/v1/trading/emergency-stop', security.requireLevel(2), requireDura
     } catch {}
     res.json({ success: true, ...outcome });
   } catch (error) {
-    res.status(400).json({ success: false, error: "EMERGENCY_STOP_FAILED", message: error.message });
+    const code = error.code === "TRADING_PERSIST_FAILED" ? "TRADING_PERSIST_FAILED" : "EMERGENCY_STOP_FAILED";
+    res.status(code === "TRADING_PERSIST_FAILED" ? 503 : 400).json({ success: false, error: code, message: error.message });
   }
 });
 

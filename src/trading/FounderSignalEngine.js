@@ -185,6 +185,8 @@ export class FounderSignalEngine {
       maxTickGapMs: num(config.maxTickGapMs) ?? BINARY_DEFENSE_DEFAULTS.maxTickGapMs,
       minTicksNearCutoff: Number.isInteger(config.minTicksNearCutoff) ? config.minTicksNearCutoff : BINARY_DEFENSE_DEFAULTS.minTicksNearCutoff
     };
+    this._lastPersistError = null;
+    this._persistenceConfigured = typeof this.store?.writeSection === "function";
     this._state = this._hydrate();
   }
 
@@ -207,10 +209,88 @@ export class FounderSignalEngine {
   }
 
   _persist() {
+    if (typeof this.store?.writeSection !== "function") {
+      this._persistenceConfigured = false;
+      return;
+    }
+    this._persistenceConfigured = true;
     try {
-      this.store?.writeSection?.("trading", { ledger: this._state.ledger.slice(-500), seq: this._state.seq, risk: this._state.risk });
+      this.store.writeSection("trading", { ledger: this._state.ledger.slice(-500), seq: this._state.seq, risk: this._state.risk });
+      this._lastPersistError = null;
     } catch (e) {
-      console.warn(`[FounderSignalEngine] persist failed: ${e.message}`);
+      this._lastPersistError = e;
+      const error = new Error(`TRADING_PERSIST_FAILED: ${e.message}`);
+      error.code = "TRADING_PERSIST_FAILED";
+      error.cause = e;
+      throw error;
+    }
+  }
+
+  // Await the durable provider acknowledgement for every queued write.
+  // Synchronous engine methods keep their historical contract; critical API
+  // routes use the *Async variants below to prove the mutation reached storage
+  // before reporting success.
+  async flushPersistence() {
+    if (typeof this.store?.flush !== "function") return true;
+    try {
+      await this.store.flush();
+      this._lastPersistError = null;
+      return true;
+    } catch (error) {
+      this._lastPersistError = error;
+      throw error;
+    }
+  }
+
+  _snapshotState() {
+    return {
+      seq: this._state.seq,
+      ledger: this._state.ledger.map((row) => ({ ...row })),
+      risk: { ...this._state.risk },
+      cooldowns: { ...this._state.cooldowns }
+    };
+  }
+
+  _restoreState(snapshot) {
+    this._state.seq = snapshot.seq;
+    this._state.ledger = snapshot.ledger;
+    this._state.risk = snapshot.risk;
+    this._state.cooldowns = snapshot.cooldowns;
+  }
+
+  async executePaperAsync(args = {}) {
+    const snapshot = this._snapshotState();
+    const record = this.executePaper(args);
+    try {
+      await this.flushPersistence();
+      return record;
+    } catch (error) {
+      this._restoreState(snapshot);
+      throw error;
+    }
+  }
+
+  async closePaperAsync(args = {}) {
+    const snapshot = this._snapshotState();
+    const record = this.closePaper(args);
+    try {
+      await this.flushPersistence();
+      return record;
+    } catch (error) {
+      this._restoreState(snapshot);
+      throw error;
+    }
+  }
+
+  async setEmergencyStopAsync(on) {
+    const snapshot = this._snapshotState();
+    const result = this.setEmergencyStop(on);
+    try {
+      await this.flushPersistence();
+      return result;
+    } catch (error) {
+      this._restoreState(snapshot);
+      throw error;
     }
   }
 
@@ -234,14 +314,25 @@ export class FounderSignalEngine {
       paperBalance: this.config.paperBalance,
       risk: { ...this.config, dailyLoss: this._state.risk.dailyLoss, consecutiveLosses: this._state.risk.consecutiveLosses, emergencyStop: this._state.risk.emergencyStop, openPositions: open },
       ledgerSize: this._state.ledger.length,
+      persistence: {
+        configured: this._persistenceConfigured,
+        state: !this._persistenceConfigured ? "NOT_CONFIGURED" : this._lastPersistError ? "FAILED" : "OK",
+        lastError: this._lastPersistError ? String(this._lastPersistError.message || this._lastPersistError) : null
+      },
       gaming: { mode: "NOT_SUPPORTED", note: "Virtual/crash/betting markets have no authorized outcome feed. ADE does not predict them; gaming stays ROADMAP until a legitimate provider is connected." },
       truth: "Paper-mode analytics on supplied candles only. No live broker is connected."
     };
   }
 
   setEmergencyStop(on) {
+    const previous = this._state.risk.emergencyStop;
     this._state.risk.emergencyStop = on === true;
-    this._persist();
+    try {
+      this._persist();
+    } catch (error) {
+      this._state.risk.emergencyStop = previous;
+      throw error;
+    }
     return { emergencyStop: this._state.risk.emergencyStop };
   }
 
@@ -919,6 +1010,11 @@ export class FounderSignalEngine {
       e.code = "RISK_REJECTED";
       throw e;
     }
+    const previousSeq = this._state.seq;
+    const previousLedger = this._state.ledger.slice();
+    const cooldownKey = `exec:${fp}`;
+    const hadCooldown = Object.prototype.hasOwnProperty.call(this._state.cooldowns, cooldownKey);
+    const previousCooldown = this._state.cooldowns[cooldownKey];
     this._state.seq += 1;
     const record = {
       id: `PAPER-${String(this._state.seq).padStart(5, "0")}`,
@@ -949,7 +1045,15 @@ export class FounderSignalEngine {
     this._cooldownSet(`exec:${fp}`, now);
     this._state.ledger.push(record);
     if (this._state.ledger.length > 500) this._state.ledger = this._state.ledger.slice(-500);
-    this._persist();
+    try {
+      this._persist();
+    } catch (error) {
+      this._state.seq = previousSeq;
+      this._state.ledger = previousLedger;
+      if (hadCooldown) this._state.cooldowns[cooldownKey] = previousCooldown;
+      else delete this._state.cooldowns[cooldownKey];
+      throw error;
+    }
     this._audit("PAPER_EXECUTED", { id: record.id, instrument: record.instrument, direction: record.direction });
     return record;
   }
@@ -975,6 +1079,16 @@ export class FounderSignalEngine {
       throw e;
     }
     const v = num(pnl) ?? 0;
+    const previousRecord = {
+      closedAt: rec.closedAt,
+      exitPrice: rec.exitPrice,
+      result: rec.result,
+      executionState: rec.executionState
+    };
+    const previousRisk = {
+      dailyLoss: this._state.risk.dailyLoss,
+      consecutiveLosses: this._state.risk.consecutiveLosses
+    };
     rec.closedAt = new Date(now).toISOString();
     rec.exitPrice = exitPrice;
     rec.result = { outcome: String(outcome), pnl: v };
@@ -985,7 +1099,14 @@ export class FounderSignalEngine {
     } else {
       this._state.risk.consecutiveLosses = 0;
     }
-    this._persist();
+    try {
+      this._persist();
+    } catch (error) {
+      Object.assign(rec, previousRecord);
+      this._state.risk.dailyLoss = previousRisk.dailyLoss;
+      this._state.risk.consecutiveLosses = previousRisk.consecutiveLosses;
+      throw error;
+    }
     this._audit("PAPER_CLOSED", { id, pnl: v });
     return rec;
   }

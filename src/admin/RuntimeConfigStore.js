@@ -116,6 +116,18 @@ export class RuntimeConfigStore {
     return data;
   }
 
+  /**
+   * Await every queued durable write for this store. Synchronous writes keep
+   * their historical contract, so critical API routes call this before
+   * returning success to prove the mutation reached durable storage.
+   */
+  async flush() {
+    if (this.storage && typeof this.storage.flush === "function") {
+      await this.storage.flush();
+    }
+    return true;
+  }
+
   async #readDocumentStrict() {
     const storage = this.storage;
     if (storage && typeof storage.refreshStrict === "function") {
