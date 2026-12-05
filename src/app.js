@@ -2789,8 +2789,12 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
     const officers = Array.isArray(body.officers)
       ? body.officers.slice(0, 5).map((o) => {
           const rawSignature = typeof o?.signatureDataUrl === "string" ? o.signatureDataUrl : "";
-          const signatureDataUrl = rawSignature.length <= 120000 && /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(rawSignature)
-            ? rawSignature : null;
+          const signaturePayload = rawSignature.split(",")[1] || "";
+          const signatureBytes = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/.test(rawSignature)
+            ? Buffer.from(signaturePayload, "base64") : Buffer.alloc(0);
+          const pngHeader = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+          const isPng = signatureBytes.length >= 8 && signatureBytes.subarray(0, 8).equals(pngHeader);
+          const signatureDataUrl = rawSignature.length <= 120000 && isPng ? rawSignature : null;
           const signatureSha256 = signatureDataUrl
             ? crypto.createHash("sha256").update(signatureDataUrl).digest("hex")
             : null;
