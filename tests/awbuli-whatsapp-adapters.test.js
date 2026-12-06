@@ -95,6 +95,18 @@ function webhookPayload(correlationId, { includeMessage = true, status = "delive
   };
 }
 
+test("business adapter does not report complete readiness without webhook verify token", () => {
+  const env = businessEnv();
+  delete env.ADE_WHATSAPP_BUSINESS_VERIFY_TOKEN;
+  const adapter = new BusinessWhatsAppAdapter({ env, store: memoryStore(), fetchImpl: async () => ({ ok: true, json: async () => ({}) }) });
+  const status = adapter.configurationStatus();
+  assert.equal(status.apiAuthenticationConfigured, true);
+  assert.equal(status.webhookAuthenticationConfigured, false);
+  assert.equal(status.configured, false);
+  assert.equal(status.readiness, "CONFIGURATION_REQUIRED");
+  assert.equal(adapter.verifyChallenge({ mode: "subscribe", token: VERIFY_TOKEN, challenge: "abc" }).reason, "VERIFY_TOKEN_NOT_CONFIGURED");
+});
+
 test("business adapter validates provider credentials and sends text without claiming delivery", async () => {
   const calls = [];
   const adapter = new BusinessWhatsAppAdapter({

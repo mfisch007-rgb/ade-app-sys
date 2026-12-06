@@ -1,0 +1,165 @@
+# ADE production completion register
+
+Status: engineering work in progress
+Baseline: `177132f8cf02b853be2dfa5abcd838fb3182ecd1`
+Working branch: `feat/ade-brand-whatsapp-commercial-hardening-2026-12-06`
+
+This register is the single execution checklist for the ADE production-hardening work. It is additive: it does not authorize replacement of existing ADE capabilities, kernel services, dashboards, commercial rules, or public/community access.
+
+## Non-negotiable preservation rules
+
+- Git remains the source of truth; changes are isolated from `main` until reviewed and verified.
+- Preserve the canonical kernel and existing Knowledge Engine, Experience Store, Rule/Confidence/Decision Engines, Oracle/Guardian, CapabilityRegistry, SecurityGate, EventBus, telemetry, entitlements, RBAC, tenancy, audit and existing user journeys.
+- Do not create duplicate EventBus, SecurityGate, CapabilityRegistry or DecisionEngine services.
+- `EventSchemaRegistry` is protected: DO NOT TOUCH / DO NOT DELETE.
+- UI remains presentation and orchestration only; business decisions stay server-side behind canonical authorities.
+- Do not fabricate external provider readiness, successful payments, delivered messages, balances, data freshness or production deployment evidence.
+- Keep FREE/COMMUNITY/public publishing usable without optional paid-provider credentials.
+- Preserve workforce invitation codes as cryptographically random 12-character alphanumeric codes. Do not convert them to numeric-only codes.
+- Invitation class, workforce role, L0-L4 authority, tenant, capabilities, entitlements, operational scope and destination dashboard are distinct policy-controlled fields. External partner/pilot/customer invitations must not acquire workforce authority by default.
+- Payment integrations must be provider-neutral. Paystack is one provider, not the only supported or permitted provider.
+- Branding changes must preserve the approved ADE identity and existing page content; never replace unrelated African technology imagery or product assets.
+
+## Work packages and acceptance evidence
+
+### 1. Source reconciliation and architecture preservation
+- [ ] Map canonical implementations, routes, configuration, tests and consumers before editing.
+- [ ] Compare current working branch with the recorded baseline and inspect historical commercial/pricing artifacts.
+- [ ] Record protected services and duplicate-service checks.
+- [ ] Run baseline tests in a real checkout before broad changes.
+- Acceptance: source map, test baseline report, no unexplained deletions or duplicate authorities.
+
+### 2. ADE brand identity and enterprise footer
+- [ ] Obtain the approved shield/winged-anchor ADE artwork from the original attachment/source asset.
+- [ ] Produce reusable emblem, wordmark and appropriate favicon/app-icon assets without distorting the supplied composition.
+- [ ] Update canonical public, Founder, Admin, workforce and application-shell identity references consistently.
+- [ ] Preserve existing footer content and add a mature closing band with fine border rules, full legal identity and approved tagline.
+- [ ] Verify responsive layout on mobile, tablet and desktop.
+- Acceptance: asset inventory, route/page coverage, visual screenshots and no broken image references.
+- Blocker: do not substitute an invented or recreated logo if the approved source image bytes are unavailable.
+
+### 3. Workforce invitations and dashboard provisioning
+- [ ] Preserve the existing 12-character cryptographically random alphanumeric invitation format.
+- [ ] Audit existing invitation hashing, single-use enforcement, expiry, revocation, issuer authority and audit records.
+- [ ] Add/complete invitation class selection: internal workforce, implementation partner, technology/integration partner, business partner, pilot participant, customer/business and other governed external categories.
+- [ ] For workforce invitations only, expose role, L0-L4 assignment, capability grants, tenant and operational scope, constrained by issuer authority.
+- [ ] For external invitations, omit workforce level unless an explicit policy-approved workforce relationship is established separately.
+- [ ] Map each invitation class to its correct onboarding and dashboard route; fail closed if no valid mapping exists.
+- [ ] Keep Founder creation outside ordinary invitations and preserve Founder bootstrap protections.
+- Acceptance: unit/integration tests for each invitation class, privilege-escalation denial, cross-tenant denial, expiry/replay/revocation and dashboard routing.
+
+### 4. Founder/Admin secure configuration
+- [ ] Reconcile existing provider registry, ConnectionManager and secret-vault implementations before adding anything.
+- [ ] Add a governed Founder configuration surface and permission-filtered Admin surface; no duplicate configuration authority.
+- [ ] Secret input fields are masked; secret values are write-only and never returned to browser after save.
+- [ ] Encrypt secrets at rest using a server-held key-management boundary; never store encryption keys beside ciphertext.
+- [ ] Scope credentials by provider, environment and tenant where provider semantics allow; document platform-global credentials explicitly.
+- [ ] Audit actor, scope, provider, operation, time and outcome without logging secret values.
+- [ ] Add test/live separation, rotation, deletion, last-four/presence indicators and provider-specific validation.
+- [ ] Keep hosting bootstrap secrets separate from runtime vault credentials.
+- Acceptance: authorization tests, tenant-isolation tests, secret-redaction tests, encryption/decryption tests, rotation tests and audit verification.
+
+### 5. Meta WhatsApp Cloud API
+- [x] Corrected adapter readiness so all four credentials (phone-number ID, access token, app secret and webhook verify token) are required before complete configuration is reported.
+- [x] Added a regression test for missing webhook verify token.
+- [ ] Execute AWBULI adapter tests and full repository suite in a real checkout.
+- [ ] Verify GET challenge and raw-body HMAC signature handling against Meta.
+- [ ] Verify Meta app is subscribed to the WhatsApp Business Account and the `messages` webhook field.
+- [ ] Verify real inbound message, outbound send and delivery-status event.
+- [ ] Distinguish credentials configured, challenge verified, account subscription verified and real messaging verified.
+- Callback URL (confirm exact deployed domain/route before use): `https://ade-apex-community.vercel.app/api/v1/webhooks/whatsapp/provider`.
+- Acceptance: timestamped provider evidence; GET challenge alone is not sufficient.
+
+### 6. WhatsApp Linked Devices persistent worker
+- [ ] Determine existing adapter contract and avoid a second WhatsApp session authority.
+- [ ] Build/deploy a separate always-on Node.js worker; Vercel serverless functions are not the persistent socket host.
+- [ ] Use durable encrypted session storage and backups; no local ephemeral filesystem as sole persistence.
+- [ ] Add authenticated, signed, replay-resistant control-plane/worker protocol.
+- [ ] Add tenant/session ownership checks, pairing QR/code expiry and Founder-only pairing delivery.
+- [ ] Add process supervision, heartbeat, reconnect with exponential backoff/jitter, bounded retries, circuit breaker and graceful shutdown.
+- [ ] Never auto-bypass WhatsApp reauthorization after a revoked/expired linked-device session; require human pairing.
+- Acceptance: worker restart, host restart, network interruption, expired session, revoked session, cross-tenant and delivery tests.
+
+### 7. Independent incident alerts and governance
+- [ ] Monitor worker heartbeat, provider health, auth state, inbound/outbound evidence, queue age and storage health.
+- [ ] Notify Founder/Admin only, using an independent channel (in-app + email; optional SMS).
+- [ ] Include incident ID, affected tenant/number, classification, start time, retry count, current state and required action.
+- [ ] Use bounded retries, jitter, circuit breaker and escalation; avoid retry storms.
+- [ ] Publish truthful states: HEALTHY, DEGRADED, RECONNECTING, RECOVERED, PROVIDER_UNAVAILABLE, AUTHENTICATION_LOST, HUMAN_REPAIR_REQUIRED.
+- Acceptance: simulated outage and recovery drills; alert delivery and no false healthy state.
+
+### 8. Provider-neutral payments
+- [ ] Generalize payment service configuration around a canonical provider contract/registry, preserving existing contracts and Paystack adapter.
+- [ ] Support local and international providers through capability declarations: currencies, countries, checkout, verification, refunds, recurring billing, settlement and webhook model.
+- [ ] Implement real server-side initialize/checkout/verify/webhook flows for each provider before marking it usable.
+- [ ] Validate amount, currency, customer, tenant, reference, signature and idempotency before entitlement changes.
+- [ ] Keep TEST and LIVE isolated; never grant entitlements from browser redirects.
+- Acceptance: provider contract tests and sandbox transaction lifecycle per enabled provider.
+
+### 9. Commercial pricing and billing recovery
+- [ ] Recover earlier ADE/PROCARTA pricing rules and multipliers from Git history, docs and prior commercial artifacts before changing pricing code.
+- [ ] Preserve configurable assessment, implementation, onboarding, retainer, subscription, usage, renewal, tax, discount and currency rules.
+- [ ] Store price calculation version, inputs, multiplier source, line-item breakdown and approval evidence.
+- [ ] Provide clear customer quotations and recurring billing schedules.
+- [ ] Reconcile prices with payment provider plans without making provider-specific logic the pricing authority.
+- Acceptance: golden tests against recovered historical examples; no invented replacement multipliers or hard-coded tier regression.
+
+### 10. Supabase durable storage
+- [ ] Verify server-only URL/key/table configuration and least-privilege policy.
+- [ ] Verify table schema, grants/RLS behavior and durable adapter selection in production.
+- [ ] Write a uniquely keyed harmless test record, read it back, restart/redeploy and read it again.
+- [ ] Delete only the test record and retain sanitized evidence.
+- Acceptance: successful post-redeployment read-back; environment-variable presence alone is not proof.
+
+### 11. Release, regression and production acceptance
+- [ ] Run existing unit/integration/security tests and build scripts.
+- [ ] Run browser acceptance on mobile, tablet and desktop.
+- [ ] Verify identity, invitation, dashboards, entitlement, provider, payment and storage regression suites.
+- [ ] Preview deploy and compare exact deployed commit SHA.
+- [ ] Run health checks and external provider smoke tests.
+- [ ] Release only after review and green checks; never force-push or rewrite canonical history.
+- Acceptance: immutable commit SHA, CI evidence, preview acceptance, production deployment evidence and rollback plan.
+
+## Founder human-action guide (perform only when engineering surfaces are ready)
+
+### Meta onboarding
+1. Create/sign into Meta for Developers: https://developers.facebook.com/
+2. Create/select ADE's Meta Business portfolio: https://business.facebook.com/
+3. Create/select a Business-type app and add WhatsApp.
+4. Create/select the WhatsApp Business Account.
+5. Select the business phone number; complete ownership verification. Do not deregister an existing number until eligibility/coexistence implications are checked.
+6. Obtain Phone Number ID and WABA ID in WhatsApp Manager/API Setup.
+7. Generate an appropriate long-lived/system-user access token and obtain the App Secret.
+8. Generate a strong random webhook verify token; enter the same value in Meta and ADE's secure configuration.
+9. Register the callback URL and subscribe the app/account to the `messages` field.
+10. Complete real inbound/outbound tests. Meta ownership OTP, Meta two-step PIN and Baileys Linked Devices pairing code are three different things.
+
+### Vercel bootstrap and runtime vault
+- Initial bootstrap credentials must be provisioned in Vercel server-side environment settings (never browser code or chat).
+- Vercel environment changes generally require a new deployment to become active.
+- Runtime credentials may be stored in ADE's encrypted vault only after its encryption key-management boundary and access controls are verified.
+- If ADE later manages Vercel settings through its API, use a dedicated least-privilege integration and explicit Founder approval; do not make arbitrary browser forms mutate hosting settings.
+
+### Worker hosting
+- Select an always-on Node.js host only after worker implementation and resource requirements are measured.
+- Confirm persistent disk/managed durable storage, process supervision, outbound network access, secret management, logs, health checks and backup/restore.
+- A worker host is needed only for the Linked Devices/Baileys transport, not for the official Meta Cloud API webhook/message transport.
+- No hosting purchase is required for the current code changes or for Cloud API-only onboarding.
+
+### Supabase
+- Confirm project access and configure server-only credentials.
+- Verify the intended storage table and run the post-redeployment persistence test.
+- Never paste service/secret keys into public interfaces, source files or chat.
+
+### Payments
+- Use TEST credentials first. Configure Paystack or another provider only after its complete sandbox lifecycle is implemented and verified.
+- Payment providers are optional for free/community publishing and basic public use.
+
+## Current verified change log
+
+- Baseline main commit recorded: `177132f8cf02b853be2dfa5abcd838fb3182ecd1`.
+- Working branch was created from that exact baseline.
+- Meta Cloud API adapter readiness was corrected to require the webhook verify token as well as phone-number ID, access token and app secret.
+- Adapter status now separates API authentication and webhook authentication readiness and explicitly leaves subscription/messaging verification false until those checks are performed.
+- A regression test was added for missing verify-token configuration.
+- These changes are committed to the working branch only. Tests have not yet been executed in a local checkout; do not mark the package production-ready until CI and external verification pass.
