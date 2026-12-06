@@ -66,14 +66,24 @@ export class BusinessWhatsAppAdapter {
 
   configured() {
     const cfg = this._config();
-    return Boolean(cfg.phoneNumberId && cfg.accessToken && cfg.appSecret);
+    // A usable Cloud API integration requires both API credentials and
+    // webhook challenge authentication. Do not report partial setup as ready.
+    return Boolean(cfg.phoneNumberId && cfg.accessToken && cfg.appSecret && cfg.verifyToken);
   }
 
   configurationStatus() {
     const cfg = this._config();
+    const apiAuthenticationConfigured = Boolean(cfg.phoneNumberId && cfg.accessToken && cfg.appSecret);
+    const webhookAuthenticationConfigured = Boolean(cfg.appSecret && cfg.verifyToken);
+    const configured = apiAuthenticationConfigured && webhookAuthenticationConfigured;
     return {
       provider: cfg.provider,
-      configured: Boolean(cfg.phoneNumberId && cfg.accessToken && cfg.appSecret),
+      configured,
+      readiness: configured ? "CREDENTIALS_CONFIGURED" : "CONFIGURATION_REQUIRED",
+      apiAuthenticationConfigured,
+      webhookAuthenticationConfigured,
+      webhookSubscriptionVerified: false,
+      messagingVerified: false,
       hasPhoneNumberId: Boolean(cfg.phoneNumberId),
       hasAccessToken: Boolean(cfg.accessToken),
       hasAppSecret: Boolean(cfg.appSecret),
@@ -176,7 +186,7 @@ export class BusinessWhatsAppAdapter {
 
   async startPairing() {
     if (!this.configured()) {
-      throw fail("BUSINESS_PROVIDER_NOT_CONFIGURED", "configure business phone number id, access token and app secret");
+      throw fail("BUSINESS_PROVIDER_NOT_CONFIGURED", "configure phone number id, access token, app secret and webhook verify token");
     }
     const number = await this._validateNumber();
     return {
