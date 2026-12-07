@@ -172,3 +172,23 @@ test("HOME-5 — every Home boot API answers anonymously (no auth-gated first pa
     srv.close();
   }
 });
+
+test("HOME-7 — bare root stays at / and resolves Home without rewriting to #/home", () => {
+  const code = inlineScripts(readPublic("index.html")).join("\n");
+  assert.ok(!/replaceState\([^)]*['"]#\/home['"]/i.test(code), "boot never rewrites the root URL to #/home");
+  const start = code.indexOf("const sectionFromHash=");
+  const end = code.indexOf("const PATH_SECTION=", start);
+  assert.ok(start >= 0 && end > start, "sectionFromHash helper located in bundle");
+  const helper = code.slice(start, end);
+  const sectionNames = ["Home", "Products", "Workspace"];
+  const slugSection = { home: "Home", products: "Products", workspace: "Workspace" };
+  const resolve = new Function(
+    "window",
+    "SECTION_NAMES",
+    "SLUG_SECTION",
+    `${helper}; return sectionFromHash();`
+  );
+  assert.equal(resolve({ location: { hash: "" } }, sectionNames, slugSection), "Home", "bare root maps to Home");
+  assert.equal(resolve({ location: { hash: "#/" } }, sectionNames, slugSection), "Home", "trailing slash hash maps to Home");
+  assert.equal(resolve({ location: { hash: "#/Products" } }, sectionNames, slugSection), "Products", "explicit hash still resolves");
+});
