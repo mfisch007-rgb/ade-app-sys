@@ -626,62 +626,91 @@ CREATE INDEX IF NOT EXISTS idx_ade_market_type      ON ade_market_connections (c
 ALTER TABLE ade_market_connections ENABLE ROW LEVEL SECURITY;
 
 -- ============================================================================
--- 3. ROW-LEVEL SECURITY POLICIES
+-- 3. ROW-LEVEL SECURITY POLICIES (fail closed)
 -- ============================================================================
--- Default policy: allow authenticated users to read all rows.
--- Write operations (INSERT/UPDATE/DELETE) are restricted to service_role
--- (which bypasses RLS) or to specific role-based policies as needed.
+-- No `USING (TRUE)` policies. Tenant-scoped SELECT policies exist ONLY on the
+-- tables that carry a provable tenant column. Every other table is
+-- deny-by-default: RLS is enabled and no permissive policy is created.
+--
+-- Direct client table access is withheld in section 5; `service_role` (the
+-- server-side persistence authority) bypasses RLS and needs no policy.
+-- See database/migrations/002_tenant_isolation_hardening.sql for the
+-- reviewed upgrade of an existing deployment.
 -- ============================================================================
 
--- Helper: authenticated read policy (applies to all tables)
-DO $$
+-- Tenant identity helper (fail closed): returns NULL when the JWT org claim
+-- is absent or malformed, which makes every tenant policy deny.
+CREATE OR REPLACE FUNCTION ade_current_organization_id()
+RETURNS UUID
+LANGUAGE plpgsql
+STABLE
+SECURITY INVOKER
+SET search_path = public, pg_temp
+AS $$
 DECLARE
-  tbl TEXT;
-  tables TEXT[] := ARRAY[
-    'ade_kv_store',
-    'ade_organizations',
-    'ade_persons',
-    'ade_invitations',
-    'ade_recovery_codes',
-    'ade_sessions',
-    'ade_agents',
-    'ade_cases',
-    'ade_pilot_registrations',
-    'ade_partner_applications',
-    'ade_integrations',
-    'ade_audit_log',
-    'ade_announcements',
-    'ade_feature_entitlements',
-    'ade_media_assets',
-    'ade_notifications',
-    'ade_business_measurements',
-    'ade_feature_requests',
-    'ade_market_connections'
-  ];
+  claims JSONB;
+  raw    TEXT;
 BEGIN
-  FOREACH tbl IN ARRAY tables LOOP
-    -- Allow authenticated users to SELECT
-    EXECUTE format(
-      'CREATE POLICY "%s_select_auth" ON %I FOR SELECT TO authenticated USING (TRUE)',
-      tbl, tbl
-    );
+  claims := NULLIF(current_setting('request.jwt.claims', true), '')::jsonb;
+  IF claims IS NULL THEN
+    RETURN NULL;
+  END IF;
+  raw := claims #>> '{app_metadata,organization_id}';
+  IF raw IS NULL OR raw = '' THEN
+    raw := claims #>> '{organization_id}';
+  END IF;
+  IF raw IS NULL OR raw = '' THEN
+    RETURN NULL;
+  END IF;
+  BEGIN
+    RETURN raw::uuid;
+  EXCEPTION WHEN others THEN
+    RETURN NULL;
+  END;
+END;
+$$;
 
-    -- Allow service_role full access (INSERT/UPDATE/DELETE)
-    EXECUTE format(
-      'CREATE POLICY "%s_service_all" ON %I FOR ALL TO service_role USING (TRUE) WITH CHECK (TRUE)',
-      tbl, tbl
-    );
-  END LOOP;
-END $$;
+REVOKE ALL ON FUNCTION ade_current_organization_id() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION ade_current_organization_id() TO authenticated, service_role;
 
--- Notifications: recipients can read only their own rows
-CREATE POLICY "ade_notifications_recipient_select"
-  ON ade_notifications FOR SELECT
-  TO authenticated
-  USING (recipient_id = auth.uid());
+-- Tenant-scoped policies (provable tenant column only).
+CREATE POLICY "ade_organizations_tenant_select"
+  ON ade_organizations FOR SELECT TO authenticated
+  USING (
+    ade_current_organization_id() IS NOT NULL
+    AND id = ade_current_organization_id()
+  );
 
--- Audit log: authenticated can read (append-only, no UPDATE/DELETE via RLS)
--- Already covered by the authenticated SELECT policy above.
+CREATE POLICY "ade_persons_tenant_select"
+  ON ade_persons FOR SELECT TO authenticated
+  USING (
+    ade_current_organization_id() IS NOT NULL
+    AND organization_id IS NOT NULL
+    AND organization_id = ade_current_organization_id()
+  );
+
+CREATE POLICY "ade_invitations_tenant_select"
+  ON ade_invitations FOR SELECT TO authenticated
+  USING (
+    ade_current_organization_id() IS NOT NULL
+    AND organization_id IS NOT NULL
+    AND organization_id = ade_current_organization_id()
+  );
+
+CREATE POLICY "ade_pilot_registrations_tenant_select"
+  ON ade_pilot_registrations FOR SELECT TO authenticated
+  USING (
+    ade_current_organization_id() IS NOT NULL
+    AND organization_id IS NOT NULL
+    AND organization_id = ade_current_organization_id()
+  );
+
+-- All remaining tables (ade_kv_store, ade_recovery_codes, ade_sessions,
+-- ade_agents, ade_cases, ade_partner_applications, ade_integrations,
+-- ade_audit_log, ade_announcements, ade_feature_entitlements,
+-- ade_media_assets, ade_notifications, ade_business_measurements,
+-- ade_feature_requests, ade_market_connections) have no tenant column and
+-- therefore no permissive policy. They are deny-by-default.
 
 -- ============================================================================
 -- 4. SEED / INITIAL DATA
@@ -706,15 +735,26 @@ VALUES
 ON CONFLICT (feature_name, edition) DO NOTHING;
 
 -- ============================================================================
--- 5. GRANT PERMISSIONS (Supabase defaults)
+-- 5. GRANT PERMISSIONS (fail closed)
 -- ============================================================================
--- Grant basic usage to Supabase roles. Adjust as needed for your project.
+-- Anonymous access is removed entirely. Direct table access is withheld from
+-- `authenticated` as well: the server (service_role) is the single persistence
+-- authority and enforces tenant scoping. Tenant policies in section 3 are the
+-- intended mechanism if the owner later provisions a column-safe client API
+-- and explicitly re-grants table SELECT.
 -- ============================================================================
 
-GRANT USAGE ON SCHEMA public TO anon, authenticated, service_role;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
+REVOKE USAGE ON SCHEMA public FROM anon;
+
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM authenticated;
+
+GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;
-GRANT SELECT ON ALL TABLES IN SCHEMA public TO anon;
+GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
 
 -- ============================================================================
 -- END OF SCHEMA

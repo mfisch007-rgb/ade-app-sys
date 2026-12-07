@@ -94,7 +94,7 @@ export class MediaEngine {
     };
   }
 
-  generateFromCommand({ cmd, uploads = [], lexicon = null, freeSources = [] } = {}) {
+  generateFromCommand({ cmd, uploads = [], lexicon = null, freeSources = [], tenantId = null } = {}) {
     if (!cmd || typeof cmd !== "string" || !cmd.trim()) throw new Error("THEATRE_CMD_REQUIRED");
     const parsed = this.parseStructuralCommand(cmd);
     const request = this.createMediaRequest({
@@ -121,15 +121,17 @@ export class MediaEngine {
       delivery: { status: "ASSEMBLED", requiresPin: true, sent: false },
       expiresAt: new Date(Date.now() + THEATRE_RETENTION_MS).toISOString()
     };
+    request.tenantId = this.#tenantOf(tenantId);
     this.registry.set(request.requestId, request);
     this.#boundRegistry();
     try { this.eventBus.publish("MEDIA_THEATRE_ASSEMBLED", { requestId: request.requestId, kind: parsed.kind }); } catch {}
     return request;
   }
 
-  attachUploads(requestId, uploads = []) {
+  attachUploads(requestId, uploads = [], { tenantId = null } = {}) {
     const request = this.registry.get(requestId);
     if (!request) throw new Error("Media request not found.");
+    this.#assertTenant(request, tenantId);
     const clean = this.#sanitizeUploads(uploads);
     request.theatre = request.theatre || { delivery: { status: "ASSEMBLED", requiresPin: true, sent: false }, expiresAt: new Date(Date.now() + THEATRE_RETENTION_MS).toISOString() };
     request.theatre.uploads = [...(request.theatre.uploads || []), ...clean].slice(0, 12);
@@ -152,9 +154,10 @@ export class MediaEngine {
     });
   }
 
-  authorizeSend(requestId) {
+  authorizeSend(requestId, { tenantId = null } = {}) {
     const request = this.registry.get(requestId);
     if (!request) throw new Error("Media request not found.");
+    this.#assertTenant(request, tenantId);
     if (this.#isExpired(request)) throw new Error("THEATRE_EXPIRED: artefact exceeded 7-day retention.");
     request.theatre = request.theatre || {};
     request.theatre.delivery = { ...(request.theatre.delivery || {}), status: "AUTHORIZED", requiresPin: true, sent: false, authorizedAt: new Date().toISOString() };
@@ -162,9 +165,10 @@ export class MediaEngine {
     return request;
   }
 
-  markSent(requestId, destinations = []) {
+  markSent(requestId, destinations = [], { tenantId = null } = {}) {
     const request = this.registry.get(requestId);
     if (!request) throw new Error("Media request not found.");
+    this.#assertTenant(request, tenantId);
     const dest = (Array.isArray(destinations) && destinations.length ? destinations : request.theatre?.destinations || ["DEVICE_DOWNLOAD"])
       .map((d) => String(d).toUpperCase()).filter((d) => THEATRE_CHANNELS.includes(d));
     request.theatre.delivery = {
@@ -199,10 +203,11 @@ export class MediaEngine {
     return { purged, remaining: this.registry.size };
   }
 
-  listTheatreGallery() {
+  listTheatreGallery({ tenantId = null } = {}) {
     this.purgeExpired();
+    const scope = this.#tenantOf(tenantId);
     return [...this.registry.values()]
-      .filter((r) => r?.theatre)
+      .filter((r) => r?.theatre && this.#tenantOf(r.tenantId) === scope)
       .map((r) => ({
         requestId: r.requestId,
         type: r.type,
@@ -224,6 +229,19 @@ export class MediaEngine {
       const oldestKey = this.registry.keys().next().value;
       if (!oldestKey) break;
       this.registry.delete(oldestKey);
+    }
+  }
+
+  #tenantOf(value) {
+    const scope = String(value ?? "").trim().slice(0, 80);
+    return scope || "default";
+  }
+
+  #assertTenant(request, tenantId) {
+    if (this.#tenantOf(request?.tenantId) !== this.#tenantOf(tenantId)) {
+      const error = new Error("Media request not found.");
+      error.code = "MEDIA_REQUEST_NOT_FOUND";
+      throw error;
     }
   }
 
@@ -348,8 +366,15 @@ export class MediaEngine {
     return creative;
   }
 
-  getMediaRequest(requestId) {
-    return this.registry.get(requestId) || null;
+  getMediaRequest(requestId, { tenantId = null } = {}) {
+    const request = this.registry.get(requestId) || null;
+    if (!request) return null;
+    try {
+      this.#assertTenant(request, tenantId);
+    } catch {
+      return null;
+    }
+    return request;
   }
 
   listMediaRequests() {

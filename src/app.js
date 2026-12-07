@@ -5286,7 +5286,7 @@ app.get('/api/v1/media/registry/stats', (req, res) => {
 app.post('/api/v1/media/theatre/generate', security.requireLevel(2), requireDurableStorage, (req, res) => {
   try {
     const { cmd, uploads, lexicon, freeSources } = req.body || {};
-    const request = mediaEngine.generateFromCommand({ cmd, uploads, lexicon, freeSources });
+    const request = mediaEngine.generateFromCommand({ cmd, uploads, lexicon, freeSources, tenantId: req.tenantId });
     res.status(201).json({ success: true, request: { requestId: request.requestId, theatre: request.theatre, status: request.status } });
   } catch (error) {
     res.status(400).json({ success: false, error: error.message.startsWith("THEATRE_") ? error.message.split(":")[0] : "THEATRE_GENERATE_FAILED", message: error.message });
@@ -5296,7 +5296,7 @@ app.post('/api/v1/media/theatre/generate', security.requireLevel(2), requireDura
 app.post('/api/v1/media/theatre/:requestId/uploads', security.requireLevel(2), requireDurableStorage, (req, res) => {
   try {
     const { uploads } = req.body || {};
-    const request = mediaEngine.attachUploads(req.params.requestId, uploads);
+    const request = mediaEngine.attachUploads(req.params.requestId, uploads, { tenantId: req.tenantId });
     res.json({ success: true, requestId: request.requestId, uploads: request.theatre.uploads });
   } catch (error) {
     res.status(400).json({ success: false, error: "THEATRE_UPLOAD_FAILED", message: error.message });
@@ -5305,7 +5305,7 @@ app.post('/api/v1/media/theatre/:requestId/uploads', security.requireLevel(2), r
 
 app.get('/api/v1/media/theatre/gallery', security.requireLevel(2), (req, res) => {
   try {
-    res.json({ success: true, gallery: mediaEngine.listTheatreGallery(), retentionDays: 7 });
+    res.json({ success: true, gallery: mediaEngine.listTheatreGallery({ tenantId: req.tenantId }), retentionDays: 7 });
   } catch (error) {
     res.status(500).json({ success: false, error: "THEATRE_GALLERY_FAILED", message: error.message });
   }
@@ -5330,8 +5330,8 @@ app.post('/api/v1/media/theatre/:requestId/send', security.requireLevel(2), requ
     if (!ok) {
       return res.status(403).json({ success: false, error: "PIN_INVALID", message: "PIN authorization failed." });
     }
-    mediaEngine.authorizeSend(req.params.requestId);
-    const request = mediaEngine.markSent(req.params.requestId, destinations);
+    mediaEngine.authorizeSend(req.params.requestId, { tenantId: req.tenantId });
+    const request = mediaEngine.markSent(req.params.requestId, destinations, { tenantId: req.tenantId });
     logEvent('MEDIA', `Theatre send authorized for ${request.requestId} by level-2 operator`);
     res.json({ success: true, requestId: request.requestId, delivery: request.theatre.delivery });
   } catch (error) {

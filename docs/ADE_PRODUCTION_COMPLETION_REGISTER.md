@@ -1,8 +1,8 @@
 # ADE production completion register
 
-Status: engineering work in progress
-Baseline: `177132f8cf02b853be2dfa5abcd838fb3182ecd1`
-Working branch: `feat/ade-brand-whatsapp-commercial-hardening-2026-12-06`
+Status: production gates green; pending owner review before any live deployment
+Baseline: `bea2ffb3dc48bb8d8b7c8d0a02863dd0f21663ab`
+Working branch: `main` (work executed directly on `main` per project constraint; no separate feature branch)
 
 This register is the single execution checklist for the ADE production-hardening work. It is additive: it does not authorize replacement of existing ADE capabilities, kernel services, dashboards, commercial rules, or public/community access.
 
@@ -157,9 +157,37 @@ This register is the single execution checklist for the ADE production-hardening
 
 ## Current verified change log
 
-- Baseline main commit recorded: `177132f8cf02b853be2dfa5abcd838fb3182ecd1`.
-- Working branch was created from that exact baseline.
+- Baseline main commit recorded: `bea2ffb3dc48bb8d8b7c8d0a02863dd0f21663ab`.
+- Work executed directly on `main` per project constraint; no separate feature branch created.
 - Meta Cloud API adapter readiness was corrected to require the webhook verify token as well as phone-number ID, access token and app secret.
 - Adapter status now separates API authentication and webhook authentication readiness and explicitly leaves subscription/messaging verification false until those checks are performed.
 - A regression test was added for missing verify-token configuration.
-- These changes are committed to the working branch only. Tests have not yet been executed in a local checkout; do not mark the package production-ready until CI and external verification pass.
+
+### ADE production-hardening pack (this session)
+
+- Binary safety: `FounderSignalEngine` now requires mandatory broker-tick and independent spot-feed evidence for BINARY analysis; `MANIPULATED_FEED`/`BROKER_TICK_STALL` concrete findings outrank missing evidence; thin-edge cases return `INSUFFICIENT_PIP_EDGE` first; non-enforced analysis stays diagnostics-only (recovery-lab-closure compatible); rejection carries `executionEligible: false`.
+- Forex safety: `analyzeForex` accepts explicit caller-supplied spread/slippage/requote/tick/feed limits (never invents thresholds); missing mandatory evidence returns `NOT_EXECUTION_ELIGIBLE`; spread/slippage/requote/tick-stall/misaligned/deviated feed force `NO_TRADE FOREX_EVIDENCE_BLOCKED` with codes.
+- Execution gate: `SignalQualityGate` blocks BINARY unless entitlement passes AND broker-tick + independent spot feed are certified; entitlement (`NOT_ENTITLED`) is checked before evidence so authority reason fires first.
+- Regression tests added: `tests/trading-evidence-safety.test.js` (binary missing/malformed/stale/misaligned/valid; forex missing limits/valid/spread/slippage/requote/tick-stall/malformed/misaligned/deviation/paper-only).
+- Supabase tenant security: `database/supabase-production-schema.sql` hardened — removed `USING (TRUE)` policies, removed `anon`/`authenticated` table SELECT grants, added fail-closed `ade_current_organization_id()` tenant helper, tenant-scoped SELECT policies only where a tenant column provably exists, `service_role` retained as sole server-side persistence authority.
+- Reviewed hardening migration `database/migrations/002_tenant_isolation_hardening.sql` (not applied to any live project; owner approval required).
+- Static policy-guard test added: `tests/supabase-tenant-security.test.js`.
+- Media/gallery audit: MediaEngine/MediaRegistry confirmed as single canonical media authority; `MarketingAIStudio` confirmed unmounted/legacy (not imported anywhere); Product Theatre gallery now tenant-scoped and cross-tenant access fails closed; `tests/media-tenant-scope.test.js` added.
+- User acceptance: Playwright founder-journey E2E passes on chromium (AWBULI contact/announcement media, Personal Browser screenshot, Founder/PIN/owner API boundaries); firefox/webkit announcement test passes; Personal Browser launch limited to chromium (pre-existing embedded-browser constraint).
+- Completion register rewritten to this commit; artifacts below linked as evidence.
+
+Verification gates executed on `main` (`bea2ffb3dc48bb8d8b7c8d0a02863dd0f21663ab`):
+- Full unit suite `node scripts/run-tests.mjs`: 967 passed, 0 failed.
+- Targeted trading suite: 85 passed, 0 failed.
+- `npm run validate`: PASS (behavioral runtime 100%, failure injection, shutdown/restart).
+- `npm run build:community`: PASS artifact `dist/ade-community-edition.zip` (sha256 `cdd2bc1a3bc93e2a6229575ddd96e269c200cd44ae8693f905fbdf20a385f365`).
+- `npm run verify:release`: PASS (3/3).
+- `npm run verify:production-storage`: NOT_RUN by design — requires live Supabase config; not connected without owner approval.
+- E2E (`playwright test`): chromium founder journey 3/3 pass; firefox/webkit announcement pass; Personal Browser chromium-only by pre-existing constraint.
+
+Owner actions still required before any live deployment:
+- Review and explicitly approve `database/migrations/002_tenant_isolation_hardening.sql` before applying to Supabase (never applied here).
+- Provide live Supabase credentials/approval to complete `verify:production-storage`; do not connect this checkout to production without approval.
+- Confirm CI for exact commit SHA `bea2ffb3dc48bb8d8b7c8d0a02863dd0f21663ab`.
+- Confirm Meta/WhatsApp Cloud API subscription and real inbound/outbound messaging separately (this pack does not touch live Meta).
+- Preserve user-owned working-tree files `.ade_capability_store.json`, `data/audit_ledger.json`, `data/runtime-config/admin.json` — not committed here.

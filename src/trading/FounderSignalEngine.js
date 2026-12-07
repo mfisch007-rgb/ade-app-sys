@@ -349,7 +349,197 @@ export class FounderSignalEngine {
     this._state.cooldowns[key] = now + this.config.cooldownMs;
   }
 
-  analyzeForex({ instrument, candles, higherCandles = null, accountBalance, riskPercent, now = Date.now() } = {}) {
+  // ---- Forex execution-evidence gate --------------------------------------
+  // Evidence-based checks only. Every check runs exclusively on caller-supplied
+  // evidence and caller-supplied limits — this method never invents prices, feed
+  // sources or thresholds. Missing mandatory evidence means the plan may remain
+  // informational, but it is NOT execution eligible. Supplied-and-failing
+  // evidence (spread/slippage/requote/tick-stall/independent-feed deviation)
+  // forces NO_TRADE. Nothing here enables live execution.
+  _forexExecutionEvidence({
+    symbol,
+    last,
+    now,
+    pipSize,
+    spreadPips = null,
+    maxSpreadPips = null,
+    slippagePips = null,
+    maxSlippagePips = null,
+    requote = null,
+    requoteRate = null,
+    maxRequoteRate = null,
+    brokerTicks = null,
+    spotPrice = null,
+    spotCandles = null,
+    spotTicks = null,
+    maxFeedDeviationPips = null,
+    tickStallWindowMs = BINARY_DEFENSE_DEFAULTS.tickStallWindowMs,
+    maxTickGapMs = BINARY_DEFENSE_DEFAULTS.maxTickGapMs,
+    minTicksNearCutoff = BINARY_DEFENSE_DEFAULTS.minTicksNearCutoff,
+    entryCutoffAt = null,
+    spotMatchToleranceMs = BINARY_DEFENSE_DEFAULTS.spotMatchToleranceMs,
+    maxCandleAgeMs = this.config.maxCandleAgeMs
+  } = {}) {
+    const checks = {};
+    const missing = [];
+    const blocking = [];
+    const px = pipSize > 0 ? pipSize : 0;
+    const optNum = (v) => (v === null || v === undefined ? null : num(v));
+
+    // 1) Spread: requires both observed spread and an explicit maximum.
+    const spread = optNum(spreadPips);
+    const maxSpread = optNum(maxSpreadPips);
+    if (spread === null) missing.push("spreadPips");
+    else if (maxSpread === null) missing.push("maxSpreadPips");
+    else {
+      const passed = spread >= 0 && spread <= maxSpread;
+      checks.spread = { evaluated: true, passed, spreadPips: spread, maxSpreadPips: maxSpread };
+      if (!passed) blocking.push({ check: "spread", code: "SPREAD_TOO_WIDE", detail: `Spread ${spread} pips exceeds configured maximum ${maxSpread} pips.` });
+    }
+
+    // 2) Slippage: requires both observed slippage and an explicit maximum.
+    const slip = optNum(slippagePips);
+    const maxSlip = optNum(maxSlippagePips);
+    if (slip === null) missing.push("slippagePips");
+    else if (maxSlip === null) missing.push("maxSlippagePips");
+    else {
+      const passed = Math.abs(slip) <= maxSlip;
+      checks.slippage = { evaluated: true, passed, slippagePips: slip, maxSlippagePips: maxSlip };
+      if (!passed) blocking.push({ check: "slippage", code: "SLIPPAGE_TOO_HIGH", detail: `Slippage ${slip} pips exceeds configured maximum ${maxSlip} pips.` });
+    }
+
+    // 3) Requote: an explicit requote flag fails closed; a supplied rate needs a limit.
+    const rq = (requote === null || requote === undefined) ? null : requote;
+    const rqRate = optNum(requoteRate);
+    const maxRq = optNum(maxRequoteRate);
+    if (rq === null && rqRate === null) missing.push("requote");
+    else if (rq === true) {
+      checks.requote = { evaluated: true, passed: false, requote: true };
+      blocking.push({ check: "requote", code: "REQUOTE_DETECTED", detail: "Broker reported a requote; the quoted entry price is not guaranteed." });
+    } else if (rqRate !== null) {
+      if (maxRq === null) missing.push("maxRequoteRate");
+      else {
+        const passed = rqRate <= maxRq;
+        checks.requote = { evaluated: true, passed, requoteRate: rqRate, maxRequoteRate: maxRq };
+        if (!passed) blocking.push({ check: "requote", code: "REQUOTE_RATE_HIGH", detail: `Requote rate ${rqRate} exceeds configured maximum ${maxRq}.` });
+      }
+    } else {
+      checks.requote = { evaluated: true, passed: true, requote: false };
+    }
+
+    // 4) Tick stall / stale / misaligned broker ticks near the entry cutoff.
+    if (!Array.isArray(brokerTicks)) missing.push("brokerTicks");
+    else {
+      const st = sanitizeTicks(brokerTicks);
+      if (st.error) {
+        checks.tickStall = { evaluated: true, passed: false, code: "BROKER_TICK_EVIDENCE_INVALID", detail: `BROKER_TICK_EVIDENCE_INVALID: ${st.error}` };
+        blocking.push({ check: "tickStall", code: "BROKER_TICK_STALL", detail: `BROKER_TICK_EVIDENCE_INVALID: ${st.error}` });
+      } else {
+        const cutoff = optNum(entryCutoffAt) ?? (now + 2 * 60 * 1000);
+        const ct = this._tickCutoffCheck(st.ticks, cutoff, { windowMs: tickStallWindowMs, maxGapMs: maxTickGapMs, minTicks: minTicksNearCutoff });
+        checks.tickStall = { evaluated: true, passed: ct.passed, code: ct.code, detail: ct.detail, cutoff, ticksInWindow: ct.ticksInWindow, maxGapMs: ct.maxGapMs };
+        if (!ct.passed) blocking.push({ check: "tickStall", code: "BROKER_TICK_STALL", detail: ct.detail });
+      }
+    }
+
+    // 5) Independent feed validation against a caller-supplied tolerance.
+    const hasSpotPrice = spotPrice !== null && spotPrice !== undefined && num(spotPrice) !== null;
+    const hasSpotCandles = spotCandles !== null && spotCandles !== undefined;
+    const hasSpotTicks = spotTicks !== null && spotTicks !== undefined;
+    if (!hasSpotPrice && !hasSpotCandles && !hasSpotTicks) missing.push("spotFeed");
+    else {
+      const maxDev = optNum(maxFeedDeviationPips);
+      if (maxDev === null) missing.push("maxFeedDeviationPips");
+      else {
+        let deviationPrice = null;
+        let detail = null;
+        let code = null;
+        let certified = true;
+        if (hasSpotCandles) {
+          const sc = sanitizeSpotCandles(spotCandles);
+          if (sc.error) {
+            code = "FOREX_FEED_INVALID";
+            detail = `FOREX_FEED_INVALID: ${sc.error}`;
+          } else {
+            const spotLast = sc.candles[sc.candles.length - 1];
+            if (spotLast.t !== null && now - Number(spotLast.t) > maxCandleAgeMs) {
+              code = "FOREX_FEED_STALE";
+              detail = `FOREX_FEED_STALE: independent spot candle is older than ${Math.round(maxCandleAgeMs / 60000)} minutes.`;
+            } else {
+              deviationPrice = Math.max(Math.abs(last.h - spotLast.h), Math.abs(last.l - spotLast.l), Math.abs(last.c - spotLast.c));
+              detail = `Broker vs independent spot candle deviation ${(px > 0 ? deviationPrice / px : 0).toFixed(2)} pips.`;
+            }
+          }
+        } else if (hasSpotTicks) {
+          const sb = sanitizeTicks(spotTicks);
+          const bb = Array.isArray(brokerTicks) ? sanitizeTicks(brokerTicks) : null;
+          if (sb.error) {
+            code = "FOREX_FEED_INVALID";
+            detail = `FOREX_FEED_INVALID: ${sb.error}`;
+          } else if (!bb || bb.error || bb.ticks.length === 0) {
+            certified = false;
+            missing.push("brokerTicks");
+            detail = "Broker tick reference unavailable; independent spot ticks cannot be aligned or certified.";
+          } else {
+            const tol = optNum(spotMatchToleranceMs) ?? BINARY_DEFENSE_DEFAULTS.spotMatchToleranceMs;
+            let pairs = 0;
+            let maxDevPrice = 0;
+            for (const bt of bb.ticks) {
+              let best = null;
+              for (const s of sb.ticks) {
+                const gap = Math.abs(s.t - bt.t);
+                if (gap <= tol && (best === null || gap < best.gap)) best = { gap, tick: s };
+              }
+              if (best) { pairs += 1; maxDevPrice = Math.max(maxDevPrice, Math.abs(bt.price - best.tick.price)); }
+            }
+            if (pairs === 0) {
+              code = "FOREX_FEED_MISALIGNED";
+              detail = "FOREX_FEED_MISALIGNED: no broker/spot ticks align within tolerance; feed cannot be certified.";
+            } else {
+              deviationPrice = maxDevPrice;
+              detail = `Broker vs independent spot tick deviation ${(px > 0 ? deviationPrice / px : 0).toFixed(2)} pips (${pairs} aligned pairs).`;
+            }
+          }
+        } else {
+          deviationPrice = Math.abs(last.c - num(spotPrice));
+          detail = `Broker vs independent spot price deviation ${(px > 0 ? deviationPrice / px : 0).toFixed(2)} pips.`;
+        }
+        if (!certified) {
+          checks.independentFeed = { evaluated: false, passed: false, code: "FOREX_FEED_UNCERTIFIED", detail };
+        } else if (code) {
+          checks.independentFeed = { evaluated: true, passed: false, code, detail };
+          blocking.push({ check: "independentFeed", code: "MANIPULATED_FEED", detail });
+        } else {
+          const devPips = px > 0 ? deviationPrice / px : 0;
+          const passed = Number.isFinite(devPips) && devPips <= maxDev;
+          checks.independentFeed = { evaluated: true, passed, maxDeviationPips: +devPips.toFixed(3), maxFeedDeviationPips: maxDev, detail };
+          if (!passed) blocking.push({ check: "independentFeed", code: "MANIPULATED_FEED", detail: `MANIPULATED_FEED: ${detail} Exceeds configured maximum ${maxDev} pips.` });
+        }
+      }
+    }
+
+    const executionEligible = missing.length === 0 && blocking.length === 0 && Object.values(checks).every((c) => c.evaluated === true && c.passed === true);
+    return {
+      evaluated: true,
+      executionEligible,
+      status: executionEligible ? "EXECUTION_ELIGIBLE" : "NOT_EXECUTION_ELIGIBLE",
+      pipSize,
+      checks,
+      missing,
+      blocking,
+      note: "Evidence-based Forex execution gate. Missing evidence never passes; it makes the plan informational only. No live execution exists."
+    };
+  }
+
+  analyzeForex({
+    instrument, candles, higherCandles = null, accountBalance, riskPercent, now = Date.now(),
+    spreadPips = null, maxSpreadPips = null, slippagePips = null, maxSlippagePips = null,
+    requote = null, requoteRate = null, maxRequoteRate = null,
+    brokerTicks = null, spotPrice = null, spotCandles = null, spotTicks = null,
+    maxFeedDeviationPips = null, tickStallWindowMs = BINARY_DEFENSE_DEFAULTS.tickStallWindowMs,
+    maxTickGapMs = BINARY_DEFENSE_DEFAULTS.maxTickGapMs, minTicksNearCutoff = BINARY_DEFENSE_DEFAULTS.minTicksNearCutoff,
+    entryCutoffAt = null, spotMatchToleranceMs = BINARY_DEFENSE_DEFAULTS.spotMatchToleranceMs
+  } = {}) {
     const symbol = String(instrument || "").trim().toUpperCase();
     if (!symbol) return this._noTrade("INSTRUMENT_REQUIRED", "Instrument symbol is required.");
     const clean = sanitizeCandles(candles);
@@ -358,6 +548,26 @@ export class FounderSignalEngine {
     const last = cs[cs.length - 1];
     if (last.t !== null && now - Number(last.t) > this.config.maxCandleAgeMs) {
       return this._noTrade("STALE_DATA", `Last candle is older than ${Math.round(this.config.maxCandleAgeMs / 60000)} minutes. NO TRADE on stale data.`, { instrument: symbol, lastCandleAt: last.t });
+    }
+    // Evidence-based execution gate. Runs before any structure/plan is returned.
+    // Supplied-and-failing evidence forces NO_TRADE; missing evidence leaves the
+    // plan informational (NOT_EXECUTION_ELIGIBLE) without inventing thresholds.
+    const executionEvidence = this._forexExecutionEvidence({
+      symbol, last, now, pipSize: pipSizeFor(symbol, null),
+      spreadPips, maxSpreadPips, slippagePips, maxSlippagePips,
+      requote, requoteRate, maxRequoteRate,
+      brokerTicks, spotPrice, spotCandles, spotTicks, maxFeedDeviationPips,
+      tickStallWindowMs, maxTickGapMs, minTicksNearCutoff, entryCutoffAt, spotMatchToleranceMs
+    });
+    if (executionEvidence.blocking.length > 0) {
+      return {
+        instrument: symbol, market: "FOREX", state: "NO_TRADE", direction: null,
+        confidence: 0, confidencePercent: 0, quality: qualityRating(0),
+        reason: `FOREX_EVIDENCE_BLOCKED: ${executionEvidence.blocking.map((b) => `${b.code}: ${b.detail}`).join(" ")}`,
+        executionEligible: false,
+        executionEvidence,
+        evidence: this._evidence(symbol, cs, { reason: "execution-evidence-blocked" })
+      };
     }
     const closes = cs.map((c) => c.c);
     const a = atr(cs);
@@ -398,7 +608,7 @@ export class FounderSignalEngine {
     else if (regime === "RANGE" && lows.length && last.c - lows[lows.length - 1].price < 0.5 * a) { direction = "LONG"; factors.push("range-low-rejection"); }
     else if (regime === "RANGE" && highs.length && highs[highs.length - 1].price - last.c < 0.5 * a) { direction = "SHORT"; factors.push("range-high-rejection"); }
     if (!direction) {
-      return { instrument: symbol, market: "FOREX", state: "WATCH", direction: null, regime, atr: +a.toFixed(5), confidence: 0, factors: [], reason: "No structural edge at current price. Watching.", evidence: this._evidence(symbol, cs, { regime, atr: a }) };
+      return { instrument: symbol, market: "FOREX", state: "WATCH", direction: null, regime, atr: +a.toFixed(5), confidence: 0, factors: [], reason: "No structural edge at current price. Watching.", executionEligible: false, executionEvidence, evidence: this._evidence(symbol, cs, { regime, atr: a }) };
     }
     if (last.c > prevClose) factors.push("bullish-close");
     if (last.c < prevClose) factors.push("bearish-close");
@@ -448,6 +658,8 @@ export class FounderSignalEngine {
       confirmation: { required: `confidence >= ${this.config.confirmConfidence}`, observed: confRounded, factors },
       confidence: confRounded, confidencePercent: qualityRating(confRounded).percent, quality: qualityRating(confRounded), duplicateSuppressed: !fresh, fingerprint: fp,
       atr: +a.toFixed(5),
+      executionEligible: executionEvidence.executionEligible,
+      executionEvidence,
       evidence: this._evidence(symbol, cs, { regime, atr: a, ema20: e20, ema50: e50, higherBias })
     };
   }
@@ -647,6 +859,7 @@ export class FounderSignalEngine {
       feedState: defense?.feedValidation?.state || (manipulation === "MANIPULATED_FEED" ? "MANIPULATED_FEED" : manipulation),
       rationale, reason,
       confidence: 0, confidencePercent: 0, quality: qualityRating(0),
+      executionEligible: false,
       zScore,
       defense,
       evidence: {
@@ -779,6 +992,13 @@ export class FounderSignalEngine {
         feedValidation = { evaluated: true, passed: false, skipped: false, code: "MANIPULATED_FEED", state: "MANIPULATED_FEED", detail: `MANIPULATED_FEED: ${sc.error}` };
       } else {
         const spotLast = sc.candles[sc.candles.length - 1];
+        const brokerLastT = last.t !== null ? Number(last.t) : null;
+        const spotLastT = spotLast.t !== null ? Number(spotLast.t) : null;
+        if (spotLastT !== null && Number.isFinite(spotLastT) && now - spotLastT > this.config.maxCandleAgeMs) {
+          feedValidation = { evaluated: true, passed: false, skipped: false, code: "MANIPULATED_FEED", state: "STALE_FEED", detail: `SPOT_FEED_STALE: independent spot candle is older than ${Math.round(this.config.maxCandleAgeMs / 60000)} minutes.` };
+        } else if (spotLastT !== null && brokerLastT !== null && Number.isFinite(brokerLastT) && Math.abs(spotLastT - brokerLastT) > this.config.maxCandleAgeMs) {
+          feedValidation = { evaluated: true, passed: false, skipped: false, code: "MANIPULATED_FEED", state: "MISALIGNED_FEED", detail: "SPOT_FEED_MISALIGNED: independent spot candle timestamp does not align with the broker candle." };
+        } else {
         const dH = Math.abs(last.h - spotLast.h);
         const dL = Math.abs(last.l - spotLast.l);
         const dC = Math.abs(last.c - spotLast.c);
@@ -797,6 +1017,7 @@ export class FounderSignalEngine {
           pipSize: resolvedPipSize, maxDeviationPips: +maxDevPips.toFixed(3), wickDeviationPips: +wickDevPips.toFixed(3),
           brokerRef: { h: last.h, l: last.l, c: last.c }, spotRef: { h: spotLast.h, l: spotLast.l, c: spotLast.c }
         };
+        }
       }
     } else if (hasSpotTicks) {
       const sb = sanitizeTicks(spotTicksInput);
@@ -818,22 +1039,30 @@ export class FounderSignalEngine {
           }
           if (best) { pairs += 1; maxDev = Math.max(maxDev, Math.abs(bt.price - best.tick.price)); }
         }
-        if (pairs === 0) {
-          const brokerLast = brokerRef[brokerRef.length - 1].price;
-          const spotLast = sb.ticks[sb.ticks.length - 1].price;
-          maxDev = Math.abs(brokerLast - spotLast);
+        if (pairs === 0 && defenseEnforced) {
+          feedValidation = {
+            evaluated: true, passed: false, skipped: false,
+            code: "MANIPULATED_FEED", state: "MISALIGNED_FEED",
+            detail: "SPOT_FEED_MISALIGNED: no broker/spot ticks align within tolerance; the independent feed cannot be certified."
+          };
+        } else {
+          if (pairs === 0) {
+            const brokerLast = brokerRef[brokerRef.length - 1].price;
+            const spotLast = sb.ticks[sb.ticks.length - 1].price;
+            maxDev = Math.abs(brokerLast - spotLast);
+          }
+          const maxDevPips = resolvedPipSize > 0 ? maxDev / resolvedPipSize : 0;
+          const passed = maxDevPips <= thresholds.maxWickDeviationPips;
+          feedValidation = {
+            evaluated: true, passed, skipped: false,
+            code: passed ? null : "MANIPULATED_FEED",
+            state: passed ? "FEED_OK" : "MANIPULATED_FEED",
+            detail: passed
+              ? `Feed validation OK: broker-vs-spot tick deviation ${maxDevPips.toFixed(2)} pips <= ${thresholds.maxWickDeviationPips} pips (${pairs} aligned pairs).`
+              : `MANIPULATED_FEED: broker-vs-spot tick deviation ${maxDevPips.toFixed(2)} pips exceeds ${thresholds.maxWickDeviationPips} pips (${pairs} aligned pairs).`,
+            pipSize: resolvedPipSize, maxDeviationPips: +maxDevPips.toFixed(3), alignedPairs: pairs
+          };
         }
-        const maxDevPips = resolvedPipSize > 0 ? maxDev / resolvedPipSize : 0;
-        const passed = maxDevPips <= thresholds.maxWickDeviationPips;
-        feedValidation = {
-          evaluated: true, passed, skipped: false,
-          code: passed ? null : "MANIPULATED_FEED",
-          state: passed ? "FEED_OK" : "MANIPULATED_FEED",
-          detail: passed
-            ? `Feed validation OK: broker-vs-spot tick deviation ${maxDevPips.toFixed(2)} pips <= ${thresholds.maxWickDeviationPips} pips (${pairs} aligned pairs).`
-            : `MANIPULATED_FEED: broker-vs-spot tick deviation ${maxDevPips.toFixed(2)} pips exceeds ${thresholds.maxWickDeviationPips} pips (${pairs} aligned pairs).`,
-          pipSize: resolvedPipSize, maxDeviationPips: +maxDevPips.toFixed(3), alignedPairs: pairs
-        };
       }
     } else {
       const spotPx = num(spotPriceInput);
@@ -852,14 +1081,48 @@ export class FounderSignalEngine {
       };
     }
 
-    const defenseSummary = { passed: pipEdge.passed && tickLatency.passed && feedValidation.passed, failed: [], pipEdge, tickLatency, feedValidation, pipSize: resolvedPipSize, thresholds, cutoffs: { entryCutoff: defaultEntryCutoff, expiryCutoff: defaultExpiryCutoff } };
-    if (!pipEdge.passed) defenseSummary.failed.push(pipEdge.code);
-    if (!tickLatency.passed) defenseSummary.failed.push(tickLatency.code);
-    if (!feedValidation.passed) defenseSummary.failed.push(feedValidation.code);
+    // ── Mandatory evidence enforcement ──────────────────────────────────────
+    // When the layer is enforced (the server-side API boundary always enforces),
+    // an unvalidated/absent check is NOT a pass. Missing tick or independent
+    // spot-feed evidence fails closed before any direction is evaluated, so a
+    // signal can never be returned without certified manipulation evidence.
+    if (defenseEnforced) {
+      if (!tickLatency.evaluated) {
+        tickLatency = {
+          evaluated: false, passed: false, skipped: true, missingEvidence: true,
+          code: "BROKER_TICK_EVIDENCE_MISSING",
+          detail: "BROKER_TICK_EVIDENCE_MISSING: no broker tick evidence supplied; the mandatory tick-stall check cannot be certified. Failing closed.",
+          windowMs: thresholds.tickStallWindowMs, maxTickGapMs: thresholds.maxTickGapMs,
+          minTicksNearCutoff: thresholds.minTicksNearCutoff,
+          cutoffs: { entryCutoff: defaultEntryCutoff, expiryCutoff: defaultExpiryCutoff }
+        };
+      }
+      if (!feedValidation.evaluated) {
+        feedValidation = {
+          evaluated: false, passed: false, skipped: true, missingEvidence: true,
+          code: "SPOT_FEED_EVIDENCE_MISSING", state: "UNVALIDATED",
+          detail: "SPOT_FEED_EVIDENCE_MISSING: no independent spot feed evidence supplied; the mandatory feed-validation check cannot be certified. Failing closed."
+        };
+      }
+    }
+
+    // Concrete manipulation findings outrank "evidence missing" so a real
+    // deviation/stall is reported precisely, while absent evidence still fails.
+    const evidencePriority = ["INSUFFICIENT_PIP_EDGE", "MANIPULATED_FEED", "BROKER_TICK_STALL", "SPOT_FEED_STALE", "SPOT_FEED_MISALIGNED", "BROKER_TICK_EVIDENCE_MISSING", "SPOT_FEED_EVIDENCE_MISSING"];
+    const failedChecks = [pipEdge, tickLatency, feedValidation]
+      .filter((c) => c.passed === false)
+      .sort((x, y) => {
+        const ix = evidencePriority.indexOf(x.code); const iy = evidencePriority.indexOf(y.code);
+        return (ix === -1 ? 99 : ix) - (iy === -1 ? 99 : iy);
+      });
+    const defenseSummary = { passed: failedChecks.length === 0, failed: failedChecks.map((c) => c.code), pipEdge, tickLatency, feedValidation, pipSize: resolvedPipSize, thresholds, cutoffs: { entryCutoff: defaultEntryCutoff, expiryCutoff: defaultExpiryCutoff } };
+    const binaryEvidenceComplete = defenseSummary.passed === true
+      && tickLatency.evaluated === true && tickLatency.passed === true
+      && feedValidation.evaluated === true && feedValidation.passed === true && feedValidation.state === "FEED_OK";
 
     if (!defenseSummary.passed && defenseEnforced) {
-      const first = defenseSummary.failed[0];
-      const rationale = [pipEdge, tickLatency, feedValidation].filter((c) => c.passed === false).map((c) => c.detail).join(" ");
+      const first = failedChecks[0].code;
+      const rationale = failedChecks.map((c) => c.detail).join(" ");
       return this._rejectedBinary({ symbol, marketType: mt, timeframe, manipulation: first, rationale, defense: defenseSummary, zScore: +z.toFixed(2), extra: { candles: cs.length, atr: +a.toFixed(5), threshold } });
     }
     // Without enforcement the legacy programmed decision below runs unchanged
@@ -873,7 +1136,7 @@ export class FounderSignalEngine {
     else if (z >= threshold && momentum < 0) { direction = "PUT"; factors.push(`z=${z.toFixed(2)}>=${threshold}`, "down-momentum"); }
     const confidence = direction ? Math.min(0.85, 0.4 + Math.abs(z - (direction === "CALL" ? -threshold : threshold)) * 0.08 + 0.1) : 0;
     if (!direction) {
-      return { instrument: symbol, market: "BINARY", marketType: mt, state: "WATCH", direction: null, zScore: +z.toFixed(2), reason: "No confirmed edge. Watching.", defense: defenseSummary, manipulation: "NONE", evidence: { candles: cs.length, atr: +a.toFixed(5), threshold } };
+      return { instrument: symbol, market: "BINARY", marketType: mt, state: "WATCH", direction: null, zScore: +z.toFixed(2), reason: "No confirmed edge. Watching.", defense: defenseSummary, manipulation: "NONE", executionEligible: false, evidence: { candles: cs.length, atr: +a.toFixed(5), threshold } };
     }
     const state = confidence >= this.config.confirmConfidence ? (direction === "CALL" ? "CONFIRMED_CALL" : "CONFIRMED_PUT") : "PRE-ALERT";
     const confRounded = +confidence.toFixed(2);
@@ -885,6 +1148,7 @@ export class FounderSignalEngine {
       zScore: +z.toFixed(2), confidence: confRounded, confidencePercent: qualityRating(confRounded).percent, quality: qualityRating(confRounded), factors,
       defense: defenseSummary,
       manipulation: "NONE",
+      executionEligible: binaryEvidenceComplete,
       invalidation: `Opposite ${(direction === "CALL" ? "PUT" : "CALL")} confirmation or |z| < 1.0 before entry window closes.`,
       preAlert: state === "PRE-ALERT" ? { triggered: true, why: "Edge forming below confirmation threshold.", expiresAt: new Date(now + this.config.cooldownMs).toISOString() } : { triggered: false },
       evidence: { candles: cs.length, atr: +a.toFixed(5), threshold, otc: mt === "OTC" }

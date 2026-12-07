@@ -61,6 +61,24 @@ export class SignalQualityGate {
     if (hasSubject && this.entitlements && !this.entitlements.can(userId, feature)) {
       return { pass: false, score, state, reason: `NOT_ENTITLED: user lacks '${feature}' grant.`, requiredAction: "Founder enables the feature for this user in the admin dashboard." };
     }
+    // Binary signals are only execution candidates when the mandatory
+    // manipulation evidence is certified: broker tick flow AND an independent
+    // spot feed. Missing/unvalidated evidence fails closed at the execution
+    // boundary even if state or confidence look acceptable. Authority
+    // (entitlement) is checked above so a non-entitled user receives
+    // NOT_ENTITLED before any evidence reason. Hardening applies only to the
+    // BINARY market — FOREX signals are unaffected by this evidence check.
+    const market = String(analysis?.market || "").toUpperCase();
+    const isBinary = market === "BINARY";
+    if (isBinary) {
+      const d = analysis?.defense;
+      const defenseOk = d?.passed === true;
+      const feedOk = d?.feedValidation?.evaluated === true && d.feedValidation.passed === true && d.feedValidation.state === "FEED_OK";
+      const tickOk = d?.tickLatency?.evaluated === true && d.tickLatency.passed === true;
+      if (!defenseOk || !feedOk || !tickOk) {
+        return { pass: false, score, state, reason: "MANDATORY_EVIDENCE_MISSING: binary signal lacks certified broker-tick and independent spot-feed evidence.", requiredAction: "Re-run analysis with validated broker ticks and an independent spot feed; do not execute." };
+      }
+    }
     return { pass: true, score, state, mode: "PAPER_CANDIDATE", note: "Gate passed. Execution stays PAPER unless a VERIFIED venue + entitlement + human approval all hold." };
   }
 
