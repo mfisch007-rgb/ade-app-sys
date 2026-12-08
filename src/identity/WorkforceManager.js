@@ -76,24 +76,25 @@ function hasPersons(state) {
 
 function redact(person) {
   const inv = person.invitation || null;
-  return {
-    id: person.id,
-    username: person.username,
-    fullName: person.fullName,
-    role: person.role,
-    level: person.level,
-    status: person.status,
-    invitationPending: Boolean(inv),
-    invitationCreatedAt: inv?.createdAt ?? null,
-    invitationExpiresAt: typeof inv?.expiresAt === "number" ? new Date(inv.expiresAt).toISOString() : (inv?.expiresAt ?? null),
-    invitationRemainingMs: typeof inv?.expiresAt === "number" ? Math.max(0, inv.expiresAt - Date.now()) : null,
-    accessExpiryAt: person.accessExpiryAt ?? null,
-    credentialVersion: person.credentialVersion,
-    lastLoginAt: person.lastLoginAt ?? null,
-    createdAt: person.createdAt,
-    createdBy: person.createdBy ?? null,
-    agentsGranted: Array.isArray(person.agentsGranted) ? person.agentsGranted : []
-  };
+    return {
+      id: person.id,
+      username: person.username,
+      fullName: person.fullName,
+      role: person.role,
+      level: person.level,
+      status: person.status,
+      invitationPending: Boolean(inv),
+      invitationCreatedAt: inv?.createdAt ?? null,
+      invitationExpiresAt: typeof inv?.expiresAt === "number" ? new Date(inv.expiresAt).toISOString() : (inv?.expiresAt ?? null),
+      invitationRemainingMs: typeof inv?.expiresAt === "number" ? Math.max(0, inv.expiresAt - Date.now()) : null,
+      accessExpiryAt: person.accessExpiryAt ?? null,
+      credentialVersion: person.credentialVersion,
+      lastLoginAt: person.lastLoginAt ?? null,
+      createdAt: person.createdAt,
+      createdBy: person.createdBy ?? null,
+      tenantId: person.tenantId ?? null,
+      agentsGranted: Array.isArray(person.agentsGranted) ? person.agentsGranted : []
+    };
 }
 
 export class WorkforceManager {
@@ -297,7 +298,8 @@ export class WorkforceManager {
         id: actor.id ?? null,
         username: actor.username ?? null,
         role: String(actor.role || "").toUpperCase(),
-        level: Number(actor.level) || roleLevel(actor.role)
+        level: Number(actor.level) || roleLevel(actor.role),
+        tenantId: actor.tenantId ?? null
       };
     }
     return this.#getPerson(actor);
@@ -324,6 +326,11 @@ export class WorkforceManager {
     if (newRole && authorityOf(newRole) >= actorAuthority) {
       throw new Error("INSUFFICIENT_AUTHORIZATION");
     }
+    const actorTenant = this.#tenantOf(actor);
+    const targetTenant = this.#tenantOf(target);
+    if (actorTenant && targetTenant && actorTenant !== targetTenant) {
+      throw new Error("CROSS_TENANT_FORBIDDEN");
+    }
   }
 
   #assertLastAdminProtected(actor, target, { nextRole, nextStatus, nextExpiry } = {}) {
@@ -339,35 +346,58 @@ export class WorkforceManager {
     if (activeAdmins.length <= 1) throw new Error("LAST_ADMIN_PROTECTED");
   }
 
-  async listPersons() {
+  #tenantOf(person) {
+    return String(person && person.tenantId ? person.tenantId : "").trim() || null;
+  }
+
+  #assertTenantScope(person, tenantId) {
+    if (!tenantId) return;
+    if (!person || this.#tenantOf(person) !== String(tenantId)) {
+      throw new Error("CROSS_TENANT_FORBIDDEN");
+    }
+  }
+
+  #filterByTenant(persons, tenantId) {
+    if (!tenantId) return persons;
+    return persons.filter((p) => this.#tenantOf(p) === String(tenantId));
+  }
+
+  async listPersons(context = {}) {
     await this.#ensureFreshState();
     return Object.values(this.#state.persons)
+      .filter((p) => this.#filterByTenant([p], context.tenantId).length > 0)
       .map(redact)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.username.localeCompare(b.username));
   }
 
-  async getPerson(id) {
+  async getPerson(id, context = {}) {
     await this.#ensureFreshState();
-    return redact(this.#getPerson(id));
+    const person = this.#getPerson(id);
+    this.#assertTenantScope(person, context.tenantId);
+    return redact(person);
   }
 
-  async getPersonRecord(id) {
+  async getPersonRecord(id, context = {}) {
     await this.#ensureFreshState();
-    return { ...this.#getPerson(id) };
+    const person = this.#getPerson(id);
+    this.#assertTenantScope(person, context.tenantId);
+    return { ...person };
   }
 
-  async getPersonByUsername(username) {
+  async getPersonByUsername(username, context = {}) {
     await this.#ensureFreshState();
     const normalized = String(username || "").trim().toLowerCase();
     const person = Object.values(this.#state.persons).find(
       (p) => p.username && p.username.toLowerCase() === normalized
     );
-    return person ? { ...person } : null;
+    if (!person) return null;
+    this.#assertTenantScope(person, context.tenantId);
+    return { ...person };
   }
 
-  async personCount() {
+  async personCount(context = {}) {
     await this.#ensureFreshState();
-    return Object.keys(this.#state.persons).length;
+    return Object.values(this.#state.persons).filter((p) => this.#filterByTenant([p], context.tenantId).length > 0).length;
   }
 
   async provisionFounder({ fullName, username, password, pin } = {}) {
@@ -394,6 +424,7 @@ export class WorkforceManager {
         role: "FOUNDER",
         level: roleLevel("FOUNDER"),
         status: "ACTIVE",
+        tenantId: null,
         passwordHash: hash(password),
         pinHash: hash(pin),
         recoveryHashes: [],
@@ -488,10 +519,11 @@ export class WorkforceManager {
       id,
       username: null,
       fullName: fullName.trim(),
-      role: normalizedRole,
-      level: roleLevel(normalizedRole),
-      status: "INVITED",
-      passwordHash: null,
+        role: normalizedRole,
+        level: roleLevel(normalizedRole),
+        status: "INVITED",
+        tenantId: actorRecord?.tenantId ?? null,
+        passwordHash: null,
       pinHash: null,
       recoveryHashes: [],
       invitation: {
@@ -542,13 +574,14 @@ export class WorkforceManager {
     return redact(person);
   }
 
-  async authenticate(username, password) {
+  async authenticate(username, password, context = {}) {
     await this.#ensureFreshState();
     const normalized = String(username || "").trim().toLowerCase();
     let storedId = null;
     let stored = null;
     for (const [id, p] of Object.entries(this.#state.persons)) {
       if (p.username && p.username.toLowerCase() === normalized) {
+        if (context.tenantId && this.#tenantOf(p) !== String(context.tenantId)) continue;
         storedId = id;
         stored = p;
         break;
@@ -573,9 +606,16 @@ export class WorkforceManager {
     return redact(stored);
   }
 
-  async verifyPin(personId, pin) {
+  async verifyPin(personId, pin, context = {}) {
     await this.#ensureFreshState();
     const person = this.#getPerson(personId);
+    let tenantOk = true;
+    try {
+      this.#assertTenantScope(person, context.tenantId);
+    } catch {
+      tenantOk = false;
+    }
+    if (!tenantOk) return false;
     if (this.#effectiveStatus(person) !== "ACTIVE") return false;
     const valid = verify(pin, person.pinHash);
     if (!valid) {
@@ -606,6 +646,11 @@ export class WorkforceManager {
       const actor = this.#getPerson(actorId);
       if (!["FOUNDER", "ADMIN", "OPERATOR"].includes(actor.role)) {
         throw new Error("INSUFFICIENT_AUTHORIZATION");
+      }
+      const actorTenant = this.#tenantOf(actor);
+      const personTenant = this.#tenantOf(person);
+      if (actorTenant && personTenant && actorTenant !== personTenant) {
+        throw new Error("CROSS_TENANT_FORBIDDEN");
       }
     }
     const codes = [];
@@ -768,7 +813,7 @@ export class WorkforceManager {
     return redact(person);
   }
 
-  async createAgent({ name, purpose, createdBy = null } = {}) {
+  async createAgent({ name, purpose, createdBy = null, tenantId = null } = {}) {
     await this.#ensureFreshState();
     if (typeof name !== "string" || name.trim().length < 2) {
       throw new Error("INVALID_AGENT_NAME");
@@ -781,9 +826,10 @@ export class WorkforceManager {
     this.#state.agents[id] = {
       id,
       name: name.trim(),
-      purpose: purpose.trim(),
-      status: "ACTIVE",
-      createdAt: now,
+        purpose: purpose.trim(),
+        status: "ACTIVE",
+        tenantId: tenantId || null,
+        createdAt: now,
       createdBy: createdBy || null,
       lastUsedAt: null
     };
@@ -792,10 +838,11 @@ export class WorkforceManager {
     return { ...this.#state.agents[id] };
   }
 
-  async updateAgent(agentId, patch, actorId = null) {
+  async updateAgent(agentId, patch, actorId = null, context = {}) {
     await this.#ensureFreshState();
     const agent = this.#state.agents[agentId];
     if (!agent) throw new Error("AGENT_NOT_FOUND");
+    this.#assertTenantScope(agent, context.tenantId);
     if (typeof patch.name === "string" && patch.name.trim().length >= 2) {
       agent.name = patch.name.trim();
     }
@@ -817,22 +864,30 @@ export class WorkforceManager {
     return { ...agent };
   }
 
-  async markAgentUsed(agentId) {
+  async markAgentUsed(agentId, context = {}) {
     await this.#ensureFreshState();
     const agent = this.#state.agents[agentId];
     if (!agent) return null;
+    this.#assertTenantScope(agent, context.tenantId);
     agent.lastUsedAt = new Date().toISOString();
     await this.#persist();
     return { ...agent };
   }
 
-  async listAgents() {
+  async listAgents(context = {}) {
     await this.#ensureFreshState();
-    return Object.values(this.#state.agents).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return Object.values(this.#state.agents)
+      .filter((a) => this.#filterByTenant([a], context.tenantId).length > 0)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
-  stats() {
-    const persons = Object.values(this.#state?.persons || {});
+  stats(context = {}) {
+    const persons = Object.values(this.#state?.persons || {}).filter((p) =>
+      this.#filterByTenant([p], context.tenantId).length > 0
+    );
+    const agents = Object.values(this.#state?.agents || {}).filter((a) =>
+      this.#filterByTenant([a], context.tenantId).length > 0
+    );
     return {
       total: persons.length,
       active: persons.filter((p) => p.status === "ACTIVE").length,
@@ -840,7 +895,7 @@ export class WorkforceManager {
       suspended: persons.filter((p) => p.status === "SUSPENDED").length,
       revoked: persons.filter((p) => p.status === "REVOKED").length,
       expired: persons.filter((p) => this.#effectiveStatus(p) === "EXPIRED").length,
-      agents: Object.values(this.#state?.agents || {}).length,
+      agents: agents.length,
       founderProvisioned: persons.some((p) => p.role === "FOUNDER")
     };
   }

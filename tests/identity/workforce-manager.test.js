@@ -312,3 +312,103 @@ test("workforce: state persists through the provider boundary", async (t) => {
   assert.equal(persons[0].username, FOUNDER.username);
   assert.equal(persons[0].passwordHash, undefined);
 });
+
+test("workforce: tenant A cannot read tenant B workforce records", async (t) => {
+  const store = tempStore(t);
+  const wf = new WorkforceManager({ store });
+  await wf.provisionFounder({ ...FOUNDER, username: "founder-a" });
+
+  const { person: personA, inviteCode: codeA } = await wf.invite({
+    fullName: "Person A",
+    role: "OPERATOR",
+    actor: { id: "f-a", username: "founder-a", role: "FOUNDER", level: 4, tenantId: "tenant-a" }
+  });
+  await wf.acceptInvitation({ code: codeA, fullName: "Person A", username: "persona", password: "PersonAPass!1", pin: "111111" });
+
+  const tenantBList = await wf.listPersons({ tenantId: "tenant-b" });
+  assert.equal(tenantBList.length, 0, "tenant-b must not see tenant-a records");
+
+  const tenantAList = await wf.listPersons({ tenantId: "tenant-a" });
+  assert.equal(tenantAList.length, 1);
+  assert.equal(tenantAList[0].username, "persona");
+
+  // personCount is also tenant scoped
+  assert.equal(await wf.personCount({ tenantId: "tenant-a" }), 1);
+  assert.equal(await wf.personCount({ tenantId: "tenant-b" }), 0);
+});
+
+test("workforce: authenticate is scoped to tenant context when supplied", async (t) => {
+  const store = tempStore(t);
+  const wf = new WorkforceManager({ store });
+  await wf.provisionFounder({ ...FOUNDER, username: "founder-a" });
+
+  const { inviteCode: codeA } = await wf.invite({
+    fullName: "Person A",
+    role: "OPERATOR",
+    actor: { id: "f-a", username: "founder-a", role: "FOUNDER", level: 4, tenantId: "tenant-a" }
+  });
+  await wf.acceptInvitation({ code: codeA, fullName: "Person A", username: "persona", password: "PersonAPass!1", pin: "111111" });
+
+  const wrongTenant = await wf.authenticate("persona", "PersonAPass!1", { tenantId: "tenant-b" });
+  assert.equal(wrongTenant, null, "cross-tenant authenticate must fail");
+
+  const rightTenant = await wf.authenticate("persona", "PersonAPass!1", { tenantId: "tenant-a" });
+  assert.ok(rightTenant);
+  assert.equal(rightTenant.username, "persona");
+
+  // login entry point (no tenant context) still resolves globally
+  const global = await wf.authenticate("persona", "PersonAPass!1");
+  assert.ok(global);
+});
+
+test("workforce: agent identities are tenant scoped", async (t) => {
+  const store = tempStore(t);
+  const wf = new WorkforceManager({ store });
+  await wf.provisionFounder({ ...FOUNDER, username: "founder-a" });
+
+  const agentA = await wf.createAgent({ name: "agent-a", purpose: "do work", tenantId: "tenant-a" });
+  const agentB = await wf.createAgent({ name: "agent-b", purpose: "do work", tenantId: "tenant-b" });
+
+  const agentsA = await wf.listAgents({ tenantId: "tenant-a" });
+  assert.equal(agentsA.length, 1);
+  assert.equal(agentsA[0].name, "agent-a");
+
+  const agentsB = await wf.listAgents({ tenantId: "tenant-b" });
+  assert.equal(agentsB.length, 1);
+  assert.equal(agentsB[0].name, "agent-b");
+
+  const allAgents = await wf.listAgents();
+  assert.equal(allAgents.length, 2);
+
+  // cross-tenant agent update is rejected
+  await assert.rejects(() => wf.updateAgent(agentA.id, { name: "hacked" }, null, { tenantId: "tenant-b" }), /CROSS_TENANT_FORBIDDEN/);
+  await assert.rejects(() => wf.markAgentUsed(agentA.id, { tenantId: "tenant-b" }), /CROSS_TENANT_FORBIDDEN/);
+});
+
+test("workforce: verifyPin is scoped to tenant context", async (t) => {
+  const store = tempStore(t);
+  const wf = new WorkforceManager({ store });
+  const prov = await wf.provisionFounder({ ...FOUNDER, username: "founder-a", pin: "111111" });
+
+  const wrong = await wf.verifyPin(prov.id, "111111", { tenantId: "tenant-b" });
+  assert.equal(wrong, false, "cross-tenant verifyPin must fail");
+
+  const right = await wf.verifyPin(prov.id, "111111");
+  assert.equal(right, true, "founder (null tenant) verifyPin still works without context");
+});
+
+test("workforce: bootstrap recovery preserves founder and tenant shape", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ade-wf-bootstrap-"));
+  const file = path.join(dir, "store.json");
+  t.after(() => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch {} });
+
+  const first = new WorkforceManager({ store: new LocalStorageAdapter(file) });
+  const founder = await first.provisionFounder(FOUNDER);
+  assert.equal(founder.role, "FOUNDER");
+  assert.equal(founder.tenantId, null, "existing founder retains null tenantId");
+
+  const second = new WorkforceManager({ store: new LocalStorageAdapter(file) });
+  const recovered = await second.authenticate(FOUNDER.username, FOUNDER.password);
+  assert.ok(recovered);
+  assert.equal(recovered.role, "FOUNDER");
+});

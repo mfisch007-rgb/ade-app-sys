@@ -62357,5 +62357,1777 @@
       "persona": "FOUNDER",
       "jti": "8bac30fe-b92e-4280-9aba-441bec7e8516"
     }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:54.333Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_ca2f35f7-7fee-4e25-9536-b0b024f7e73e",
+    "payload": {
+      "type": "AUTHENTICATION_FAILED",
+      "subject": "admin",
+      "reason": "INVALID_CREDENTIAL"
+    }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:54.661Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_cefec421-6d12-4012-99ec-9cdbad60049e",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "admin",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "ADMIN",
+      "jti": "ad001be5-903a-409b-b33a-3ae4221f29f0"
+    }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:55.009Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_b77135dd-21b2-43cd-a068-9df52c697794",
+    "payload": {
+      "type": "SESSION_REVOKED",
+      "jti": "ad001be5-903a-409b-b33a-3ae4221f29f0"
+    }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:55.103Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_10b41dfb-065f-4ac4-bf75-d30d78bd0fa2",
+    "payload": {
+      "type": "AUTHORIZATION_DENIED",
+      "path": "/api/v1/admin/settings",
+      "reason": "Session has been revoked."
+    }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:55.387Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e335e64a-6935-47a8-939b-36a1f5d4712c",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "g25-operator-1796122255382",
+      "tier": "COMMUNITY",
+      "level": 1,
+      "persona": "OPERATOR",
+      "jti": "82d938e3-3675-4f5c-bdc4-ca1c7d5ff697"
+    }
+  },
+  {
+    "timestamp": "2026-12-01T10:50:55.497Z",
+    "topic": "SECURITY_AUDIT_LOG",
+    "eventId": "evt_ac42dbd0-5269-42bd-be28-4852b69ad1d2",
+    "payload": {
+      "category": "G24_PROBE",
+      "span": "SPAN_F",
+      "ts": 1796122255496
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:13.740Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_912d073a-f97f-476c-9aee-42e8ec2d3768",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "admin",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "ADMIN",
+      "jti": "0b1d13b0-821d-4cda-8867-82ca00e83a81"
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:15.070Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_5a3c9086-7f72-40a0-a074-f9d73067e086",
+    "payload": {
+      "type": "CREDENTIAL_ROTATED",
+      "credentialVersion": 2
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:15.176Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_53072b4c-3ce4-4114-9a0a-5eb22605dc4c",
+    "payload": {
+      "type": "AUTHORIZATION_DENIED",
+      "path": "/api/v1/cases",
+      "reason": "Session was invalidated by credential rotation."
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:16.285Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_42cab21b-82b2-46a1-b3dd-1967984d6ced",
+    "payload": {
+      "type": "AUTHENTICATION_FAILED",
+      "subject": "admin",
+      "reason": "INVALID_CREDENTIAL"
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:17.088Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_a881269c-abbf-4a5b-8ccf-061096449308",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "admin",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "ADMIN",
+      "jti": "3a086daa-94cb-481f-bc73-d81c7724e157"
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:18.802Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_69f0aca1-e1cd-4aef-ac8a-4220a6a50501",
+    "payload": {
+      "type": "CREDENTIAL_RECOVERED",
+      "credentialVersion": 3
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:18.863Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_4cc67ae1-b8fd-419c-8153-66923e3254d3",
+    "payload": {
+      "type": "AUTHORIZATION_DENIED",
+      "path": "/api/v1/cases",
+      "reason": "Session was invalidated by credential rotation."
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:19.697Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_0eba3539-dba2-467c-aeb5-e1f91da29ae0",
+    "payload": {
+      "type": "AUTHENTICATION_FAILED",
+      "subject": "admin",
+      "reason": "INVALID_CREDENTIAL"
+    }
+  },
+  {
+    "timestamp": "2026-12-02T12:41:20.485Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_77c54138-9a07-4a2c-8718-f58af604adf3",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "admin",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "ADMIN",
+      "jti": "2bc53365-33b6-4fee-8e56-b1a27963a37e"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:43.212Z",
+    "topic": "SECURITY_AUDIT_LOG",
+    "eventId": "evt_7f2f6cfa-e652-4230-b5ee-69ae5355ea4a",
+    "payload": {
+      "timestamp": "2026-12-05T15:27:43.154Z",
+      "type": "AUTHORIZATION_GRANTED",
+      "intent": "PROCARTA_EXECUTE",
+      "level": 1,
+      "tier": "COMMUNITY"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:47.993Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_51ef4b0a-1925-47e0-9674-67c6ddbcd6a3",
+    "payload": {
+      "category": "PROCARTA",
+      "caseId": "CASE-2026-67B5E587",
+      "executionMode": "LIVE",
+      "intent": "ENTERPRISE_IMPLEMENTATION",
+      "confidence": 0.7799999999999999,
+      "findings": [
+        "SYS_INTEGRATION_SURFACE",
+        "ESCALATION_REQUIRED",
+        "DISCOVERY_REQUIRED",
+        "AI_AUGMENTATION_UNAVAILABLE"
+      ],
+      "timestamp": "2026-12-05T15:27:47.846Z"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:48.605Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_85efa7db-d9af-4650-bb7c-e962eff99987",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "g26-op-1796484468461-khqzfd",
+      "tier": "COMMUNITY",
+      "level": 1,
+      "persona": "OPERATOR",
+      "jti": "89fecd74-6180-4b82-a658-07bfbff2751d"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:48.891Z",
+    "topic": "SECURITY_AUDIT_LOG",
+    "eventId": "evt_7382e3ee-8e70-444e-8e29-33901d824a5f",
+    "payload": {
+      "timestamp": "2026-12-05T15:27:48.891Z",
+      "type": "AUTHORIZATION_GRANTED",
+      "intent": "PROCARTA_EXECUTE",
+      "level": 1,
+      "tier": "COMMUNITY"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:49.377Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_b093d0b8-93a4-4c5d-a9c5-301fa52f8928",
+    "payload": {
+      "category": "PROCARTA",
+      "caseId": "CASE-2026-76DB84D8",
+      "executionMode": "LIVE",
+      "intent": "GENERAL_INQUIRY",
+      "confidence": 0.55,
+      "findings": [
+        "ESCALATION_REQUIRED",
+        "AI_AUGMENTATION_UNAVAILABLE"
+      ],
+      "timestamp": "2026-12-05T15:27:49.032Z"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:49.523Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_8a01fd4d-9029-452b-b790-076f171f3a90",
+    "payload": {
+      "id": "PROCARTA_EXECUTE",
+      "intent": "PROCARTA_EXECUTE",
+      "name": "Procarta Workflow Execution",
+      "rbacLevel": 1,
+      "sourceModule": "PROCARTA",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "DYNAMIC_CAPABILITY",
+      "description": "Execute a Procarta business-process analysis slice through canonical intake, case lifecycle, decision engine and provider-neutral AI boundaries.",
+      "registeredAt": "2026-12-05T15:27:43.086Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:49.852Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_65f77efe-83b6-493f-a872-66930f33b5ec",
+    "payload": {
+      "category": "PROCARTA",
+      "caseId": "CASE-2026-B8B53CE0",
+      "executionMode": "LIVE",
+      "intent": "GENERAL_INQUIRY",
+      "confidence": 0.55,
+      "findings": [
+        "ESCALATION_REQUIRED",
+        "AI_AUGMENTATION_UNAVAILABLE"
+      ],
+      "timestamp": "2026-12-05T15:27:49.720Z"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:50.056Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_c37c84cf-47ce-44b6-9e31-af2f5433d083",
+    "payload": {
+      "id": "PROCARTA_EXECUTE",
+      "intent": "PROCARTA_EXECUTE",
+      "name": "Procarta Workflow Execution",
+      "rbacLevel": 1,
+      "sourceModule": "PROCARTA",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "DYNAMIC_CAPABILITY",
+      "description": "Execute a Procarta business-process analysis slice through canonical intake, case lifecycle, decision engine and provider-neutral AI boundaries.",
+      "registeredAt": "2026-12-05T15:27:43.086Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:50.214Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_47cf463b-a127-4c07-b81c-794560ca77e5",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "g26-op-1796484470210-co0afv",
+      "tier": "COMMUNITY",
+      "level": 1,
+      "persona": "OPERATOR",
+      "jti": "bcb4e559-7251-42c0-84a3-c7ddde9926f4"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:27:50.529Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_6858331a-f939-4b85-ba72-f51f22d081d6",
+    "payload": {
+      "category": "PROCARTA",
+      "caseId": "CASE-2026-0D560D32",
+      "executionMode": "LIVE",
+      "intent": "ENTERPRISE_IMPLEMENTATION",
+      "confidence": 0.8599999999999999,
+      "findings": [
+        "SYS_INTEGRATION_SURFACE",
+        "WORKFLOW_PROCESS_FOCUS",
+        "ASSESSMENT_READY",
+        "DISCOVERY_REQUIRED",
+        "AI_AUGMENTATION_UNAVAILABLE"
+      ],
+      "timestamp": "2026-12-05T15:27:50.433Z"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:52.512Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_510edb8a-75c0-4c27-9e1f-f3078436e0b3",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "da6a84c0-fb0d-43f8-b0a4-db0cbeb4b111"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:52.632Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_ab0f17a9-5e97-40cf-8131-8772b0ae40f8",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "972a94af-601c-45d0-a683-9b415e4b7c7e"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:53.347Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_5a0876c3-e08a-4006-a41a-fa0609793565",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "b305d029-5bfa-4ea3-a471-05a275528c34"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:53.716Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_4b869fe2-db25-45f2-afdb-f06b0c12de4a",
+    "payload": {
+      "category": "TRADING",
+      "action": "BINARY_REJECTED_MANIPULATION",
+      "instrument": "EURUSD",
+      "manipulation": "INSUFFICIENT_PIP_EDGE",
+      "rationale": "Insufficient pip edge: expected 1.00 pips < minimum 2.5 pips. ±1 pip broker closing manipulation could flip the outcome."
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:53.778Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_2bc4f4db-0316-4649-aa58-1be3c05482c2",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "cc02077a-7c3c-4528-906a-f6d2b4fa499a"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:53.817Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e441fd81-354a-4519-a1f7-c75549fc4293",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-handoff",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "6ce303a6-0667-4ad4-ba6f-8574add78603"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.024Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_f78d2356-ae97-43c4-b9c3-51a6aeb7c535",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.340Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_4617abdf-b9ed-43e3-a415-514c629bb841",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-handoff"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.393Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_bea7204a-8bac-4273-acf7-cd6a38264ce2",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "03507ea7-088a-44f7-a72a-93f420e90150"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.441Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_ce7baa6e-1194-44d8-913a-828197315a4d",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-founder",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "a91d8780-fcc7-4960-ad6d-230152c4f0b7"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.662Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_6c7b8558-a288-417f-a580-6910e8a4b62e",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:54.883Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_e55c8dc3-0593-45e0-a65b-505e18987ee3",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_EXECUTED",
+      "id": "PAPER-00043",
+      "instrument": "GATEOK",
+      "direction": "LONG"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.002Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_ff9e486b-1c69-4097-bd56-87cc5d1b0d9d",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "51348ac5-cbd8-43ac-a2a3-5d82e1708530"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.101Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_f775ab87-e8c8-43c6-ac27-1c0e1713018f",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-combo",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "3843d4c4-17f7-4075-b98a-993f285141d2"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.287Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_f64f1d37-d974-4178-b483-98f635e4fb7c",
+    "payload": {
+      "userId": "combo-user",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": false,
+        "BINARY_OTC": false,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.456Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_167df2a8-94ed-4ed0-9433-0f55ed956a76",
+    "payload": {
+      "userId": "combo-user",
+      "revokedBy": "trade-combo"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.500Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_042aeacf-448e-4f4f-9e06-272b2a213136",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "00cae2f9-d1c7-4d93-a293-bf08edad92d5"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.543Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_f8f2e271-8306-4a58-8a05-b3dafc8d7408",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "dfc1b756-ef95-4a26-9860-3e3b9bcff6bf"
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.647Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_416b6482-b164-4d70-a9e5-a2b8d7cda1f4",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_CLOSED",
+      "id": "PAPER-00043",
+      "pnl": 0
+    }
+  },
+  {
+    "timestamp": "2026-12-05T15:45:55.812Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_435a6121-06fb-4296-becd-b662441d8869",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-teardown"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:35.687Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_5ef6f0e3-d0db-46a6-921e-7da92a1e7e1a",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "efe19ce5-8b85-4270-bd19-bf946f9fb280"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:35.958Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_85726425-5580-4620-9e89-f46af13ba818",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "a552b4a0-704e-40f2-9daa-e79c79a64b79"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:37.840Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_0ea34930-292e-427d-aeee-d2e3339443a2",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "7f3edcb2-15d3-46c6-a56c-2be576844fb7"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:38.541Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_647aeafc-dd26-4a4d-bbd4-fab0957785a5",
+    "payload": {
+      "category": "TRADING",
+      "action": "BINARY_REJECTED_MANIPULATION",
+      "instrument": "EURUSD",
+      "manipulation": "INSUFFICIENT_PIP_EDGE",
+      "rationale": "Insufficient pip edge: expected 1.00 pips < minimum 2.5 pips. ±1 pip broker closing manipulation could flip the outcome."
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:38.618Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_93585f75-2666-450f-bb5c-4e94f5a14106",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "e3b71692-39cb-4a49-9873-6bdb8de70d50"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:38.666Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_453d0b63-e139-4830-b962-a877359cbb77",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-handoff",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "b5dce69d-3f31-4d49-9732-e16df376b440"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:38.862Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_c44b6888-651d-45c7-8eb2-14e18a544f3f",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.160Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_d539f219-bc7c-4259-98b3-9230b16fd3db",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-handoff"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.220Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_03e2055d-8cbd-48cc-87cb-3e84d1c984f7",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "cf756802-5036-404a-96fb-df35658600e6"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.269Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_883dc8e8-393d-499c-96dc-9b17e81b89d2",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-founder",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "496b5d1e-a084-4b8f-affa-3aa27abfe70b"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.487Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_80ba91fe-35aa-4da7-8965-177a621f9d83",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.660Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_391b27c0-bb55-4f3e-8697-e20cd3a3c6c0",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_EXECUTED",
+      "id": "PAPER-00044",
+      "instrument": "GATEOK",
+      "direction": "LONG"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.709Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e7d7f5ca-83ba-4bf0-8d97-67e38df11e67",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "498610b3-1ee7-4eac-a376-1e6aa2503364"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:39.790Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_9d29dbba-24f5-4b1b-9f30-22de61705046",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-combo",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "ae0ac46d-37ea-49e2-8a29-3052ea93d474"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.054Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_975b7623-002b-4efa-b707-7083dca1d286",
+    "payload": {
+      "userId": "combo-user",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": false,
+        "BINARY_OTC": false,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.309Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_d6a94a9f-27b1-4a30-a998-7c1ef795b108",
+    "payload": {
+      "userId": "combo-user",
+      "revokedBy": "trade-combo"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.359Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_595b64c6-7200-4d19-b68e-9b5097d3bdb4",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "970c9326-321c-4e95-8bed-ea92b95798aa"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.444Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_083db34e-2b21-49eb-b171-d71b32fe5f48",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "67e5abcf-4241-4d11-bc9a-b1c3e4368195"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.542Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_c4c04b77-91ab-46d4-931c-5304e2e6d051",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_CLOSED",
+      "id": "PAPER-00044",
+      "pnl": 0
+    }
+  },
+  {
+    "timestamp": "2026-12-07T13:58:40.721Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_e67c33f3-00d1-438d-9cd8-b3cd03fc7583",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-teardown"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:46.888Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_7dd02319-57d5-4e25-8a8b-1a2be1fa04e5",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "b20ce275-bccb-4a33-9cfe-c41f6092d824"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:47.486Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_aaa6336a-5ee4-43d9-a511-6c81988cc81f",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "cc34259c-fcf6-4c28-89ad-9b27b354fbf3"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:52.227Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_87e9e528-f899-42b8-bf47-50803f4c350e",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "d055f06a-e400-4768-9dea-8b537962627d"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:52.809Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_f1d1e58b-8404-4f59-89a1-2abae1c1e793",
+    "payload": {
+      "category": "TRADING",
+      "action": "BINARY_REJECTED_MANIPULATION",
+      "instrument": "EURUSD",
+      "manipulation": "INSUFFICIENT_PIP_EDGE",
+      "rationale": "Insufficient pip edge: expected 1.00 pips < minimum 2.5 pips. ±1 pip broker closing manipulation could flip the outcome. BROKER_TICK_EVIDENCE_MISSING: no broker tick evidence supplied; the mandatory tick-stall check cannot be certified. Failing closed. SPOT_FEED_EVIDENCE_MISSING: no independent spot feed evidence supplied; the mandatory feed-validation check cannot be certified. Failing closed."
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:52.869Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e84e44f1-d785-4266-82f8-08adac02a2de",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "2922af25-4383-498f-b3c1-87d01e696b0f"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:52.925Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_136d889c-23d9-496d-893a-ef5f4db449c0",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-handoff",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "e033e9f4-9c55-47b9-9811-24b844d14566"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:53.192Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_1b9c6a69-055a-4fcd-b3ca-b4b21a4e0a50",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:53.612Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_16069343-507c-418e-9775-d8e9099c0404",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-handoff"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:53.677Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_14c45b81-7d6a-44fd-98c6-af0ec3d3e71a",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "5ba20376-88d5-4518-bfe0-6f15c6fec485"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:53.731Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_d72a31e5-0569-4db4-a7ad-f3c58a538bb4",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-founder",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "a1cf78bc-fda8-40f5-8ff0-b23c07ece125"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:53.983Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_e65c0453-808c-48cd-9a44-3278a259e772",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.146Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_c1302c05-71e8-4583-8506-0bd67fefd554",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_EXECUTED",
+      "id": "PAPER-00045",
+      "instrument": "GATEOK",
+      "direction": "LONG"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.211Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_5152fc74-97af-4b12-bbd4-cb8804b2b8e4",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "7d219e9c-5900-424d-bd82-caaef0dd2503"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.283Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_df176faa-2e20-499d-bb1c-71fa256f2747",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-combo",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "5dd0f39d-a40e-4282-989a-7661b4e8ae29"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.508Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_009c7915-22bb-4a11-827c-d854bca13603",
+    "payload": {
+      "userId": "combo-user",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": false,
+        "BINARY_OTC": false,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.722Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_4d70ebbd-08f1-4f20-86cb-30aea7d9ccd0",
+    "payload": {
+      "userId": "combo-user",
+      "revokedBy": "trade-combo"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.775Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_03a5f8bd-b724-4db2-9054-e7897ac0142a",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "867dc515-d9ef-42db-ac6d-18c1c4223991"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.864Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_a78ba750-601a-4d4d-9c45-c979fe005435",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "ceb02688-483b-4688-b7b0-b985fc25f7b5"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:54.956Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_6887e41f-ade7-4f4f-b67d-24f1260a084c",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_CLOSED",
+      "id": "PAPER-00045",
+      "pnl": 0
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:14:55.184Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_49f01375-e35e-4eec-b8f1-2f764deea375",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-teardown"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:48.895Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_cdfd6d2b-c307-4af3-9a94-2b3ef3961362",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "10296ac2-1f96-4d75-8c4b-9dd1aaf7d5af"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:49.201Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_a92f76a9-ec44-4f5b-ba70-d324cf3c9c39",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "36b180b9-fa30-494e-b1c7-94e7816983ed"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:50.363Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_79ad3954-0161-45dd-aae8-1074ec60dd24",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "5f464e28-caf5-409c-82d6-6cf3d738d334"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:50.734Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_76d7cf67-b14d-48e4-814b-afb5341a945b",
+    "payload": {
+      "category": "TRADING",
+      "action": "BINARY_REJECTED_MANIPULATION",
+      "instrument": "EURUSD",
+      "manipulation": "INSUFFICIENT_PIP_EDGE",
+      "rationale": "Insufficient pip edge: expected 1.00 pips < minimum 2.5 pips. ±1 pip broker closing manipulation could flip the outcome. BROKER_TICK_EVIDENCE_MISSING: no broker tick evidence supplied; the mandatory tick-stall check cannot be certified. Failing closed. SPOT_FEED_EVIDENCE_MISSING: no independent spot feed evidence supplied; the mandatory feed-validation check cannot be certified. Failing closed."
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:50.795Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_091d3253-d510-4d92-b19d-025cc56a7f43",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "ac82fafe-e67a-4c50-8ec3-1ccd64d813db"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:50.839Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_9620af4b-c70f-47c9-ad48-49e1604b5e36",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-handoff",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "fbbd52b1-a910-4b23-8a69-6b3a5683e4d0"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.008Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_47bb6c57-f0f9-46d0-9287-9b8fb39bc84c",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.359Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_e2abe16e-e1ff-410c-872d-b101396ab613",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-handoff"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.408Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_93a00ce2-9cd0-4ad3-a804-324fb7e8242c",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "08e39f71-9340-4ea0-8a40-440384e53ce8"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.463Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_9092d7d2-a9e9-4fed-8e12-0e1e851a6174",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-founder",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "6f72c46a-5b3b-40a4-9bd5-e1dea4514994"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.671Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_1d8d92d7-cc90-4e7a-88ab-ae0e82c552ff",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.820Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_d568e638-d2ca-492a-a4f9-ed9a97b0ede7",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_EXECUTED",
+      "id": "PAPER-00046",
+      "instrument": "GATEOK",
+      "direction": "LONG"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.904Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e0d6c272-27c8-4ef6-9d49-43c82e25ac78",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "cc2a8695-25fa-42f6-b248-fa76ef3fbf1b"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:51.982Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_e986946b-32e9-4d91-9bf4-538da24d06a8",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-combo",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "111332e4-4ad7-4dc2-a08b-bfe65787bc9a"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.190Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_3b167108-0384-420f-ae7c-d1bf44321b8a",
+    "payload": {
+      "userId": "combo-user",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": false,
+        "BINARY_OTC": false,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.442Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_53f597e6-b577-4972-9036-e9b823a13017",
+    "payload": {
+      "userId": "combo-user",
+      "revokedBy": "trade-combo"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.496Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_4f89294f-d8ef-4c2a-a09f-ce4381a7eb03",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "9971574a-054c-48fe-a87a-7568a1e850ed"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.531Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_28d0b132-90b8-4d31-bba5-764b8b8d0c5f",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "9aafac6f-414a-47b2-a783-cf6be8f7d82a"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.629Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_17350821-6a44-4911-bc09-565f56c7b842",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_CLOSED",
+      "id": "PAPER-00046",
+      "pnl": 0
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:19:52.791Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_48be74d8-064c-44fc-9494-646004c98478",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-teardown"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.204Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_bc77f366-0f4a-46d8-99ef-a3c6e6b32686",
+    "payload": {
+      "id": "PING",
+      "intent": "PING",
+      "name": "Kernel Ping",
+      "rbacLevel": 0,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.816Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.400Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_9ca64968-b7de-4947-9a50-20357bcbb565",
+    "payload": {
+      "id": "PUBLIC_INFO",
+      "intent": "PUBLIC_INFO",
+      "name": "Public Platform Information",
+      "rbacLevel": 0,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.851Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.449Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_76aef6c0-9f69-44ab-b309-4e0c44db159c",
+    "payload": {
+      "id": "WATCH_ASSET",
+      "intent": "WATCH_ASSET",
+      "name": "Watch Asset Stream",
+      "rbacLevel": 1,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.851Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.493Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_df35745d-9b80-4ec8-b795-80a7ff1e7c74",
+    "payload": {
+      "id": "TELEMETRY_SSE",
+      "intent": "TELEMETRY_SSE",
+      "name": "Live Telemetry Stream",
+      "rbacLevel": 1,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.851Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.535Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_c05218f2-af06-476c-9371-f7038c071101",
+    "payload": {
+      "id": "UNIVERSAL_AI_GATEWAY",
+      "intent": "UNIVERSAL_AI_GATEWAY",
+      "name": "Universal AI Gateway",
+      "rbacLevel": 1,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.851Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.585Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_63a2f482-755f-494c-a0e8-1d05f69f1ce9",
+    "payload": {
+      "id": "MULTI_STREAM",
+      "intent": "MULTI_STREAM",
+      "name": "Multi-Stream Operations",
+      "rbacLevel": 2,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "PRO",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.852Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.646Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_f1bda52a-76a2-4587-8c34-f6a92bea6563",
+    "payload": {
+      "id": "SYSTEM_HEALTH",
+      "intent": "SYSTEM_HEALTH",
+      "name": "System Health",
+      "rbacLevel": 1,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "FREE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.852Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T14:33:01.705Z",
+    "topic": "CAPABILITY_REGISTERED",
+    "eventId": "evt_5eb4b33d-fc91-48f5-8a13-f0e54f8dc7b0",
+    "payload": {
+      "id": "SYSTEM_SHUTDOWN",
+      "intent": "SYSTEM_SHUTDOWN",
+      "name": "Controlled System Shutdown",
+      "rbacLevel": 4,
+      "sourceModule": "CORE",
+      "extensionId": null,
+      "tier": "ENTERPRISE",
+      "classification": "STATIC_CORE_CAPABILITY",
+      "description": "",
+      "registeredAt": "2026-12-07T14:32:55.852Z",
+      "revoked": false,
+      "runtimeBound": true
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:35.003Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_3339eb0e-9ed1-4ee6-93b8-b6ff85d96133",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "3b89ba7c-ec16-4c09-ab10-2854f81cb7b0"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:35.140Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_22b7921e-8a1c-4def-bb6d-d02b163e9721",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "5e88d3b8-3340-44bc-a155-54536088499d"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:35.859Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_29850b59-390b-4e8a-b4f9-f0815b4f85f4",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "c41944f9-6a38-4840-8a31-6bc8d8f8cc47"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.039Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_31689359-4e8a-45fc-8f63-70401e5d1f53",
+    "payload": {
+      "category": "TRADING",
+      "action": "BINARY_REJECTED_MANIPULATION",
+      "instrument": "EURUSD",
+      "manipulation": "INSUFFICIENT_PIP_EDGE",
+      "rationale": "Insufficient pip edge: expected 1.00 pips < minimum 2.5 pips. ±1 pip broker closing manipulation could flip the outcome. BROKER_TICK_EVIDENCE_MISSING: no broker tick evidence supplied; the mandatory tick-stall check cannot be certified. Failing closed. SPOT_FEED_EVIDENCE_MISSING: no independent spot feed evidence supplied; the mandatory feed-validation check cannot be certified. Failing closed."
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.101Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_40de1f4f-3978-459f-a6a4-ddd6e1032f7e",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "2efa44dc-6d85-4012-bdfb-6eb9e7ef7ac1"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.145Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_c60855c5-ce7d-4288-9152-886565247093",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-handoff",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "8816d10b-2363-4803-a35c-1df521064c95"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.329Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_18e8f072-cf5b-4a4a-98a9-59190295fc10",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.614Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_f85909fe-3c9f-4bdf-90ce-5cad1160edab",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-handoff"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.672Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_3f5973ce-5269-4dd9-959d-d104dede86a2",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "fe8cddea-4099-433f-9164-67f9c8d50ff7"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:36.730Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_35bdbf47-34b2-409a-82d3-049d4d081d6a",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-founder",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "bc5f2d49-46a5-4c22-99fb-2a6cd2f6b06a"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.110Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_499361c4-5c88-4490-bfbb-e3de0476f538",
+    "payload": {
+      "userId": "trade-test",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": true,
+        "BINARY_OTC": true,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.269Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_627c5154-fa57-419b-9e8d-012853ed9782",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_EXECUTED",
+      "id": "PAPER-00047",
+      "instrument": "GATEOK",
+      "direction": "LONG"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.328Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_7e4fcc93-c075-4140-a5ce-6b6e7ba1c077",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "df4a223e-3f5b-4a2a-a22d-2fba2aa95500"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.388Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_7ae0fa7c-e17b-4e7a-abfe-d3c657d59c93",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-combo",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "996dcc1a-896a-4807-b64e-cf6b1f573096"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.556Z",
+    "topic": "trading.entitlement.granted",
+    "eventId": "evt_13553ddd-7702-46f5-a6f7-bf81f4b6da51",
+    "payload": {
+      "userId": "combo-user",
+      "trading": true,
+      "gaming": false,
+      "capabilities": {
+        "BINARY_REGULAR": false,
+        "BINARY_OTC": false,
+        "FOREX": true,
+        "GAMING": false
+      }
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.746Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_63d591bf-d370-478e-9b13-ccc62ee5d404",
+    "payload": {
+      "userId": "combo-user",
+      "revokedBy": "trade-combo"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.790Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_f86a06e7-a7b2-4c29-b467-59b5895e4dd5",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-test",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "OPERATOR",
+      "jti": "9bd82b82-1c7d-4d3c-822d-655b67761a89"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.833Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_f0b2899a-fe85-479f-898b-51ba04e7b663",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "trade-teardown",
+      "tier": "ENTERPRISE",
+      "level": 3,
+      "persona": "FOUNDER",
+      "jti": "5363303a-47cd-4401-80fe-8760e07c8d33"
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:37.930Z",
+    "topic": "audit.log.created",
+    "eventId": "evt_e43b81e5-7d5a-4767-8334-de0eb8ebee8f",
+    "payload": {
+      "category": "TRADING",
+      "action": "PAPER_CLOSED",
+      "id": "PAPER-00047",
+      "pnl": 0
+    }
+  },
+  {
+    "timestamp": "2026-12-07T15:21:38.139Z",
+    "topic": "trading.entitlement.revoked",
+    "eventId": "evt_30cbd798-4255-443b-85c9-2407dd4ccf59",
+    "payload": {
+      "userId": "trade-test",
+      "revokedBy": "trade-teardown"
+    }
+  },
+  {
+    "timestamp": "2026-12-08T15:05:53.851Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_704b0ea7-0584-4e2e-9f5c-27b3f96dae60",
+    "payload": {
+      "type": "SESSION_ISSUED",
+      "subject": "admin",
+      "tier": "COMMUNITY",
+      "level": 2,
+      "persona": "ADMIN",
+      "jti": "084b66c7-2c7c-4e00-99d4-9acfeaace855"
+    }
+  },
+  {
+    "timestamp": "2026-12-08T15:05:54.014Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_6f2aa390-bbde-4b42-93ea-79665552c747",
+    "payload": {
+      "type": "SESSION_REVOKED",
+      "jti": "084b66c7-2c7c-4e00-99d4-9acfeaace855"
+    }
+  },
+  {
+    "timestamp": "2026-12-08T15:05:54.054Z",
+    "topic": "SECURITY_EVENT",
+    "eventId": "evt_1cbac625-6970-480d-87c7-083865a91649",
+    "payload": {
+      "type": "AUTHORIZATION_DENIED",
+      "path": "/api/command/execute",
+      "reason": "Session has been revoked."
+    }
   }
 ]

@@ -380,7 +380,7 @@ export function registerIdentityRoutes({
           message: "Workforce sign-in required — authenticate with username and password first, then verify the Founder PIN."
         });
       }
-      const valid = await workforce.verifyPin(req.person.id, pin);
+      const valid = await workforce.verifyPin(req.person.id, pin, { tenantId: req.person.tenantId });
       if (!valid) {
         return res.status(403).json({ success: false, error: "INVALID_PIN" });
       }
@@ -580,11 +580,12 @@ export function registerIdentityRoutes({
   });
 
   app.get("/api/v1/workforce", requireWorkforceAdmin, async (req, res) => {
+    const tenantScope = req.person?.tenantId || null;
     const [persons, agents] = await Promise.all([
-      workforce.listPersons(),
-      workforce.listAgents()
+      workforce.listPersons({ tenantId: tenantScope }),
+      workforce.listAgents({ tenantId: tenantScope })
     ]);
-    return res.json({ success: true, persons, agents, stats: workforce.stats() });
+    return res.json({ success: true, persons, agents, stats: workforce.stats({ tenantId: tenantScope }), tenantScope });
   });
 
   app.get("/api/v1/admin/access/grants", requireWorkforceAdmin, async (req, res) => {
@@ -716,7 +717,8 @@ export function registerIdentityRoutes({
       const result = await workforce.invite({
         ...(req.body || {}),
         createdBy: req.person.username,
-        actor: req.person
+        actor: req.person,
+        tenantId: req.person.tenantId
       });
       return res.status(201).json({ success: true, ...result, status: "INVITATION_ISSUED" });
     } catch (error) {

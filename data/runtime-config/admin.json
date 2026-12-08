@@ -3873,6 +3873,40 @@
         "intent": "ENTERPRISE_IMPLEMENTATION",
         "procarta": true
       }
+    },
+    {
+      "id": "9d4be56d-8f5e-4336-81f8-05253642770f",
+      "receivedAt": "2026-12-05T15:27:48.097Z",
+      "type": "USE_CASE",
+      "organization": "",
+      "contactHint": "",
+      "useCaseDescription": "Energy utility billing workflow automation on SAP",
+      "currentEdition": "COMMUNITY",
+      "targetEdition": null,
+      "urgency": "NORMAL",
+      "status": "CAPTURED",
+      "metadata": {
+        "caseId": "CASE-2026-67B5E587",
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "procarta": true
+      }
+    },
+    {
+      "id": "9b8efd90-b7cb-4958-b55d-44b59987fad4",
+      "receivedAt": "2026-12-05T15:27:50.581Z",
+      "type": "USE_CASE",
+      "organization": "Kampala Traders",
+      "contactHint": "",
+      "useCaseDescription": "Small business on ERPNext needs procurement + inventory automation",
+      "currentEdition": "COMMUNITY",
+      "targetEdition": null,
+      "urgency": "NORMAL",
+      "status": "CAPTURED",
+      "metadata": {
+        "caseId": "CASE-2026-0D560D32",
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "procarta": true
+      }
     }
   ],
   "pilots": [
@@ -5355,6 +5389,677 @@
     }
   ],
   "cases": [
+    {
+      "id": "CASE-2026-0D560D32",
+      "status": "DISCOVERY_REQUIRED",
+      "source": "PROCARTA",
+      "channel": "API",
+      "organization": "Kampala Traders",
+      "contact": {
+        "email": null,
+        "phone": null,
+        "name": null
+      },
+      "request": {
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "systems": [
+          "erpnext"
+        ],
+        "workflows": [
+          "procurement",
+          "inventory"
+        ],
+        "confidence": 0.8599999999999999,
+        "needsDiscovery": true,
+        "assessment": {
+          "observation": "The request centers on procurement operations within the business. No manual-handling evidence was described in the submission.System connectivity is explicitly part of the concern.",
+          "bottleneck": "The primary constraint is not clearly specified in the submission — this is the first discovery question for the operator.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "Disconnected systems create reconciliation risk: records diverge until manually fixed.",
+          "improvement": "Prioritize procurement visibility first: reliable intake, clear ownership, and a tracked hand-off for that area.",
+          "recommendedNextStep": "Start with procurement visibility (counts, ownership, hand-offs), then trace inventory → procurement → supplier → fulfillment to isolate the failure point. Claim no failure point until evidence confirms it.",
+          "confidence": 0.47,
+          "signalConfidence": 0.47,
+          "evidenceCompleteness": 0.5,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [
+            {
+              "area": "PROCUREMENT",
+              "score": 1
+            },
+            {
+              "area": "INVENTORY",
+              "score": 1
+            }
+          ],
+          "evidence": [
+            "Business area identified: procurement.",
+            "Additional signals detected: inventory.",
+            "Existing systems or integration language detected."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        }
+      },
+      "confidence": 0.8599999999999999,
+      "authorization": {
+        "publicAnalysis": false,
+        "connectedSystems": false
+      },
+      "nextAction": "DISCOVERY",
+      "requiredCapabilities": [
+        "PROCARTA_EXECUTE"
+      ],
+      "partnerRecommendations": [],
+      "discovery": null,
+      "decision": {
+        "decision": "APPROVE",
+        "confidence": 0.8599999999999999,
+        "policy": "ADE-BASELINE-DETERMINISTIC",
+        "thresholds": {
+          "approve": 0.8,
+          "hold": 0.5
+        },
+        "reason": "Confidence meets approval threshold.",
+        "evaluatedAt": "2026-12-05T15:27:50.432Z",
+        "context": {
+          "intent": "ENTERPRISE_IMPLEMENTATION",
+          "confidence": 0.8599999999999999,
+          "needsDiscovery": true
+        },
+        "source": "CANONICAL_DECISION_ENGINE"
+      },
+      "workflow": null,
+      "feedback": [],
+      "history": [
+        {
+          "from": null,
+          "to": "DISCOVERY_REQUIRED",
+          "reason": "CASE_CREATED",
+          "at": "2026-12-05T15:27:50.362Z"
+        }
+      ],
+      "createdAt": "2026-12-05T15:27:50.362Z",
+      "updatedAt": "2026-12-05T15:27:50.468Z",
+      "procarta": {
+        "executionMode": "LIVE",
+        "executedAt": "2026-12-05T15:27:50.433Z",
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "confidence": 0.8599999999999999,
+        "assessment": {
+          "observation": "The request centers on procurement operations within the business. No manual-handling evidence was described in the submission.System connectivity is explicitly part of the concern.",
+          "bottleneck": "The primary constraint is not clearly specified in the submission — this is the first discovery question for the operator.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "Disconnected systems create reconciliation risk: records diverge until manually fixed.",
+          "improvement": "Prioritize procurement visibility first: reliable intake, clear ownership, and a tracked hand-off for that area.",
+          "recommendedNextStep": "Start with procurement visibility (counts, ownership, hand-offs), then trace inventory → procurement → supplier → fulfillment to isolate the failure point. Claim no failure point until evidence confirms it.",
+          "confidence": 0.47,
+          "signalConfidence": 0.47,
+          "evidenceCompleteness": 0.5,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [
+            {
+              "area": "PROCUREMENT",
+              "score": 1
+            },
+            {
+              "area": "INVENTORY",
+              "score": 1
+            }
+          ],
+          "evidence": [
+            "Business area identified: procurement.",
+            "Additional signals detected: inventory.",
+            "Existing systems or integration language detected."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        },
+        "findings": [
+          {
+            "id": "SYS_INTEGRATION_SURFACE",
+            "severity": "INFO",
+            "title": "System integration surface detected",
+            "description": "Target business systems identified from the operational input.",
+            "evidence": [
+              "erpnext"
+            ]
+          },
+          {
+            "id": "WORKFLOW_PROCESS_FOCUS",
+            "severity": "INFO",
+            "title": "Business process workflows identified",
+            "description": "Process areas detected in the operational input.",
+            "evidence": [
+              "procurement",
+              "inventory"
+            ]
+          },
+          {
+            "id": "ASSESSMENT_READY",
+            "severity": "POSITIVE",
+            "title": "Assessment-worthy business context",
+            "description": "Confidence meets the approval threshold for upstream assessment.",
+            "evidence": [
+              0.8599999999999999
+            ]
+          },
+          {
+            "id": "DISCOVERY_REQUIRED",
+            "severity": "INFO",
+            "title": "Discovery needed for authoritative context",
+            "description": "The intake classification flagged a need for authoritative discovery.",
+            "evidence": [
+              "ENTERPRISE_IMPLEMENTATION"
+            ]
+          },
+          {
+            "id": "AI_AUGMENTATION_UNAVAILABLE",
+            "severity": "INFO",
+            "title": "AI augmentation not configured",
+            "description": "No provider-neutral AI provider is configured; analysis is deterministic only.",
+            "evidence": []
+          }
+        ],
+        "recommendedNextActions": [
+          {
+            "action": "PROCESS_CASE_UPSTREAM",
+            "target": "/api/v1/cases/CASE-2026-0D560D32/process",
+            "reason": "Route the structured case through the canonical engagement pipeline."
+          },
+          {
+            "action": "AUTHORIZE_PUBLIC_DISCOVERY",
+            "reason": "Case requires authoritative discovery of external business context before analysis."
+          },
+          {
+            "action": "CONFIGURE_AI_PROVIDER",
+            "reason": "Enables provider-neutral AI augmentation for business-process analysis."
+          }
+        ]
+      },
+      "analysis": {
+        "source": "DETERMINISTIC",
+        "ai": "UNAVAILABLE",
+        "basedOn": [
+          "intake-classification",
+          "system-signals",
+          "workflow-signals",
+          "decision-engine",
+          "deterministic-intake-assessment"
+        ]
+      }
+    },
+    {
+      "id": "CASE-2026-B8B53CE0",
+      "status": "DISCOVERY_REQUIRED",
+      "source": "PROCARTA",
+      "channel": "API",
+      "organization": null,
+      "contact": {
+        "email": null,
+        "phone": null,
+        "name": null
+      },
+      "request": {
+        "intent": "GENERAL_INQUIRY",
+        "systems": [],
+        "workflows": [],
+        "confidence": 0.55,
+        "needsDiscovery": false,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "The submission did not state a specific process risk; the review should probe for it.",
+          "improvement": "Structuring how the described work is captured and tracked is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.35,
+          "signalConfidence": 0.35,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "No explicit operational detail beyond the request text was supplied."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        }
+      },
+      "confidence": 0.55,
+      "authorization": {
+        "publicAnalysis": false,
+        "connectedSystems": false
+      },
+      "nextAction": "HUMAN_REVIEW",
+      "requiredCapabilities": [
+        "PROCARTA_EXECUTE"
+      ],
+      "partnerRecommendations": [],
+      "discovery": null,
+      "decision": {
+        "decision": "HOLD",
+        "confidence": 0.55,
+        "policy": "ADE-BASELINE-DETERMINISTIC",
+        "thresholds": {
+          "approve": 0.8,
+          "hold": 0.5
+        },
+        "reason": "Confidence is below approval threshold.",
+        "evaluatedAt": "2026-12-05T15:27:49.719Z",
+        "context": {
+          "intent": "GENERAL_INQUIRY",
+          "confidence": 0.55,
+          "needsDiscovery": false
+        },
+        "source": "CANONICAL_DECISION_ENGINE"
+      },
+      "workflow": null,
+      "feedback": [],
+      "history": [
+        {
+          "from": null,
+          "to": "DISCOVERY_REQUIRED",
+          "reason": "CASE_CREATED",
+          "at": "2026-12-05T15:27:49.625Z"
+        }
+      ],
+      "createdAt": "2026-12-05T15:27:49.625Z",
+      "updatedAt": "2026-12-05T15:27:49.776Z",
+      "procarta": {
+        "executionMode": "LIVE",
+        "executedAt": "2026-12-05T15:27:49.720Z",
+        "intent": "GENERAL_INQUIRY",
+        "confidence": 0.55,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "The submission did not state a specific process risk; the review should probe for it.",
+          "improvement": "Structuring how the described work is captured and tracked is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.35,
+          "signalConfidence": 0.35,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "No explicit operational detail beyond the request text was supplied."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        },
+        "findings": [
+          {
+            "id": "ESCALATION_REQUIRED",
+            "severity": "ACTION",
+            "title": "Human review escalation recommended",
+            "description": "Decision engine returned HOLD; escalation to human review is required.",
+            "evidence": [
+              0.55
+            ]
+          },
+          {
+            "id": "AI_AUGMENTATION_UNAVAILABLE",
+            "severity": "INFO",
+            "title": "AI augmentation not configured",
+            "description": "No provider-neutral AI provider is configured; analysis is deterministic only.",
+            "evidence": []
+          }
+        ],
+        "recommendedNextActions": [
+          {
+            "action": "PROCESS_CASE_UPSTREAM",
+            "target": "/api/v1/cases/CASE-2026-B8B53CE0/process",
+            "reason": "Route the structured case through the canonical engagement pipeline."
+          },
+          {
+            "action": "CONFIGURE_AI_PROVIDER",
+            "reason": "Enables provider-neutral AI augmentation for business-process analysis."
+          }
+        ]
+      },
+      "analysis": {
+        "source": "DETERMINISTIC",
+        "ai": "UNAVAILABLE",
+        "basedOn": [
+          "intake-classification",
+          "system-signals",
+          "workflow-signals",
+          "decision-engine",
+          "deterministic-intake-assessment"
+        ]
+      }
+    },
+    {
+      "id": "CASE-2026-76DB84D8",
+      "status": "DISCOVERY_REQUIRED",
+      "source": "PROCARTA",
+      "channel": "API",
+      "organization": null,
+      "contact": {
+        "email": null,
+        "phone": null,
+        "name": null
+      },
+      "request": {
+        "intent": "GENERAL_INQUIRY",
+        "systems": [],
+        "workflows": [],
+        "confidence": 0.55,
+        "needsDiscovery": false,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "The submission did not state a specific process risk; the review should probe for it.",
+          "improvement": "Structuring how the described work is captured and tracked is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.35,
+          "signalConfidence": 0.35,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "No explicit operational detail beyond the request text was supplied."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        }
+      },
+      "confidence": 0.55,
+      "authorization": {
+        "publicAnalysis": false,
+        "connectedSystems": false
+      },
+      "nextAction": "HUMAN_REVIEW",
+      "requiredCapabilities": [
+        "PROCARTA_EXECUTE"
+      ],
+      "partnerRecommendations": [],
+      "discovery": null,
+      "decision": {
+        "decision": "HOLD",
+        "confidence": 0.55,
+        "policy": "ADE-BASELINE-DETERMINISTIC",
+        "thresholds": {
+          "approve": 0.8,
+          "hold": 0.5
+        },
+        "reason": "Confidence is below approval threshold.",
+        "evaluatedAt": "2026-12-05T15:27:49.031Z",
+        "context": {
+          "intent": "GENERAL_INQUIRY",
+          "confidence": 0.55,
+          "needsDiscovery": false
+        },
+        "source": "CANONICAL_DECISION_ENGINE"
+      },
+      "workflow": null,
+      "feedback": [],
+      "history": [
+        {
+          "from": null,
+          "to": "DISCOVERY_REQUIRED",
+          "reason": "CASE_CREATED",
+          "at": "2026-12-05T15:27:48.978Z"
+        }
+      ],
+      "createdAt": "2026-12-05T15:27:48.978Z",
+      "updatedAt": "2026-12-05T15:27:49.071Z",
+      "procarta": {
+        "executionMode": "LIVE",
+        "executedAt": "2026-12-05T15:27:49.032Z",
+        "intent": "GENERAL_INQUIRY",
+        "confidence": 0.55,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "The submission did not state a specific process risk; the review should probe for it.",
+          "improvement": "Structuring how the described work is captured and tracked is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.35,
+          "signalConfidence": 0.35,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "No explicit operational detail beyond the request text was supplied."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        },
+        "findings": [
+          {
+            "id": "ESCALATION_REQUIRED",
+            "severity": "ACTION",
+            "title": "Human review escalation recommended",
+            "description": "Decision engine returned HOLD; escalation to human review is required.",
+            "evidence": [
+              0.55
+            ]
+          },
+          {
+            "id": "AI_AUGMENTATION_UNAVAILABLE",
+            "severity": "INFO",
+            "title": "AI augmentation not configured",
+            "description": "No provider-neutral AI provider is configured; analysis is deterministic only.",
+            "evidence": []
+          }
+        ],
+        "recommendedNextActions": [
+          {
+            "action": "PROCESS_CASE_UPSTREAM",
+            "target": "/api/v1/cases/CASE-2026-76DB84D8/process",
+            "reason": "Route the structured case through the canonical engagement pipeline."
+          },
+          {
+            "action": "CONFIGURE_AI_PROVIDER",
+            "reason": "Enables provider-neutral AI augmentation for business-process analysis."
+          }
+        ]
+      },
+      "analysis": {
+        "source": "DETERMINISTIC",
+        "ai": "UNAVAILABLE",
+        "basedOn": [
+          "intake-classification",
+          "system-signals",
+          "workflow-signals",
+          "decision-engine",
+          "deterministic-intake-assessment"
+        ]
+      }
+    },
+    {
+      "id": "CASE-2026-67B5E587",
+      "status": "DISCOVERY_REQUIRED",
+      "source": "PROCARTA",
+      "channel": "API",
+      "organization": null,
+      "contact": {
+        "email": null,
+        "phone": null,
+        "name": null
+      },
+      "request": {
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "systems": [
+          "sap"
+        ],
+        "workflows": [],
+        "confidence": 0.7799999999999999,
+        "needsDiscovery": true,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.System connectivity is explicitly part of the concern.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "Disconnected systems create reconciliation risk: records diverge until manually fixed.",
+          "improvement": "Connecting the described steps into a single visible pipeline is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.41,
+          "signalConfidence": 0.41,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "Existing systems or integration language detected."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        }
+      },
+      "confidence": 0.7799999999999999,
+      "authorization": {
+        "publicAnalysis": false,
+        "connectedSystems": false
+      },
+      "nextAction": "DISCOVERY",
+      "requiredCapabilities": [
+        "PROCARTA_EXECUTE"
+      ],
+      "partnerRecommendations": [],
+      "discovery": null,
+      "decision": {
+        "decision": "HOLD",
+        "confidence": 0.7799999999999999,
+        "policy": "ADE-BASELINE-DETERMINISTIC",
+        "thresholds": {
+          "approve": 0.8,
+          "hold": 0.5
+        },
+        "reason": "Confidence is below approval threshold.",
+        "evaluatedAt": "2026-12-05T15:27:47.844Z",
+        "context": {
+          "intent": "ENTERPRISE_IMPLEMENTATION",
+          "confidence": 0.7799999999999999,
+          "needsDiscovery": true
+        },
+        "source": "CANONICAL_DECISION_ENGINE"
+      },
+      "workflow": null,
+      "feedback": [],
+      "history": [
+        {
+          "from": null,
+          "to": "DISCOVERY_REQUIRED",
+          "reason": "CASE_CREATED",
+          "at": "2026-12-05T15:27:43.829Z"
+        }
+      ],
+      "createdAt": "2026-12-05T15:27:43.829Z",
+      "updatedAt": "2026-12-05T15:27:47.900Z",
+      "procarta": {
+        "executionMode": "LIVE",
+        "executedAt": "2026-12-05T15:27:47.846Z",
+        "intent": "ENTERPRISE_IMPLEMENTATION",
+        "confidence": 0.7799999999999999,
+        "assessment": {
+          "observation": "The request describes an operational concern but does not name a specific business area. No manual-handling evidence was described in the submission.System connectivity is explicitly part of the concern.",
+          "bottleneck": "The bottleneck cannot be derived honestly from the text provided.",
+          "digestionDelay": "No quantitative delay was stated in the submission.",
+          "wasteReasoning": "No explicit waste or loss language was provided in the submission.",
+          "risk": "Disconnected systems create reconciliation risk: records diverge until manually fixed.",
+          "improvement": "Connecting the described steps into a single visible pipeline is the first credible improvement.",
+          "recommendedNextStep": "A human operator should contact the submitter to structure the discovery and confirm scope.",
+          "confidence": 0.41,
+          "signalConfidence": 0.41,
+          "evidenceCompleteness": 0.17,
+          "rootCauseStatus": "NOT_ESTABLISHED",
+          "rootCauseNote": "The deterministic engine identifies signals, never root causes. An operator must confirm the failure point with evidence.",
+          "areas": [],
+          "evidence": [
+            "Existing systems or integration language detected."
+          ],
+          "humanReviewRequired": true,
+          "generatedBy": "DETERMINISTIC_LINGUISTIC_ANALYSIS",
+          "aiUsed": false
+        },
+        "findings": [
+          {
+            "id": "SYS_INTEGRATION_SURFACE",
+            "severity": "INFO",
+            "title": "System integration surface detected",
+            "description": "Target business systems identified from the operational input.",
+            "evidence": [
+              "sap"
+            ]
+          },
+          {
+            "id": "ESCALATION_REQUIRED",
+            "severity": "ACTION",
+            "title": "Human review escalation recommended",
+            "description": "Decision engine returned HOLD; escalation to human review is required.",
+            "evidence": [
+              0.7799999999999999
+            ]
+          },
+          {
+            "id": "DISCOVERY_REQUIRED",
+            "severity": "INFO",
+            "title": "Discovery needed for authoritative context",
+            "description": "The intake classification flagged a need for authoritative discovery.",
+            "evidence": [
+              "ENTERPRISE_IMPLEMENTATION"
+            ]
+          },
+          {
+            "id": "AI_AUGMENTATION_UNAVAILABLE",
+            "severity": "INFO",
+            "title": "AI augmentation not configured",
+            "description": "No provider-neutral AI provider is configured; analysis is deterministic only.",
+            "evidence": []
+          }
+        ],
+        "recommendedNextActions": [
+          {
+            "action": "PROCESS_CASE_UPSTREAM",
+            "target": "/api/v1/cases/CASE-2026-67B5E587/process",
+            "reason": "Route the structured case through the canonical engagement pipeline."
+          },
+          {
+            "action": "AUTHORIZE_PUBLIC_DISCOVERY",
+            "reason": "Case requires authoritative discovery of external business context before analysis."
+          },
+          {
+            "action": "CONFIGURE_AI_PROVIDER",
+            "reason": "Enables provider-neutral AI augmentation for business-process analysis."
+          }
+        ]
+      },
+      "analysis": {
+        "source": "DETERMINISTIC",
+        "ai": "UNAVAILABLE",
+        "basedOn": [
+          "intake-classification",
+          "system-signals",
+          "workflow-signals",
+          "decision-engine",
+          "deterministic-intake-assessment"
+        ]
+      }
+    },
     {
       "id": "CASE-2026-21ACBAE7",
       "status": "DISCOVERY_REQUIRED",
@@ -37187,11 +37892,176 @@
           "pnl": 0
         },
         "exitPrice": null
+      },
+      {
+        "id": "PAPER-00043",
+        "instrument": "GATEOK",
+        "market": "FOREX",
+        "marketType": null,
+        "direction": "LONG",
+        "entry": 1.0811,
+        "stopLoss": 1.07,
+        "tp1": 1.095,
+        "tp2": null,
+        "tp3": null,
+        "expiry": null,
+        "riskAmount": 10,
+        "executionState": "CLOSED",
+        "executionMode": "PAPER",
+        "executionStyle": "MANUAL",
+        "actor": "trade-test",
+        "signalState": "CONFIRMED",
+        "confidence": 0.9,
+        "confidencePercent": 90,
+        "quality": {
+          "percent": 90,
+          "band": "HIGH"
+        },
+        "fingerprint": "trade-test|GATEOK|LONG|1.0811|paper",
+        "openedAt": "2026-12-05T15:45:54.775Z",
+        "closedAt": "2026-12-05T15:45:55.607Z",
+        "result": {
+          "outcome": "TEARDOWN",
+          "pnl": 0
+        },
+        "exitPrice": null
+      },
+      {
+        "id": "PAPER-00044",
+        "instrument": "GATEOK",
+        "market": "FOREX",
+        "marketType": null,
+        "direction": "LONG",
+        "entry": 1.0811,
+        "stopLoss": 1.07,
+        "tp1": 1.095,
+        "tp2": null,
+        "tp3": null,
+        "expiry": null,
+        "riskAmount": 10,
+        "executionState": "CLOSED",
+        "executionMode": "PAPER",
+        "executionStyle": "MANUAL",
+        "actor": "trade-test",
+        "signalState": "CONFIRMED",
+        "confidence": 0.9,
+        "confidencePercent": 90,
+        "quality": {
+          "percent": 90,
+          "band": "HIGH"
+        },
+        "fingerprint": "trade-test|GATEOK|LONG|1.0811|paper",
+        "openedAt": "2026-12-07T13:58:39.612Z",
+        "closedAt": "2026-12-07T13:58:40.499Z",
+        "result": {
+          "outcome": "TEARDOWN",
+          "pnl": 0
+        },
+        "exitPrice": null
+      },
+      {
+        "id": "PAPER-00045",
+        "instrument": "GATEOK",
+        "market": "FOREX",
+        "marketType": null,
+        "direction": "LONG",
+        "entry": 1.0811,
+        "stopLoss": 1.07,
+        "tp1": 1.095,
+        "tp2": null,
+        "tp3": null,
+        "expiry": null,
+        "riskAmount": 10,
+        "executionState": "CLOSED",
+        "executionMode": "PAPER",
+        "executionStyle": "MANUAL",
+        "actor": "trade-test",
+        "signalState": "CONFIRMED",
+        "confidence": 0.9,
+        "confidencePercent": 90,
+        "quality": {
+          "percent": 90,
+          "band": "HIGH"
+        },
+        "fingerprint": "trade-test|GATEOK|LONG|1.0811|paper",
+        "openedAt": "2026-12-07T14:14:54.099Z",
+        "closedAt": "2026-12-07T14:14:54.916Z",
+        "result": {
+          "outcome": "TEARDOWN",
+          "pnl": 0
+        },
+        "exitPrice": null
+      },
+      {
+        "id": "PAPER-00046",
+        "instrument": "GATEOK",
+        "market": "FOREX",
+        "marketType": null,
+        "direction": "LONG",
+        "entry": 1.0811,
+        "stopLoss": 1.07,
+        "tp1": 1.095,
+        "tp2": null,
+        "tp3": null,
+        "expiry": null,
+        "riskAmount": 10,
+        "executionState": "CLOSED",
+        "executionMode": "PAPER",
+        "executionStyle": "MANUAL",
+        "actor": "trade-test",
+        "signalState": "CONFIRMED",
+        "confidence": 0.9,
+        "confidencePercent": 90,
+        "quality": {
+          "percent": 90,
+          "band": "HIGH"
+        },
+        "fingerprint": "trade-test|GATEOK|LONG|1.0811|paper",
+        "openedAt": "2026-12-07T14:19:51.772Z",
+        "closedAt": "2026-12-07T14:19:52.580Z",
+        "result": {
+          "outcome": "TEARDOWN",
+          "pnl": 0
+        },
+        "exitPrice": null
+      },
+      {
+        "id": "PAPER-00047",
+        "instrument": "GATEOK",
+        "market": "FOREX",
+        "marketType": null,
+        "direction": "LONG",
+        "entry": 1.0811,
+        "stopLoss": 1.07,
+        "tp1": 1.095,
+        "tp2": null,
+        "tp3": null,
+        "expiry": null,
+        "riskAmount": 10,
+        "executionState": "CLOSED",
+        "executionMode": "PAPER",
+        "executionStyle": "MANUAL",
+        "actor": "trade-test",
+        "signalState": "CONFIRMED",
+        "confidence": 0.9,
+        "confidencePercent": 90,
+        "quality": {
+          "percent": 90,
+          "band": "HIGH"
+        },
+        "fingerprint": "trade-test|GATEOK|LONG|1.0811|paper",
+        "openedAt": "2026-12-07T15:21:37.212Z",
+        "closedAt": "2026-12-07T15:21:37.887Z",
+        "result": {
+          "outcome": "TEARDOWN",
+          "pnl": 0
+        },
+        "exitPrice": null
       }
     ],
-    "seq": 42,
+    "seq": 47,
     "risk": {
-      "day": "2026-11-01",
+      "day": "2026-12-07",
       "dailyLoss": 0,
       "consecutiveLosses": 0,
       "emergencyStop": false
@@ -37709,6 +38579,166 @@
       "requestedBy": "trade-test",
       "confirmedAt": "2026-11-01T07:54:18.200Z",
       "createdAt": "2026-11-01T07:54:18.200Z"
+    },
+    {
+      "handoffId": "hnd_1796485554123_r8f3",
+      "tenantId": "default",
+      "userId": "trade-test",
+      "venue": "fbs",
+      "platform": "FBS_MT5",
+      "mode": "DEMO",
+      "connectionId": null,
+      "signal": {
+        "instrument": "EURUSD",
+        "direction": "LONG",
+        "state": "CONFIRMED",
+        "confidence": 0.72,
+        "fingerprint": null
+      },
+      "classification": "HANDOFF_APPROVAL_RECORDED",
+      "liveEligible": false,
+      "exchange": "NONE",
+      "executionState": "NOT_SENT",
+      "deliveryState": "NOT_SENT",
+      "orderId": null,
+      "requestedBy": "trade-test",
+      "confirmedAt": "2026-12-05T15:45:54.123Z",
+      "createdAt": "2026-12-05T15:45:54.123Z"
+    },
+    {
+      "handoffId": "hnd_1796651918984_spyd",
+      "tenantId": "default",
+      "userId": "trade-test",
+      "venue": "fbs",
+      "platform": "FBS_MT5",
+      "mode": "DEMO",
+      "connectionId": null,
+      "signal": {
+        "instrument": "EURUSD",
+        "direction": "LONG",
+        "state": "CONFIRMED",
+        "confidence": 0.72,
+        "fingerprint": null
+      },
+      "classification": "HANDOFF_APPROVAL_RECORDED",
+      "liveEligible": false,
+      "exchange": "NONE",
+      "executionState": "NOT_SENT",
+      "deliveryState": "NOT_SENT",
+      "orderId": null,
+      "requestedBy": "trade-test",
+      "confirmedAt": "2026-12-07T13:58:38.984Z",
+      "createdAt": "2026-12-07T13:58:38.984Z"
+    },
+    {
+      "handoffId": "hnd_1796652893351_bme0",
+      "tenantId": "default",
+      "userId": "trade-test",
+      "venue": "fbs",
+      "platform": "FBS_MT5",
+      "mode": "DEMO",
+      "connectionId": null,
+      "signal": {
+        "instrument": "EURUSD",
+        "direction": "LONG",
+        "state": "CONFIRMED",
+        "confidence": 0.72,
+        "fingerprint": null
+      },
+      "classification": "HANDOFF_APPROVAL_RECORDED",
+      "liveEligible": false,
+      "exchange": "NONE",
+      "executionState": "NOT_SENT",
+      "deliveryState": "NOT_SENT",
+      "orderId": null,
+      "requestedBy": "trade-test",
+      "confirmedAt": "2026-12-07T14:14:53.351Z",
+      "createdAt": "2026-12-07T14:14:53.351Z"
+    },
+    {
+      "handoffId": "hnd_1796653191111_uo36",
+      "tenantId": "default",
+      "userId": "trade-test",
+      "venue": "fbs",
+      "platform": "FBS_MT5",
+      "mode": "DEMO",
+      "connectionId": null,
+      "signal": {
+        "instrument": "EURUSD",
+        "direction": "LONG",
+        "state": "CONFIRMED",
+        "confidence": 0.72,
+        "fingerprint": null
+      },
+      "classification": "HANDOFF_APPROVAL_RECORDED",
+      "liveEligible": false,
+      "exchange": "NONE",
+      "executionState": "NOT_SENT",
+      "deliveryState": "NOT_SENT",
+      "orderId": null,
+      "requestedBy": "trade-test",
+      "confirmedAt": "2026-12-07T14:19:51.111Z",
+      "createdAt": "2026-12-07T14:19:51.111Z"
+    },
+    {
+      "handoffId": "hnd_1796656896430_t75o",
+      "tenantId": "default",
+      "userId": "trade-test",
+      "venue": "fbs",
+      "platform": "FBS_MT5",
+      "mode": "DEMO",
+      "connectionId": null,
+      "signal": {
+        "instrument": "EURUSD",
+        "direction": "LONG",
+        "state": "CONFIRMED",
+        "confidence": 0.72,
+        "fingerprint": null
+      },
+      "classification": "HANDOFF_APPROVAL_RECORDED",
+      "liveEligible": false,
+      "exchange": "NONE",
+      "executionState": "NOT_SENT",
+      "deliveryState": "NOT_SENT",
+      "orderId": null,
+      "requestedBy": "trade-test",
+      "confirmedAt": "2026-12-07T15:21:36.430Z",
+      "createdAt": "2026-12-07T15:21:36.430Z"
     }
-  ]
+  ],
+  "providerGates": {
+    "default::AWBULI_WHATSAPP": {
+      "schemaVersion": 1,
+      "providerId": "AWBULI_WHATSAPP",
+      "providerType": "WHATSAPP",
+      "version": "1",
+      "tenantScope": "default",
+      "capabilities": [
+        "messaging"
+      ],
+      "configRequirements": [
+        "provider base URL"
+      ],
+      "credentialRequirements": [
+        "ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID",
+        "ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN",
+        "ADE_WHATSAPP_BUSINESS_APP_SECRET"
+      ],
+      "executionMode": "PROVIDER_GATED",
+      "verificationMethod": "ConnectionManager.test (syntactic shape check; proves readiness, never liveness)",
+      "normalizedOutput": "NormalizedEventEnvelope v1",
+      "health": null,
+      "state": "NOT_CONFIGURED",
+      "config": {},
+      "configPresent": {},
+      "auditIdentity": "provider:AWBULI_WHATSAPP",
+      "createdAt": "2026-12-02T16:23:01.895Z",
+      "updatedAt": "2026-12-02T16:23:01.895Z",
+      "scopedId": "default::AWBULI_WHATSAPP",
+      "lastCheckedAt": null,
+      "lastErrorClass": null,
+      "enabledBy": null,
+      "history": []
+    }
+  }
 }
