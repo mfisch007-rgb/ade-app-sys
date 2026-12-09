@@ -4,8 +4,8 @@
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#07111f">
 <meta name="description" content="ADE Founder Command Center — comprehensive dashboard for ADE Founder/Admin operations.">
-<link rel="icon" type="image/png" href="/ADE-LOGO.png?v=20261208">
-<link rel="apple-touch-icon" href="/ADE-LOGO.png?v=20261208">
+<link rel="icon" type="image/png" href="/ADE-LOGO.png">
+<link rel="apple-touch-icon" href="/ADE-LOGO.png">
 <title>ADE ADVANCED FOUNDER CONTROLS</title>
 <script crossorigin="anonymous" integrity="sha384-DGyLxAyjq0f9SPpVevD6IgztCFlnMF6oW/XQGmfe+IsZ8TqEiDrcHkMLKI6fiB/Z" src="https://unpkg.com/react@18.3.1/umd/react.production.min.js"></script>
 <script crossorigin="anonymous" integrity="sha384-gTGxhz21lVGYNMcdJOyq01Edg0jhn/c22nsx0kyqP0TxaV5WVdsSH1fSDUf5YJj1" src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.production.min.js"></script>
@@ -1805,7 +1805,7 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
   h('header',{className:'top'},
    h('div',{className:'topInner'},
      h('div',{className:'brand',onClick:()=>{try{window.location.href='/'}catch{}},title:'ADE home',style:{cursor:'pointer'}},
-      h('img',{src:'/ADE-LOGO.png?v=20261208',alt:'ADE',style:{width:38,height:38,objectFit:'contain'}}),
+      h('img',{src:'/ADE-LOGO.png',alt:'ADE',style:{width:38,height:38,objectFit:'contain'}}),
       h('div',{className:'brandName'},h('strong',null,'ADVANCED FOUNDER CONTROLS'),h('span',null,'AUTOMATED ALPHA ALIPH DIGITAL ECOSYSTEMS'))
      ),
      h('nav',{className:'topNav'},visibleTabs.map(t=>h('button',{key:t,className:tab===t?'active':'',onClick:()=>{setTab(t);setMenuOpen(false)},title:visibleTabs.length!==TABS.length?('Filtered for '+(_accessRole||'role')):''},t))),
