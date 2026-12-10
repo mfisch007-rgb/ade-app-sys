@@ -834,7 +834,7 @@ function App(){
     const isLegacyAdmin=Boolean(serverAuth&&(srvPersona==='ADMIN'||(!srvPersona&&!(serverAuth.person&&serverAuth.person.id))));
     const roleName=srvRole||'—';
     const _accessRole=srvRole||(isLegacyAdmin?'ADMIN':'—');
-    const isFounder=srvPersona==='WORKFORCE'&&srvRole==='FOUNDER';
+    const isFounder=srvPersona==='WORKFORCE'&&srvRole==='FOUNDER';if(serverAuth&&!srvNoRecord&&!isFounder){return h('div',{className:'app',style:{minHeight:'100vh',display:'grid',placeItems:'center'}},h('div',{className:'authBox',style:{textAlign:'center'}},h('div',{className:'eyebrow'},'AUTOMATED ALPHA ALIPH DIGITAL ECOSYSTEMS'),h('h2',{style:{margin:'14px 0 6px'}},'FOUNDER ACCESS ONLY'),h('div',{className:'authStatus err'},'Access denied: @'+((serverAuth.person&&serverAuth.person.username)||'user')+' ('+(_accessRole||'UNKNOWN')+'). Only a provisioned FOUNDER with a 6-digit PIN can access Advanced Founder Controls.'),h('div',{className:'authActions',style:{marginTop:12,display:'flex',gap:8}},h('a',{className:'btn primary',href:'/admin',style:{flex:1,textAlign:'center',textDecoration:'none'}},'ADMIN CONSOLE'),h('button',{className:'btn',style:{flex:1},onClick:clearSession},'SIGN OUT'))));}
     const canManagePeople=isLegacyAdmin||((_accessRole==='FOUNDER'||_accessRole==='ADMIN')&&srvElevated);const actorAuthority=canManagePeople?authorityOf(isLegacyAdmin?'ADMIN':_accessRole):-1;const actorPersonId=String((serverAuth&&serverAuth.person&&serverAuth.person.id)||'');
    const visibleTabs=(()=>{
     if(isFounder) return TABS;
@@ -912,7 +912,7 @@ function App(){
    h('div',{className:'authBox',style:{textAlign:'center'}},
     h('div',{className:'eyebrow'},'AUTOMATED ALPHA ALIPH DIGITAL ECOSYSTEMS'),
     h('h2',{style:{margin:'14px 0 6px'}},'ADE ADVANCED FOUNDER CONTROLS'),
-    adminPinMode
+    false
     ?h('div',null,
       h('p',null,'Administrator recovery PIN — for bootstrap/recovery only. This creates an ADMINISTRATOR session, not a Founder session.'),
       h('form',{name:'adminRecovery',autoComplete:'off',onSubmit:e=>{e.preventDefault();if(loginBusy)return;const pin=e.target.elements['admin-recovery-pin'].value;if(pin)adminPinLogin(pin);try{e.target.reset()}catch{}}},
