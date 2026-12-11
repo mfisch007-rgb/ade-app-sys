@@ -73,7 +73,7 @@ import { registerBrowserRoutes } from "./routes/browserRoutes.js";
 import { CommercialOperations } from "./commercial/CommercialOperations.js";
 import { safeSettingsView, validateSettingsPatch } from "./security/SettingsRedaction.js";
 import { createAwbuliMessagingEntitlementCheck } from "./commerce/AwbuliMessagingEntitlement.js";
-import { EditionPolicy } from "./core/EditionPolicy.js";
+import { EditionPolicy, CAPABILITY_AVAILABILITY } from "./core/EditionPolicy.js";
 import { DemoSafetyBoundary } from "./core/DemoSafetyBoundary.js";
 import { DemoOrchestrator } from "./demo/DemoOrchestrator.js";
 import { DEMO_SCENARIOS, getScenario, listScenarioCategories } from "./demo/DemoScenarios.js";
@@ -1045,55 +1045,214 @@ app.get("/api/telemetry/poll", (req, res) => {
   return res.json({ success: true, logs: output });
 });
 
-// GATE 4: Search Engine
-app.get("/api/command/search", (req, res) => {
+// GATE 4: Search Engine — role-aware, entitlement-scoped, Oracle-backed.
+// Public when signed out; scoped to the caller's actual session when signed in.
+// Never leaks sensitive internal data and never bypasses RBAC.
+function optionalSession(req) {
+  try {
+    const header = req.get("authorization") || "";
+    if (!header.startsWith("Bearer ")) return null;
+    const claims = security.identity.verifySession(header.slice(7));
+    return {
+      authenticated: true,
+      subject: claims.sub,
+      role: String(claims.role || claims.persona || "").toUpperCase(),
+      level: Number.isFinite(Number(claims.level)) ? Number(claims.level) : 0,
+      pinVerified: Boolean(claims.pinVerified),
+      persona: String(claims.persona || "").toUpperCase(),
+      tenantId: claims.tenantId || claims.tenant || null
+    };
+  } catch { return null; }
+}
+
+const PUBLIC_ROLES = new Set([
+  "PUBLIC","PUBLIC_READ","PUBLIC_DISCOVERY","PUBLIC_REGISTER","PUBLIC_REQUEST_ACCESS",
+  "PUBLIC_JOIN","PUBLIC_CONTACT","PUBLIC_LEARN","PUBLIC_EXPLORE","PUBLIC_ARCHITECTURE",
+  "PUBLIC_INTAKE","PUBLIC_DEMO","PUBLIC_PRODUCT"
+]);
+
+function roleParts(role) { return String(role || "").split(/[+,/ ]+/).filter(Boolean); }
+
+function surfaceEntitled(decl, session) {
+  const parts = roleParts(decl.role);
+  if (!session) return parts.some(p => PUBLIC_ROLES.has(p));
+  const r = session.role;
+  const lvl = session.level;
+  const elevated = session.pinVerified;
+  const fao = (r === "FOUNDER" || r === "ADMIN" || r === "OPERATOR") && lvl >= 2;
+  for (const p of parts) {
+    if (PUBLIC_ROLES.has(p)) return true;
+    if (p === "WORKFORCE_MEMBER" || p === "AUTHENTICATED_READ" || p === "AUTHENTICATED_COMMAND_CENTER") return session.authenticated;
+    if (p === "FOUNDER_ADMIN_OPERATOR_ELEVATED") return fao && elevated;
+    if (p === "OPERATOR_BRIDGE") return r === "OPERATOR" && lvl >= 2;
+    if (p === "PARTNER_REGISTER") return r === "PARTNER" || session.authenticated;
+    if (p === "SERVER_SIDE") continue;
+  }
+  return false;
+}
+
+function capEntitled(cap, session) {
+  if (!cap) return false;
+  if (session) {
+    if (Number(cap.rbacLevel || 0) > session.level) return false;
+    const editionTier = editionPolicy.getEdition().toLowerCase();
+    const entry = CAPABILITY_AVAILABILITY[cap.intent];
+    if (entry && !entry[editionTier]) return false;
+    return !CapabilityRegistry.revoked?.has?.(cap.intent);
+  }
+  return Number(cap.rbacLevel || 0) === 0;
+}
+
+function buildContactAdminItem(target, query, reason) {
+  const label = String(target.label || target.name || target.intent || target.id || query);
+  return {
+    type: "CLASSIFIED",
+    id: "classified:" + String(target.id || target.intent || target.label || query),
+    label: label,
+    description: reason || "This ADE capability/module exists in the registry but your current session is not entitled to open or operate it.",
+    category: "RESTRICTED — ENTITLEMENT REQUIRED",
+    badge: "CLASSIFIED",
+    action: "CONTACT_ADMIN",
+    contactSubject: "Access request: " + label,
+    contactBody: "I am requesting access to the ADE capability/module \"" + label + "\" discovered via Command Palette search (" + (query || "browse") + ").",
+    run: null,
+    rbacLevel: target.rbacLevel != null ? target.rbacLevel : null
+  };
+}
+
+app.get("/api/command/search", async (req, res) => {
   const rawQuery = (req.query.q || "").trim();
   const query = rawQuery.toLowerCase();
+  const session = optionalSession(req);
 
-  let registeredCommands = [];
+  // --- 1) Public surface results (always available, signed out included) ---
+  const publicSurface = [];
+  const classifiedSurface = [];
+  try {
+    const matrix = createProductSurfaceMatrix();
+    const rows = matrix.build();
+    for (const row of rows) {
+      const haystack = [
+        row.label, row.id, row.summary, row.navSection, row.role,
+        (row.capabilityIntents || []).join(" "),
+        (row.api || []).map(a => a.route).join(" ")
+      ].join(" ").toLowerCase();
+      if (!query || haystack.includes(query)) {
+        if (surfaceEntitled(row, session)) {
+          publicSurface.push({
+            type: "surface",
+            id: row.id,
+            label: row.label,
+            description: row.summary || null,
+            category: row.navSection || "Product Surface",
+            action: row.click && row.click.action ? row.click.action : null,
+            run: row.frontendRoute || null,
+            badge: row.status || "CATALOG",
+            rbacLevel: null,
+            entitled: true,
+            icon: row.icon || null
+          });
+        } else if (query) {
+          classifiedSurface.push(buildContactAdminItem(row, query, "This ADE surface exists but is restricted to " + String(row.role) + " sessions. Your current session: " + (session ? session.role + " L" + session.level + (session.pinVerified ? " elevated" : " base") : "public / signed-out") + "."));
+        }
+      }
+    }
+  } catch (e) {}
 
-  if (registry && typeof registry.getAllPlugins === "function") {
-    try {
-      const plugins = registry.getAllPlugins() || [];
-      plugins.forEach((plugin) => {
-        registeredCommands.push({
-          action: plugin.id || plugin.name,
-          label: plugin.name || plugin.id,
-          category: plugin.category || "Registered Kernel Subsystem"
-        });
-      });
-    } catch(e){}
-  }
+  // --- 2) Capability registry results (role-scoped) ---
+  const caps = [];
+  const classifiedCaps = [];
+  try {
+    const registryCaps = CapabilityRegistry.listCapabilities ? CapabilityRegistry.listCapabilities() : [];
+    for (const cap of registryCaps) {
+      const haystack = [cap.id, cap.intent, cap.name, cap.description, cap.sourceModule].join(" ").toLowerCase();
+      if (!query || haystack.includes(query)) {
+        const item = {
+          type: "capability",
+          id: cap.intent,
+          label: cap.name || cap.intent,
+          description: cap.description || null,
+          category: cap.sourceModule || "Capability Registry",
+          action: cap.intent,
+          run: null,
+          badge: cap.tier || "REGISTERED",
+          rbacLevel: cap.rbacLevel,
+          classification: cap.classification,
+          entitled: capEntitled(cap, session),
+          revoked: Boolean(cap.revoked)
+        };
+        if (capEntitled(cap, session)) caps.push(item);
+        else if (query) classifiedCaps.push(buildContactAdminItem(cap, query, "Capability \"" + (cap.name || cap.intent) + "\" requires RBAC L" + cap.rbacLevel + (cap.classification ? " · " + cap.classification : "") + ". Your authority: " + (session ? "L" + session.level + (session.pinVerified ? " elevated" : " base") : "public / signed-out") + "."));
+      }
+    }
+  } catch (e) {}
 
-  const allCapabilities = [...registeredCommands, ...BUILTIN_ECOSYSTEM_CAPABILITIES];
-
-  let matched = query
-    ? allCapabilities.filter(
-        (cmd) =>
-          cmd.label.toLowerCase().includes(query) ||
-          cmd.category.toLowerCase().includes(query) ||
-          cmd.action.toLowerCase().includes(query)
-      )
-    : allCapabilities;
-
-  const uniqueMap = new Map();
-  matched.forEach(item => uniqueMap.set(item.action, item));
-  matched = Array.from(uniqueMap.values());
-
-if (rawQuery.length > 0) {
-    matched.push({
-      action: "DYNAMIC_KERNEL_INTENT",
-      label: `Kernel Intent Dispatch: "${rawQuery}"`,
-      category: "Kernel Dynamic Resolver",
-      query: rawQuery
+  // --- 3) Oracle intelligence (advisory, internal-only privacy; no external AI calls) ---
+  const oracle = [];
+  try {
+    const fabric = new OracleFabric({
+      gateway: typeof UniversalAIGateway.getInstance === "function" ? UniversalAIGateway.getInstance() : null,
+      eventBus: kernel ? kernel.eventBus : null,
+      healthSnapshot: null
     });
-  }
+    const oracleResp = await fabric.query({ prompt: rawQuery, capability: "reasoning", privacy: "internal", includePublicData: false });
+    if (oracleResp && oracleResp.ok && Array.isArray(oracleResp.fragments)) {
+      for (const frag of oracleResp.fragments) {
+        const content = String(frag.content || "");
+        if (frag.source === "INTERNAL_KNOWLEDGE" || frag.source === "DETERMINISTIC_RULE" || frag.source === "MODEL_OPINION") {
+          if (content && content.length > 6
+            && !content.includes("No internal knowledge")
+            && !content.includes("No gateway wired")
+            && !content.includes("deterministic path only")
+            && !content.includes("Query classified for capability")) {
+            oracle.push({
+              type: "oracle",
+              id: "oracle:" + frag.source,
+              label: "Oracle — " + frag.source,
+              description: content.slice(0, 300),
+              category: "Oracle Intelligence",
+              action: null,
+              run: null,
+              badge: "ADVISORY",
+              rbacLevel: null,
+              entitled: true,
+              source: frag.source,
+              confidence: frag.confidence
+            });
+          }
+        }
+      }
+    }
+  } catch (e) {}
 
-  return res.json({ success: true, commands: matched });
+  // --- Compose flat backward-compatible commands list ---
+  const commands = [...publicSurface, ...caps, ...oracle];
+  const classified = [...classifiedSurface, ...classifiedCaps];
+
+  return res.json({
+    success: true,
+    query: rawQuery,
+    session: session || { authenticated: false, role: "PUBLIC", level: 0, pinVerified: false },
+    commands: commands,
+    groups: {
+      public: publicSurface,
+      operational: caps,
+      oracle: oracle,
+      classified: classified
+    },
+    classified: classified,
+    count: commands.length,
+    classifiedCount: classified.length
+  });
 });
 
 // Canonical alias for external clients of the search surface.
 app.get('/api/v1/search', (req, res) => {
+  res.redirect(307, `/api/command/search?q=${encodeURIComponent(String(req.query.q || ""))}`);
+});
+
+// Versioned command/search alias (matches documented command/oracle surface).
+app.get('/api/v1/command/search', (req, res) => {
   res.redirect(307, `/api/command/search?q=${encodeURIComponent(String(req.query.q || ""))}`);
 });
 
