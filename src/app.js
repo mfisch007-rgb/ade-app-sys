@@ -1162,6 +1162,7 @@ app.get("/api/command/search", async (req, res) => {
   // --- 2) Capability registry results (role-scoped) ---
   const caps = [];
   const classifiedCaps = [];
+  let restrictedCapabilityMatched = false;
   try {
     const registryCaps = CapabilityRegistry.listCapabilities ? CapabilityRegistry.listCapabilities() : [];
     for (const cap of registryCaps) {
@@ -1182,7 +1183,10 @@ app.get("/api/command/search", async (req, res) => {
           revoked: Boolean(cap.revoked)
         };
         if (capEntitled(cap, session)) caps.push(item);
-        else if (query) classifiedCaps.push(buildContactAdminItem(cap, query, "Capability \"" + (cap.name || cap.intent) + "\" requires RBAC L" + cap.rbacLevel + (cap.classification ? " · " + cap.classification : "") + ". Your authority: " + (session ? "L" + session.level + (session.pinVerified ? " elevated" : " base") : "public / signed-out") + "."));
+        else if (query) {
+          restrictedCapabilityMatched = true;
+          classifiedCaps.push(buildContactAdminItem(cap, query, "Capability \"" + (cap.name || cap.intent) + "\" requires RBAC L" + cap.rbacLevel + (cap.classification ? " · " + cap.classification : "") + ". Your authority: " + (session ? "L" + session.level + (session.pinVerified ? " elevated" : " base") : "public / signed-out") + "."));
+        }
       }
     }
   } catch (e) {}
@@ -1292,7 +1296,7 @@ app.get("/api/command/search", async (req, res) => {
 
   // Deterministic dynamic kernel intent fallback when searching a non-empty query
   const dynamicIntentHits = [];
-  if (query) {
+  if (query && !restrictedCapabilityMatched) {
     dynamicIntentHits.push({
       type: "intent",
       id: "DYNAMIC_KERNEL_INTENT",
