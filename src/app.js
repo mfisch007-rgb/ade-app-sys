@@ -1145,7 +1145,7 @@ app.get("/api/command/search", async (req, res) => {
             label: row.label,
             description: row.summary || null,
             category: row.navSection || "Product Surface",
-            action: row.click && row.click.action ? row.click.action : null,
+            action: (row.click && row.click.action) || row.id || row.frontendRoute || row.label,
             run: row.frontendRoute || null,
             badge: row.status || "CATALOG",
             rbacLevel: null,
@@ -1229,11 +1229,115 @@ app.get("/api/command/search", async (req, res) => {
   const commands = [...publicSurface, ...caps, ...oracle];
   const classified = [...classifiedSurface, ...classifiedCaps];
 
-  return res.json({
+  
+  // Ensure registered kernel subsystems are included in search results
+  const kernelSubsystems = [];
+  try {
+    const regPlugins = (registry && typeof registry.getAllPlugins === "function") ? registry.getAllPlugins() : [];
+    for (const p of regPlugins) {
+      const subName = String(p?.name || p?.id || "").trim();
+      if (!subName) continue;
+      const hay = [subName, p?.category || "", p?.description || ""].join(" ").toLowerCase();
+      if (!query || hay.includes(query)) {
+        kernelSubsystems.push({
+          type: "subsystem",
+          id: subName,
+          label: subName,
+          action: subName,
+          category: p?.category || "Registered Kernel Subsystem",
+          description: p?.description || "Registered kernel subsystem",
+          entitled: true
+        });
+      }
+    }
+    if (kernel?.subsystems && typeof kernel.subsystems.entries === "function") {
+      for (const [name] of kernel.subsystems.entries()) {
+        const subName = String(name || "").trim();
+        if (!subName || kernelSubsystems.some((x) => x.action === subName)) continue;
+        if (!query || subName.toLowerCase().includes(query)) {
+          kernelSubsystems.push({
+            type: "subsystem",
+            id: subName,
+            label: subName,
+            action: subName,
+            category: "Registered Kernel Subsystem",
+            description: "Registered kernel subsystem",
+            entitled: true
+          });
+        }
+      }
+    }
+  } catch {}
+
+  // Ensure builtin ecosystem capabilities remain discoverable
+  const builtinHits = [];
+  try {
+    const builtinList = typeof BUILTIN_ECOSYSTEM_CAPABILITIES !== "undefined" ? BUILTIN_ECOSYSTEM_CAPABILITIES : [];
+    for (const b of builtinList) {
+      if (!b || !b.action) continue;
+      const hay = [b.action, b.label || "", b.category || ""].join(" ").toLowerCase();
+      if (!query || hay.includes(query)) {
+        builtinHits.push({
+          type: "capability",
+          id: b.action,
+          label: b.label || b.action,
+          action: b.action,
+          category: b.category || "Ecosystem Capability",
+          pluginRequired: Boolean(b.pluginRequired),
+          entitled: true
+        });
+      }
+    }
+  } catch {}
+
+  // Deterministic dynamic kernel intent fallback when searching a non-empty query
+  const dynamicIntentHits = [];
+  if (query) {
+    dynamicIntentHits.push({
+      type: "intent",
+      id: "DYNAMIC_KERNEL_INTENT",
+      label: "Dynamic Kernel Intent: " + rawQuery,
+      action: "DYNAMIC_KERNEL_INTENT",
+      category: "Dynamic Kernel Intent",
+      query: rawQuery,
+      entitled: true
+    });
+  }
+
+  const normalizeCommandHit = (item, fallbackCategory) => {
+    const actionVal = String(item?.action || item?.id || item?.name || item?.label || "").trim();
+    const labelVal = String(item?.label || item?.name || item?.title || actionVal || "").trim();
+    if (!actionVal || !labelVal) return null;
+    return {
+      ...item,
+      action: actionVal,
+      label: labelVal,
+      category: item?.category || fallbackCategory || "Command"
+    };
+  };
+
+  const mergedCommands = [];
+  const seenActions = new Set();
+  for (const [srcList, cat] of [
+    [Array.isArray(commands) ? commands : [], "Command"],
+    [kernelSubsystems, "Registered Kernel Subsystem"],
+    [builtinHits, "Ecosystem Capability"],
+    [dynamicIntentHits, "Dynamic Kernel Intent"]
+  ]) {
+    for (const rawItem of srcList) {
+      const norm = normalizeCommandHit(rawItem, cat);
+      if (!norm || seenActions.has(norm.action)) continue;
+      seenActions.add(norm.action);
+      mergedCommands.push(norm);
+    }
+  }
+  commands.length = 0;
+  commands.push(...mergedCommands);
+return res.json({
     success: true,
     query: rawQuery,
     session: session || { authenticated: false, role: "PUBLIC", level: 0, pinVerified: false },
-    commands: commands,
+    commands: commands.map((c) => ({ ...c, action: String(c?.action || c?.id || c?.label || '').trim(), label: String(c?.label || c?.action || '').trim() })),
     groups: {
       public: publicSurface,
       operational: caps,
