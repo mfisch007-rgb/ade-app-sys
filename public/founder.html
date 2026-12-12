@@ -1826,7 +1826,7 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
   h('header',{className:'top'},
    h('div',{className:'topInner'},
      h('div',{className:'brand',onClick:()=>{try{window.location.href='/'}catch{}},title:'ADE home',style:{cursor:'pointer'}},
-      h('img',{src:'/ADE-LOGO.png?v=20261211',alt:'ADE',style:{width:38,height:38,objectFit:'contain'}}),
+      h('img',{src:'/ADE-LOGO-emblem.png',alt:'ADE',style:{width:38,height:38,objectFit:'contain'}}),
       h('div',{className:'brandName'},h('strong',null,'ADVANCED FOUNDER CONTROLS'),h('span',null,'AUTOMATED ALPHA ALIPH DIGITAL ECOSYSTEMS'))
      ),
      h('nav',{className:'topNav'},visibleTabs.map(t=>h('button',{key:t,className:tab===t?'active':'',onClick:()=>{setTab(t);setMenuOpen(false)},title:visibleTabs.length!==TABS.length?('Filtered for '+(_accessRole||'role')):''},t))),
