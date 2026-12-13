@@ -81,6 +81,7 @@ import { FeedbackIntelligence } from "./feedback/FeedbackIntelligence.js";
 import { MediaEngine } from "./media/MediaEngine.js";
 import { FounderSignalEngine } from "./trading/FounderSignalEngine.js";
 import { MediaRegistry } from "./media/MediaRegistry.js";
+import { MediaAssetStore } from "./media/MediaAssetStore.js";
 import { CommunityProgression } from "./community/CommunityProgression.js";
 import { PilotGate } from "./community/PilotGate.js";
 import { PilotRegistry } from "./community/PilotRegistry.js";
@@ -452,6 +453,7 @@ const demoOrchestrator = new DemoOrchestrator({
 const feedbackIntelligence = new FeedbackIntelligence({ eventBus: kernel?.eventBus, store: runtimeConfig });
 const mediaRegistry = new MediaRegistry();
 const mediaEngine = new MediaEngine({ eventBus: kernel?.eventBus, mediaRegistry });
+const mediaAssetStore = new MediaAssetStore({ store: storageProvider });
 const communityProgression = new CommunityProgression({ eventBus: kernel?.eventBus, store: runtimeConfig });
 const signalEngine = new FounderSignalEngine({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const pilotGate = new PilotGate({ eventBus: kernel?.eventBus, progression: communityProgression });
@@ -5544,6 +5546,56 @@ app.get('/api/v1/media/registry/stats', (req, res) => {
   } catch (error) {
     res.status(500).json({ success: false, error: "MEDIA_STATS_FAILED", message: error.message });
   }
+});
+
+// Durable media assets: private Supabase object storage + canonical tenant-scoped metadata.
+app.get('/api/v1/media/assets', security.requireAuth(), requireDurableStorage, async (req, res) => {
+  try { res.json({ success: true, assets: await mediaAssetStore.list({ tenantId: req.tenantId }) }); }
+  catch (error) { res.status(503).json({ success: false, error: error.message.split(":")[0] || "MEDIA_ASSET_LIST_FAILED", message: error.message }); }
+});
+app.post('/api/v1/media/assets', security.requireAuth(), requireDurableStorage, express.raw({ type: "*/*", limit: "50mb" }), async (req, res) => {
+  try {
+    const asset = await mediaAssetStore.create({
+      tenantId: req.tenantId, name: req.get("x-ade-file-name"), mimeType: req.get("content-type"),
+      bytes: req.body, createdBy: req.identity?.sub || req.identity?.username || null,
+      description: req.get("x-ade-description") || ""
+    });
+    res.status(201).json({ success: true, asset });
+  } catch (error) {
+    const status = /TOO_LARGE/.test(error.message) ? 413 : /EMPTY|MIME_NOT_ALLOWED/.test(error.message) ? 400 : 503;
+    res.status(status).json({ success: false, error: error.message.split(":")[0] || "MEDIA_ASSET_UPLOAD_FAILED", message: error.message });
+  }
+});
+app.get('/api/v1/media/assets/:assetId/versions', security.requireAuth(), requireDurableStorage, async (req, res) => {
+  try {
+    const asset = await mediaAssetStore.history(req.params.assetId, { tenantId: req.tenantId });
+    if (!asset) return res.status(404).json({ success: false, error: "MEDIA_ASSET_NOT_FOUND" });
+    res.json({ success: true, assetId: asset.assetId, currentVersion: asset.currentVersion, versions: asset.versions });
+  } catch (error) { res.status(503).json({ success: false, error: "MEDIA_VERSION_HISTORY_FAILED", message: error.message }); }
+});
+app.post('/api/v1/media/assets/:assetId/versions', security.requireAuth(), requireDurableStorage, express.raw({ type: "*/*", limit: "50mb" }), async (req, res) => {
+  try {
+    const asset = await mediaAssetStore.addVersion(req.params.assetId, {
+      tenantId: req.tenantId, bytes: req.body, mimeType: req.get("content-type"),
+      createdBy: req.identity?.sub || req.identity?.username || null
+    });
+    if (!asset) return res.status(404).json({ success: false, error: "MEDIA_ASSET_NOT_FOUND" });
+    res.status(201).json({ success: true, asset });
+  } catch (error) {
+    const status = /TOO_LARGE/.test(error.message) ? 413 : /EMPTY|MIME_NOT_ALLOWED/.test(error.message) ? 400 : 503;
+    res.status(status).json({ success: false, error: error.message.split(":")[0] || "MEDIA_VERSION_UPLOAD_FAILED", message: error.message });
+  }
+});
+app.get('/api/v1/media/assets/:assetId/download', security.requireAuth(), requireDurableStorage, async (req, res) => {
+  try {
+    const result = await mediaAssetStore.download(req.params.assetId, { tenantId: req.tenantId, version: req.query.version || null });
+    if (!result) return res.status(404).json({ success: false, error: "MEDIA_ASSET_NOT_FOUND" });
+    res.setHeader("Content-Type", result.mimeType);
+    res.setHeader("Content-Length", String(result.bytes.length));
+    res.setHeader("Content-Disposition", `attachment; filename="${result.name.replace(/["\\\\]/g, "_")}"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.send(result.bytes);
+  } catch (error) { res.status(503).json({ success: false, error: "MEDIA_ASSET_DOWNLOAD_FAILED", message: error.message }); }
 });
 
 // === PRODUCT THEATRE / MEDIA CONSOLE (founder + top-admin CMD console) ====

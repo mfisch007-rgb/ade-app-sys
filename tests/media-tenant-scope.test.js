@@ -84,3 +84,48 @@ test("theatre routes thread the caller's tenant into the engine", () => {
   assert.match(app, /authorizeSend\([^)]*\{[^}]*tenantId:\s*req\.tenantId/);
   assert.match(app, /markSent\([^)]*\{[^}]*tenantId:\s*req\.tenantId/);
 });
+
+
+test("media asset store persists binary object metadata and version history through canonical storage", async () => {
+  const { MediaAssetStore } = await import("../src/media/MediaAssetStore.js");
+  const values = new Map();
+  const objects = new Map();
+  const store = {
+    async get(k, d = null) { return values.has(k) ? structuredClone(values.get(k)) : d; },
+    async set(k, v) { values.set(k, structuredClone(v)); },
+    async list(prefix = "") { return [...values.entries()].filter(([k]) => k.startsWith(prefix)).map(([key, value]) => ({ key, value: structuredClone(value) })); }
+  };
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith("/storage/v1/bucket/ade-media")) return new Response(null, { status: 200 });
+    if (url.endsWith("/storage/v1/bucket")) return new Response(null, { status: 200 });
+    if (url.includes("/storage/v1/object/ade-media/")) {
+      const path = decodeURIComponent(url.split("/storage/v1/object/ade-media/")[1]);
+      if (options.method === "POST") { objects.set(path, Buffer.from(options.body)); return new Response(null, { status: 200 }); }
+      return new Response(objects.get(path) || null, { status: objects.has(path) ? 200 : 404 });
+    }
+    if (url.includes("/storage/v1/object/authenticated/ade-media/")) {
+      const path = decodeURIComponent(url.split("/storage/v1/object/authenticated/ade-media/")[1]);
+      return new Response(objects.get(path) || null, { status: objects.has(path) ? 200 : 404 });
+    }
+    throw new Error("Unexpected storage request: " + url);
+  };
+  const old = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY };
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "test-server-secret";
+  try {
+    const assets = new MediaAssetStore({ store, fetchImpl });
+    const first = await assets.create({ tenantId: "org-a", name: "proof.png", mimeType: "image/png", bytes: Buffer.from("image-one") });
+    assert.equal(first.currentVersion, 1);
+    assert.equal((await assets.list({ tenantId: "org-a" })).length, 1);
+    assert.equal((await assets.list({ tenantId: "org-b" })).length, 0);
+    const updated = await assets.addVersion(first.assetId, { tenantId: "org-a", bytes: Buffer.from("image-two"), mimeType: "image/png" });
+    assert.equal(updated.currentVersion, 2);
+    assert.equal((await assets.history(first.assetId, { tenantId: "org-a" })).versions.length, 2);
+    assert.equal((await assets.download(first.assetId, { tenantId: "org-a", version: 1 })).bytes.toString(), "image-one");
+    assert.equal((await assets.download(first.assetId, { tenantId: "org-a" })).bytes.toString(), "image-two");
+    assert.equal(await assets.history(first.assetId, { tenantId: "org-b" }), null);
+  } finally {
+    if (old.url === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = old.url;
+    if (old.key === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = old.key;
+  }
+});
