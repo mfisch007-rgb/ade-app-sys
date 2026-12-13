@@ -1378,6 +1378,15 @@ app.post("/api/command/execute", security.requireAuth(), requireDurableStorage, 
     });
   }
 
+  if (action.trim().toUpperCase() === "SYSTEM_SHUTDOWN") {
+    logEvent("SECURITY", "SYSTEM_SHUTDOWN rejected: protected recovery execution is not configured.");
+    return res.status(503).json({
+      success: false,
+      error: "SHUTDOWN_RECOVERY_NOT_CONFIGURED",
+      message: "Full shutdown is unavailable until protected recovery and restoration are configured and verified."
+    });
+  }
+
   const details = JSON.stringify(payload);
 
   logEvent(
