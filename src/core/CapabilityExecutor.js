@@ -21,6 +21,18 @@ export async function executeCapability(registry, intent, payload = {}, userLeve
     };
   }
 
+  // SYSTEM_SHUTDOWN remains deliberately unavailable until the protected recovery
+  // authority, durable operational state, and verified restoration path are live.
+  // This guard sits at the canonical execution boundary so an RBAC level alone
+  // can never turn the catalogue placeholder into a real shutdown command.
+  if (String(intent).toUpperCase() === "SYSTEM_SHUTDOWN") {
+    return {
+      executed: false,
+      reason: "SHUTDOWN_RECOVERY_NOT_CONFIGURED",
+      intent
+    };
+  }
+
   const capability = registry.getCapability(intent);
 
   if (!capability) {
