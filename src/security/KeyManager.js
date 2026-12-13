@@ -3,9 +3,11 @@ import path from "node:path";
 import { createPublicKey, generateKeyPairSync } from "node:crypto";
 
 function isProductionRuntime() {
+  const vercelEnvironment = String(process.env.VERCEL_ENV || "").trim().toLowerCase();
   return process.env.NODE_ENV === "production" ||
-    process.env.VERCEL === "1" ||
-    Boolean(process.env.VERCEL_ENV);
+    vercelEnvironment === "production" ||
+    vercelEnvironment === "preview" ||
+    (process.env.VERCEL === "1" && !vercelEnvironment);
 }
 
 function assertMatchingKeyPair(publicKey, privateKey) {
