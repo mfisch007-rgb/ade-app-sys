@@ -1,6 +1,26 @@
-import fs from "fs";
-import path from "path";
-import { generateKeyPairSync } from "crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { createPublicKey, generateKeyPairSync } from "node:crypto";
+
+function isProductionRuntime() {
+  return process.env.NODE_ENV === "production" ||
+    process.env.VERCEL === "1" ||
+    Boolean(process.env.VERCEL_ENV);
+}
+
+function assertMatchingKeyPair(publicKey, privateKey) {
+  let derivedPublicKey;
+  let configuredPublicKey;
+  try {
+    derivedPublicKey = createPublicKey(privateKey).export({ type: "spki", format: "der" });
+    configuredPublicKey = createPublicKey(publicKey).export({ type: "spki", format: "der" });
+  } catch {
+    throw new Error("ADE session signing keys are invalid or unreadable.");
+  }
+  if (!derivedPublicKey.equals(configuredPublicKey)) {
+    throw new Error("ADE_PUBLIC_KEY and ADE_PRIVATE_KEY do not form a matching key pair.");
+  }
+}
 
 export class KeyManager {
   constructor() {
@@ -18,14 +38,21 @@ export class KeyManager {
   }
 
   initKeys() {
-    // Env-var mode (serverless/production): skip filesystem entirely.
-    if (process.env.ADE_PUBLIC_KEY && process.env.ADE_PRIVATE_KEY) {
+    const hasPublicKey = Boolean(process.env.ADE_PUBLIC_KEY);
+    const hasPrivateKey = Boolean(process.env.ADE_PRIVATE_KEY);
+
+    // Production must use one stable, externally managed key pair on every instance.
+    // A partial environment configuration is an error, never a reason to generate keys.
+    if (hasPublicKey || hasPrivateKey) {
+      if (!hasPublicKey || !hasPrivateKey) {
+        throw new Error("ADE session signing requires both ADE_PUBLIC_KEY and ADE_PRIVATE_KEY.");
+      }
+      assertMatchingKeyPair(process.env.ADE_PUBLIC_KEY, process.env.ADE_PRIVATE_KEY);
       this.publicKey = process.env.ADE_PUBLIC_KEY;
       this.privateKey = process.env.ADE_PRIVATE_KEY;
       return;
     }
 
-    // Filesystem mode (local/development/container with writable FS).
     try {
       if (!fs.existsSync(this.keyDir)) {
         fs.mkdirSync(this.keyDir, { recursive: true });
@@ -41,10 +68,20 @@ export class KeyManager {
         fs.writeFileSync(this.privKeyPath, privateKey, { encoding: "utf8", mode: 0o600 });
       }
 
-      this.publicKey = fs.readFileSync(this.pubKeyPath, "utf8");
-      this.privateKey = fs.readFileSync(this.privKeyPath, "utf8");
-    } catch {
-      // Filesystem unavailable (e.g. serverless) — generate ephemeral in-memory keys.
+      const publicKey = fs.readFileSync(this.pubKeyPath, "utf8");
+      const privateKey = fs.readFileSync(this.privKeyPath, "utf8");
+      assertMatchingKeyPair(publicKey, privateKey);
+      this.publicKey = publicKey;
+      this.privateKey = privateKey;
+    } catch (error) {
+      if (isProductionRuntime()) {
+        throw new Error(
+          "ADE session signing keys are not persistently configured. Set a matching ADE_PUBLIC_KEY and ADE_PRIVATE_KEY pair before serving authenticated requests.",
+          { cause: error }
+        );
+      }
+
+      // Local development retains its filesystem-first behaviour and fallback.
       const { publicKey, privateKey } = generateKeyPairSync("rsa", {
         modulusLength: 2048,
         publicKeyEncoding: { type: "spki", format: "pem" },
