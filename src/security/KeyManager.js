@@ -53,6 +53,10 @@ export class KeyManager {
       return;
     }
 
+    if (isProductionRuntime()) {
+      throw new Error("ADE session signing keys are not persistently configured. Set a matching ADE_PUBLIC_KEY and ADE_PRIVATE_KEY pair before serving authenticated requests.");
+    }
+
     try {
       if (!fs.existsSync(this.keyDir)) {
         fs.mkdirSync(this.keyDir, { recursive: true });
@@ -74,13 +78,6 @@ export class KeyManager {
       this.publicKey = publicKey;
       this.privateKey = privateKey;
     } catch (error) {
-      if (isProductionRuntime()) {
-        throw new Error(
-          "ADE session signing keys are not persistently configured. Set a matching ADE_PUBLIC_KEY and ADE_PRIVATE_KEY pair before serving authenticated requests.",
-          { cause: error }
-        );
-      }
-
       // Local development retains its filesystem-first behaviour and fallback.
       const { publicKey, privateKey } = generateKeyPairSync("rsa", {
         modulusLength: 2048,
