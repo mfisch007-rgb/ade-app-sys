@@ -148,3 +148,15 @@ test("cmd-search-3 — oracle/kernel dynamic indexing appears without hardcoded 
   const labels = baseSearch.body.commands.map((c) => c.label);
   assert.ok(labels.some((l) => /ping/i.test(l)), "PING label present");
 });
+
+
+test("cmd-search-4 — public command palette consumes the canonical server search results", async () => {
+  const publicHtml = fs.readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+  assert.match(publicHtml, /palette&&!token&&h\('div'/, "signed-out palette must remain available");
+  assert.match(publicHtml, /paletteQuery\?palGroupsSection\(\):null/, "signed-out palette must render canonical public search groups");
+  assert.match(publicHtml, /Searching ADE public catalogue/, "public search must expose a visible loading state");
+  const aw = await call(null, "GET", "/api/command/search?q=AWBULI");
+  assert.ok(aw.body.groups.public.some((item) => /awbuli/i.test(item.label + item.id)), "public AWBULI result is in canonical public group");
+  const shutdown = await call(null, "GET", "/api/command/search?q=SYSTEM_SHUTDOWN");
+  assert.ok(shutdown.body.groups.classified.some((item) => /shutdown/i.test(item.label + item.id)), "restricted shutdown remains classified");
+});

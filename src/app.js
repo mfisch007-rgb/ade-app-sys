@@ -1346,6 +1346,7 @@ return res.json({
       public: publicSurface,
       operational: caps,
       oracle: oracle,
+      discovery: commands.filter((item) => item.type === "subsystem" || item.type === "intent"),
       classified: classified
     },
     classified: classified,
