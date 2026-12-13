@@ -77,7 +77,7 @@ test("KeyManager retains filesystem key generation for local development", () =>
   const originalDirectory = process.cwd();
   try {
     process.chdir(directory);
-    withEnvironment({ NODE_ENV: "development" }, () => {
+    withEnvironment({ NODE_ENV: "development", VERCEL: "1", VERCEL_ENV: "development" }, () => {
       const first = new KeyManager();
       const second = new KeyManager();
       assert.equal(first.getPublicKey(), second.getPublicKey());
