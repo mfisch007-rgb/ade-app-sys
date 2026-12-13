@@ -1,9 +1,19 @@
 import { test, before, after } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 
 // Production-ephemeral fail-safe gate. VERCEL=1 with no Supabase vars must be
 // set BEFORE importing the app so the module-level readiness resolves ephemeral.
 process.env.VERCEL = process.env.VERCEL || "1";
+// This test exercises the ephemeral-storage boundary, not missing signing-key configuration.
+// Supply a stable test-only pair so the production KeyManager contract is satisfied.
+const testSigningKeys = crypto.generateKeyPairSync("rsa", {
+  modulusLength: 2048,
+  publicKeyEncoding: { type: "spki", format: "pem" },
+  privateKeyEncoding: { type: "pkcs8", format: "pem" }
+});
+process.env.ADE_PUBLIC_KEY = testSigningKeys.publicKey;
+process.env.ADE_PRIVATE_KEY = testSigningKeys.privateKey;
 delete process.env.ADE_STORAGE_PROVIDER;
 
 const { app, kernelReady } = await import("../src/app.js");
