@@ -4,8 +4,9 @@ function normalizeUrl(value) {
   try {
     const url = new URL(String(value || ""));
     url.hash = "";
-    if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\\/$/, "");
-    return url.toString().replace(/\\/$/, "");
+    if (url.pathname.length > 1 && url.pathname.endsWith("/")) url.pathname = url.pathname.slice(0, -1);
+    const normalized = url.toString();
+    return normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
   } catch { return ""; }
 }
 export async function verifyUptimeRobotMonitor({ apiKey, monitorId, endpoint, fetchImpl = globalThis.fetch } = {}) {
