@@ -92,6 +92,7 @@ import { OperationalGraph } from "./operations/OperationalGraph.js";
 import { ICX_ROLES, ICX_CHANNELS, ICX_MESSAGE_TYPES } from "./kernel/ADE_ICX_Engine.js";
 import { ProductNotificationEngine } from "./notification/ProductNotificationEngine.js";
 import { ResendEmailConnector } from "./notification/ResendEmailConnector.js";
+import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/ResendWebhookVerifier.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
 import {
   registerProcartaCapability,
@@ -6001,6 +6002,48 @@ app.post('/api/v1/email/send', security.requireLevel(2), async (req, res) => {
     const code = String(error?.message || "EMAIL_SEND_FAILED").split(":")[0] || "EMAIL_SEND_FAILED";
     const status = /NOT_CONFIGURED|EMAIL_NOT_CONFIGURED/.test(error?.message || "") ? 503 : 400;
     res.status(status).json({ success: false, error: code, message: error.message });
+  }
+});
+
+// Public provider callback: Resend/Svix signature is checked against the exact
+// raw request body. Only minimal delivery evidence is retained; no recipient,
+// subject, body, or credential values are persisted.
+app.post('/api/v1/email/webhook/resend', requireDurableStorage, async (req, res) => {
+  const secret = process.env.RESEND_WEBHOOK_SECRET || process.env.RESEND_SIGNING_SECRET || "";
+  const id = req.headers?.["svix-id"];
+  const timestamp = req.headers?.["svix-timestamp"];
+  const signature = req.headers?.["svix-signature"];
+  const rawBody = typeof req.rawBody === "string" ? req.rawBody : "";
+  if (!secret) return res.status(503).json({ success: false, error: "RESEND_WEBHOOK_SECRET_NOT_CONFIGURED" });
+  if (!verifyResendWebhook({ id, timestamp, signature, rawBody, secret })) {
+    return res.status(401).json({ success: false, error: "RESEND_WEBHOOK_SIGNATURE_INVALID" });
+  }
+  try {
+    const evidence = buildResendWebhookEvidence({ id, event: req.body });
+    const existing = await runtimeConfig.readSectionStrictAsync("resendWebhookEvidence");
+    const rows = Array.isArray(existing) ? existing : [];
+    if (rows.some((row) => row?.id === evidence.id)) {
+      return res.json({ success: true, duplicate: true, eventId: evidence.id });
+    }
+    await runtimeConfig.writeSectionAsync("resendWebhookEvidence", [...rows, evidence].slice(-1000));
+    await runtimeConfig.flush();
+    try { kernel?.eventBus?.publish?.("email.delivery.webhook.accepted", { eventId: evidence.id, emailId: evidence.emailId, type: evidence.type }); } catch {}
+    return res.json({ success: true, recorded: true, eventId: evidence.id, emailId: evidence.emailId, type: evidence.type });
+  } catch (error) {
+    const code = error?.code || "RESEND_WEBHOOK_PROCESSING_FAILED";
+    const status = code === "RESEND_WEBHOOK_PAYLOAD_INVALID" ? 400 : 503;
+    return res.status(status).json({ success: false, error: code });
+  }
+});
+
+app.get('/api/v1/email/webhook/evidence', security.requireLevel(2), async (req, res) => {
+  try {
+    const rows = await runtimeConfig.readSectionStrictAsync("resendWebhookEvidence");
+    const events = (Array.isArray(rows) ? rows : []).slice(-50).reverse();
+    res.set("Cache-Control", "no-store");
+    res.json({ success: true, count: events.length, events });
+  } catch {
+    res.status(503).json({ success: false, error: "RESEND_WEBHOOK_EVIDENCE_UNAVAILABLE" });
   }
 });
 
