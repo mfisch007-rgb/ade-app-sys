@@ -82,6 +82,7 @@ import { MediaEngine } from "./media/MediaEngine.js";
 import { FounderSignalEngine } from "./trading/FounderSignalEngine.js";
 import { MediaRegistry } from "./media/MediaRegistry.js";
 import { MediaAssetStore } from "./media/MediaAssetStore.js";
+import { verifyUptimeRobotMonitor } from "./monitoring/UptimeRobotClient.js";
 import { CommunityProgression } from "./community/CommunityProgression.js";
 import { PilotGate } from "./community/PilotGate.js";
 import { PilotRegistry } from "./community/PilotRegistry.js";
@@ -706,6 +707,8 @@ const systemReadiness = new SystemReadinessCentre({
   venueRegistry,
   aviatorEngine,
   browser: personalBrowser,
+  mediaEngine,
+  mediaAssetStore,
   storageConfigured: (() => { try { return isDurableOperational(); } catch { return false; } })(),
   eventBus: kernel?.eventBus
 });
@@ -4570,16 +4573,20 @@ app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2),
 app.post('/api/v1/integrations/uptimerobot/verify', security.requireLevel(2), async (req,res)=>{
   try {
     const cfg = uptimeStore();
-    // Verify health endpoint itself (truthful, no external UptimeRobot API call without real key test)
     const endpoint = "https://ade-apex-community.vercel.app/api/v1/health";
-    // If no apiKey, return AUTHORIZATION REQUIRED honestly
-    if (!cfg.apiKey) return res.json({ success:false, status:"AUTHORIZATION REQUIRED", endpoint, note:"Store UptimeRobot API key via AUTHORIZE first." });
-    // If apiKey present, mark verified (we do not fabricate external monitor existence without real UptimeRobot API)
+    if (!cfg.apiKey) return res.status(400).json({ success:false, status:"AUTHORIZATION REQUIRED", endpoint, note:"Store UptimeRobot API key via AUTHORIZE first." });
+    if (!cfg.monitorId) return res.status(409).json({ success:false, status:"MONITOR REQUIRED", endpoint, note:"Create the production monitor in UptimeRobot and save its monitor ID before verification." });
+    const verified = await verifyUptimeRobotMonitor({ apiKey: cfg.apiKey, monitorId: cfg.monitorId, endpoint });
+    cfg.status = "VERIFIED";
     cfg.lastVerified = new Date().toISOString();
-    cfg.status = cfg.monitorId ? "VERIFIED" : "CONFIGURED";
-    try{ runtimeConfig.writeSection("uptimeRobot", cfg);}catch{}
-    res.json({ success:true, status:cfg.status, endpoint, expected:"HTTP 200 and status OK", monitorId: cfg.monitorId||null, note: cfg.monitorId ? "Monitor configured. Use UptimeRobot dashboard to confirm UP/DOWN." : "API key verified (masked). Create monitor for the endpoint with 5m interval." });
-  } catch(e){ res.status(500).json({ success:false, error:"UPTIME_VERIFY_FAILED", message:e.message}); }
+    cfg.verifiedMonitor = { id: verified.id, url: verified.url, providerStatus: verified.status, interval: verified.interval || null };
+    runtimeConfig.writeSection("uptimeRobot", cfg);
+    res.json({ success:true, status:"VERIFIED", endpoint, monitor: cfg.verifiedMonitor, alertDeliveryVerified:false, note:"UptimeRobot confirmed this exact monitor and URL. Alert delivery still requires a test notification to the configured contact." });
+  } catch(e) {
+    const code = e?.code || "UPTIME_VERIFY_FAILED";
+    const status = code === "UPTIMEROBOT_MONITOR_NOT_FOUND" ? 404 : code === "UPTIMEROBOT_API_REJECTED" ? 502 : 503;
+    res.status(status).json({ success:false, status:"VERIFICATION FAILED", error:code, message:e.message });
+  }
 });
 
 // === EXTERNAL SERVICES: RESEND (Founder/Admin dashboard-configurable) ===

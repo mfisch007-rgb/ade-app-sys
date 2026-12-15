@@ -131,6 +131,8 @@ export class SystemReadinessCentre {
     venueRegistry = null,
     aviatorEngine = null,
     browser = null,
+    mediaEngine = null,
+    mediaAssetStore = null,
     eventBus = null,
     storageConfigured = false,
     now = () => new Date().toISOString()
@@ -147,6 +149,8 @@ export class SystemReadinessCentre {
     this.venueRegistry = venueRegistry;
     this.aviatorEngine = aviatorEngine;
     this.browser = browser;
+    this.mediaEngine = mediaEngine;
+    this.mediaAssetStore = mediaAssetStore;
     this.eventBus = eventBus;
     this.storageConfigured = Boolean(storageConfigured);
     this.now = now;
@@ -428,7 +432,49 @@ export class SystemReadinessCentre {
     const emailStatus = safe(() => this.emailConnector?.status?.() || null, null);
     const metrics = safe(() => this.eventBus?.getMetrics?.() || {}, {});
     const eventCount = Number(metrics.totalEvents ?? metrics.eventCount ?? 0);
+    const mediaProviders = safe(() => this.mediaEngine?.getProviderStatus?.() || [], []);
+    const configuredMediaProviders = mediaProviders.filter((provider) => provider.configured === true);
+    const mobileEnabled = String(this.env.ADE_WHATSAPP_MOBILE_ENABLED || "0") === "1";
+    const mobileSessions = safe(() => this.whatsappSessions?.list?.({ tenantScope }) || [], [])
+      .filter((session) => session?.connection === "MOBILE");
+    const mobileLive = mobileSessions.filter((session) => session?.state === "LIVE");
     return [
+      baseEntry({
+        id: "media.providers", category: "media", label: "Video and media generation providers",
+        whatItIs: "Canonical MediaEngine provider registry for video, image, audio and captions.",
+        whyItMatters: "A media request is not a generated asset; only a real provider response can be called live output.",
+        configured: configuredMediaProviders.length > 0, validated: false, optional: true,
+        externalActionRequired: configuredMediaProviders.length === 0,
+        ownerAction: configuredMediaProviders.length
+          ? "Run a genuine render, retrieve the resulting asset and verify provenance."
+          : "Connect an approved video/image/audio provider through the secure provider configuration path, then run a genuine generation test.",
+        status: configuredMediaProviders.length ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_CREDENTIALS,
+        evidence: { knownProviders: mediaProviders.length, configuredProviders: configuredMediaProviders.map((provider) => provider.id), liveRenderVerified: false },
+        lastCheckedAt: at
+      }),
+      baseEntry({
+        id: "media.durable_assets", category: "media", label: "Durable media assets",
+        whatItIs: "Private tenant-scoped Supabase object storage plus canonical ADE storage metadata.",
+        whyItMatters: "Uploaded media, versions and provenance must survive redeployment and remain isolated by tenant.",
+        configured: Boolean(this.mediaAssetStore && this.storageConfigured), validated: false, optional: true,
+        externalActionRequired: true,
+        ownerAction: "Upload a genuine test asset, read it back, verify version metadata, cross-tenant denial and persistence after redeployment.",
+        status: this.mediaAssetStore && this.storageConfigured ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_OWNER,
+        evidence: { assetStoreWired: Boolean(this.mediaAssetStore), privateBucketConfigured: Boolean(this.env.SUPABASE_URL), uploadReadbackVerified: false, redeploymentPersistenceVerified: false, tenantIsolationVerified: false },
+        lastCheckedAt: at
+      }),
+      baseEntry({
+        id: "messaging.linked_devices", category: "messaging", label: "Linked devices worker and pairing",
+        whatItIs: "Optional WhatsApp linked-device transport with QR/phone-code pairing and session recovery.",
+        whyItMatters: "Pairing state and authentication material must survive worker restarts; a serverless in-process socket is not a durable worker.",
+        configured: mobileEnabled, validated: false, optional: true, externalActionRequired: true,
+        ownerAction: mobileEnabled
+          ? "Run the dedicated persistent worker, complete real QR or phone-code pairing, then test reconnect, revocation and recovery."
+          : "Linked-device mode is disabled. Provision an approved persistent worker and enable it only after accepting the unofficial transport risk.",
+        status: mobileEnabled ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.OPTIONAL,
+        evidence: { enabled: mobileEnabled, sessions: mobileSessions.length, liveSessions: mobileLive.length, workerProcessVerified: false, pairingVerified: false, recoveryVerified: false },
+        lastCheckedAt: at
+      }),
       baseEntry({
         id: "trading.market_data",
         category: "trading",
