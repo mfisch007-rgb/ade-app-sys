@@ -86,6 +86,85 @@ test("theatre routes thread the caller's tenant into the engine", () => {
 });
 
 
+
+test("media object is deleted when initial metadata persistence fails", async () => {
+  const { MediaAssetStore } = await import("../src/media/MediaAssetStore.js");
+  const objects = new Map();
+  const store = {
+    async get() { return null; },
+    async set() { throw new Error("metadata unavailable"); },
+    async list() { return []; }
+  };
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith("/storage/v1/bucket/ade-media")) return new Response(null, { status: 200 });
+    if (url.includes("/storage/v1/object/ade-media/")) {
+      const path = decodeURIComponent(url.split("/storage/v1/object/ade-media/")[1]);
+      if (options.method === "POST") { objects.set(path, Buffer.from(options.body)); return new Response(null, { status: 200 }); }
+      if (options.method === "DELETE") { objects.delete(path); return new Response(null, { status: 200 }); }
+    }
+    throw new Error("Unexpected storage request: " + url);
+  };
+  const old = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY };
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "test-server-secret";
+  try {
+    const assets = new MediaAssetStore({ store, fetchImpl });
+    await assert.rejects(
+      assets.create({ tenantId: "org-a", name: "orphan.png", mimeType: "image/png", bytes: Buffer.from("payload") }),
+      (error) => error.code === "MEDIA_METADATA_WRITE_FAILED_OBJECT_REMOVED"
+    );
+    assert.equal(objects.size, 0);
+  } finally {
+    if (old.url === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = old.url;
+    if (old.key === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = old.key;
+  }
+});
+
+test("media version object is deleted when version metadata persistence fails", async () => {
+  const { MediaAssetStore } = await import("../src/media/MediaAssetStore.js");
+  const objects = new Map();
+  let writes = 0;
+  let metadata = null;
+  const store = {
+    async get() { return metadata ? structuredClone(metadata) : null; },
+    async set(_key, value) {
+      writes += 1;
+      if (writes === 2) throw new Error("metadata unavailable");
+      metadata = structuredClone(value);
+    },
+    async list() { return []; }
+  };
+  const fetchImpl = async (url, options = {}) => {
+    if (url.endsWith("/storage/v1/bucket/ade-media")) return new Response(null, { status: 200 });
+    if (url.includes("/storage/v1/object/ade-media/")) {
+      const path = decodeURIComponent(url.split("/storage/v1/object/ade-media/")[1]);
+      if (options.method === "POST") { objects.set(path, Buffer.from(options.body)); return new Response(null, { status: 200 }); }
+      if (options.method === "DELETE") { objects.delete(path); return new Response(null, { status: 200 }); }
+    }
+    if (url.includes("/storage/v1/object/authenticated/ade-media/")) {
+      const path = decodeURIComponent(url.split("/storage/v1/object/authenticated/ade-media/")[1]);
+      return new Response(objects.get(path) || null, { status: objects.has(path) ? 200 : 404 });
+    }
+    throw new Error("Unexpected storage request: " + url);
+  };
+  const old = { url: process.env.SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY };
+  process.env.SUPABASE_URL = "https://example.supabase.co";
+  process.env.SUPABASE_SECRET_KEY = "test-server-secret";
+  try {
+    const assets = new MediaAssetStore({ store, fetchImpl });
+    const first = await assets.create({ tenantId: "org-a", name: "version.png", mimeType: "image/png", bytes: Buffer.from("v1") });
+    await assert.rejects(
+      assets.addVersion(first.assetId, { tenantId: "org-a", bytes: Buffer.from("v2"), mimeType: "image/png" }),
+      (error) => error.code === "MEDIA_METADATA_WRITE_FAILED_OBJECT_REMOVED"
+    );
+    assert.equal(objects.size, 1);
+    assert.equal((await assets.history(first.assetId, { tenantId: "org-a" })).currentVersion, 1);
+  } finally {
+    if (old.url === undefined) delete process.env.SUPABASE_URL; else process.env.SUPABASE_URL = old.url;
+    if (old.key === undefined) delete process.env.SUPABASE_SECRET_KEY; else process.env.SUPABASE_SECRET_KEY = old.key;
+  }
+});
+
 test("media asset store persists binary object metadata and version history through canonical storage", async () => {
   const { MediaAssetStore } = await import("../src/media/MediaAssetStore.js");
   const values = new Map();
