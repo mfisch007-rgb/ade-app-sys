@@ -83,8 +83,10 @@ test("readiness only reports LIVE AND VERIFIED after a genuine live session", as
   assert.equal(awbuli.status, READINESS_STATUS.LIVE);
   assert.equal(awbuli.validated, true);
   assert.equal(awbuli.ownerAction, null);
-  assert.equal(readiness.overall.status, READINESS_STATUS.READY);
+  assert.equal(readiness.overall.status, READINESS_STATUS.VERIFICATION_REQUIRED);
   assert.equal(readiness.overall.liveVerifiedCount, 1);
+  assert.equal(readiness.entries.find((entry) => entry.id === "platform.storage").validated, false);
+  assert.equal(readiness.entries.find((entry) => entry.id === "security.authentication").validated, false);
 });
 
 test("readiness respects owner suspension and never resumes automatically", async () => {
@@ -120,4 +122,26 @@ test("readiness never leaks secret values", async () => {
   const serialized = JSON.stringify(readiness);
   assert.equal(serialized.includes("super-secret-token"), false);
   assert.equal(serialized.includes("super-secret-app-secret"), false);
+});
+
+test("configuration flags never substitute for production verification evidence", async () => {
+  const readiness = await centre().build({ tenantScope: "tenant-a" });
+  const byId = Object.fromEntries(readiness.entries.map((entry) => [entry.id, entry]));
+  for (const id of [
+    "platform.storage",
+    "security.authentication",
+    "email.notifications",
+    "deployment.domain_ssl",
+    "backups.recovery",
+    "queues.workers",
+    "monitoring.incident"
+  ]) {
+    assert.equal(byId[id].validated, false, id + " must not be validated by configuration alone");
+    assert.notEqual(byId[id].status, READINESS_STATUS.READY, id + " must not report READY without evidence");
+  }
+  assert.equal(byId["platform.storage"].evidence.liveCrudVerified, false);
+  assert.equal(byId["platform.storage"].evidence.redeploymentPersistenceVerified, false);
+  assert.equal(byId["email.notifications"].evidence.deliveryConfirmed, false);
+  assert.equal(byId["backups.recovery"].evidence.restoreDrillVerified, false);
+  assert.equal(byId["monitoring.incident"].evidence.alertDeliveryVerified, false);
 });
