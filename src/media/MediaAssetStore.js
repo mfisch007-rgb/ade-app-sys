@@ -81,6 +81,39 @@ export class MediaAssetStore {
     return Buffer.from(await response.arrayBuffer());
   }
 
+  async #deleteObject(path) {
+    await this.#ensureBucket();
+    const { url, key } = this.#config();
+    const response = await this.fetch(`${url}/storage/v1/object/${encodeURIComponent(this.bucket)}/${path.split("/").map(encodeURIComponent).join("/")}`, {
+      method: "DELETE",
+      headers: { apikey: key, Authorization: `Bearer ${key}` }
+    });
+    if (!response.ok && response.status !== 404) {
+      throw new Error(`MEDIA_OBJECT_DELETE_FAILED: HTTP ${response.status}`);
+    }
+    return true;
+  }
+
+  async #persistMetadataOrCleanup(path, metadata) {
+    try {
+      await this.store.set(metadata.key, metadata.value);
+    } catch (error) {
+      try {
+        await this.#deleteObject(path);
+      } catch (cleanupError) {
+        throw Object.assign(new Error("MEDIA_METADATA_WRITE_FAILED_OBJECT_CLEANUP_FAILED"), {
+          code: "MEDIA_METADATA_WRITE_FAILED_OBJECT_CLEANUP_FAILED",
+          cause: error,
+          cleanupError
+        });
+      }
+      throw Object.assign(new Error("MEDIA_METADATA_WRITE_FAILED_OBJECT_REMOVED"), {
+        code: "MEDIA_METADATA_WRITE_FAILED_OBJECT_REMOVED",
+        cause: error
+      });
+    }
+  }
+
   async create({ tenantId, name, mimeType, bytes, createdBy = null, description = "" } = {}) {
     const tenant = this.#tenant(tenantId);
     const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
@@ -101,7 +134,7 @@ export class MediaAssetStore {
       createdAt: now, updatedAt: now, currentVersion: 1,
       versions: [{ version: 1, versionId, objectPath, bytes: buffer.length, mimeType: mime, sha256: digest, createdAt: now, createdBy: createdBy || null }]
     };
-    await this.store.set(this.#metaKey(tenant, id), asset);
+    await this.#persistMetadataOrCleanup(objectPath, { key: this.#metaKey(tenant, id), value: asset });
     return this.#public(asset);
   }
 
@@ -152,7 +185,7 @@ export class MediaAssetStore {
     asset.bytes = buffer.length;
     asset.mimeType = mime;
     asset.updatedAt = now;
-    await this.store.set(this.#metaKey(tenant, asset.assetId), asset);
+    await this.#persistMetadataOrCleanup(objectPath, { key: this.#metaKey(tenant, asset.assetId), value: asset });
     return this.#public(asset);
   }
 
