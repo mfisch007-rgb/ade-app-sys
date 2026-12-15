@@ -199,20 +199,20 @@ export class SystemReadinessCentre {
         whatItIs: "Canonical storage provider for operational state.",
         whyItMatters: "Local ephemeral storage loses configuration and evidence on restart.",
         configured: this.storageConfigured,
-        validated: this.storageConfigured,
+        validated: false,
         mandatory: production,
         optional: !production,
         automaticallyConfigurable: false,
         externalActionRequired: !this.storageConfigured,
         ownerAction: this.storageConfigured
-          ? null
-          : "Set a durable storage provider and verify a write/read after restart.",
+          ? "Provider is configured, but live write/read/delete and persistence-after-redeployment evidence are still required."
+          : "Set a durable storage provider, then verify write/read/delete and persistence after redeployment.",
         status: this.storageConfigured
-          ? READINESS_STATUS.READY
+          ? READINESS_STATUS.VERIFICATION_REQUIRED
           : production
             ? READINESS_STATUS.WAITING_OWNER
             : READINESS_STATUS.OPTIONAL,
-        evidence: { provider: storageProvider, durable: this.storageConfigured },
+        evidence: { provider: storageProvider, configured: this.storageConfigured, liveCrudVerified: false, redeploymentPersistenceVerified: false },
         lastCheckedAt: at
       }),
       baseEntry({
@@ -222,19 +222,19 @@ export class SystemReadinessCentre {
         whatItIs: "Admin credential hash used by the existing authentication boundary.",
         whyItMatters: "L2 owner actions (provider enablement, readiness, configuration) must be protected.",
         configured: pinConfigured,
-        validated: pinConfigured,
+        validated: false,
         mandatory: production,
         optional: !production,
         externalActionRequired: !pinConfigured,
         ownerAction: pinConfigured
-          ? null
+          ? "Credential hash is present; complete a real authenticated session and protected-action authorization check."
           : "Set ADE_ADMIN_PIN_HASH (or the configured credential hash) server-side; never commit the value.",
         status: pinConfigured
-          ? READINESS_STATUS.READY
+          ? READINESS_STATUS.VERIFICATION_REQUIRED
           : production
             ? READINESS_STATUS.WAITING_OWNER
             : READINESS_STATUS.OPTIONAL,
-        evidence: { credentialHashConfigured: pinConfigured },
+        evidence: { credentialHashConfigured: pinConfigured, liveAuthenticationVerified: false, protectedAuthorizationVerified: false },
         lastCheckedAt: at
       })
     ];
@@ -516,12 +516,12 @@ export class SystemReadinessCentre {
         configured: Boolean(emailStatus?.configured),
         validated: false,
         optional: true,
-        externalActionRequired: !emailStatus?.configured,
+        externalActionRequired: true,
         ownerAction: emailStatus?.configured
-          ? "Send one genuine test email and confirm delivery before relying on notifications."
-          : "Set RESEND_API_KEY and EMAIL_SENDER server-side, then send one genuine test email.",
-        status: emailStatus?.configured ? READINESS_STATUS.READY : READINESS_STATUS.WAITING_CREDENTIALS,
-        evidence: emailStatus ? { provider: emailStatus.provider, configured: emailStatus.configured } : {},
+          ? "Credentials are present only. Send a genuine test message, obtain provider acceptance, and confirm delivery via webhook or provider event."
+          : "Set RESEND_API_KEY and EMAIL_SENDER server-side, then send a genuine test message and confirm delivery.",
+        status: emailStatus?.configured ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_CREDENTIALS,
+        evidence: emailStatus ? { provider: emailStatus.provider, configured: emailStatus.configured, providerAccepted: false, deliveryConfirmed: false } : {},
         lastCheckedAt: at
       }),
       baseEntry({
@@ -531,11 +531,11 @@ export class SystemReadinessCentre {
         whatItIs: "In-process event bus, workflow engine and offline queue engine.",
         whyItMatters: "Operational work must be queued without loss; external workers are optional.",
         configured: Boolean(this.eventBus),
-        validated: Boolean(this.eventBus),
+        validated: false,
         mandatory: true,
-        status: this.eventBus ? READINESS_STATUS.READY : READINESS_STATUS.WAITING_OWNER,
-        ownerAction: this.eventBus ? null : "Inspect kernel event bus boot; queue delivery is unavailable.",
-        evidence: { inProcess: Boolean(this.eventBus), eventCount },
+        status: this.eventBus ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_OWNER,
+        ownerAction: this.eventBus ? "Event bus is present; verify queue publish/consume acknowledgement and failure recovery." : "Inspect kernel event bus boot; queue delivery is unavailable.",
+        evidence: { inProcess: Boolean(this.eventBus), eventCount, queueDeliveryVerified: false },
         lastCheckedAt: at
       })
     ];
@@ -544,7 +544,7 @@ export class SystemReadinessCentre {
   _infrastructureEntries(tenantScope) {
     const at = this.now();
     const production = String(this.env.VERCEL_ENV || "").trim() === "production" || Boolean(this.env.VERCEL);
-    const backupVerified = String(this.env.ADE_BACKUP_VERIFIED || "").trim() === "1";
+    const backupVerified = false; // Environment flags are not restore-drill evidence.
     const deploymentUrl = String(this.env.VERCEL_PROJECT_PRODUCTION_URL || this.env.VERCEL_URL || "").trim() || null;
     return [
       baseEntry({
@@ -554,12 +554,12 @@ export class SystemReadinessCentre {
         whatItIs: "Production deployment and HTTPS termination.",
         whyItMatters: "Webhooks and owner access require a stable HTTPS endpoint.",
         configured: production,
-        validated: production,
+        validated: false,
         mandatory: production,
         optional: !production,
-        status: production ? READINESS_STATUS.READY : READINESS_STATUS.OPTIONAL,
-        ownerAction: production ? null : "Optional in local development. Deploy to the configured hosting environment for HTTPS.",
-        evidence: { production, deploymentUrl, provider: this.env.VERCEL ? "VERCEL" : null },
+        status: production ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.OPTIONAL,
+        ownerAction: production ? "Production environment detected; independently verify the production hostname, HTTPS certificate and renewal path." : "Optional in local development. Deploy to the configured hosting environment for HTTPS.",
+        evidence: { production, deploymentUrl, provider: this.env.VERCEL ? "VERCEL" : null, httpsVerified: false, certificateVerified: false },
         lastCheckedAt: at
       }),
       baseEntry({
@@ -568,20 +568,16 @@ export class SystemReadinessCentre {
         label: "Backups and recovery",
         whatItIs: "Provider-backed data backup and restore verification.",
         whyItMatters: "Configuration, sessions and audit evidence must survive failure.",
-        configured: backupVerified,
-        validated: backupVerified,
+        configured: Boolean(this.env.ADE_BACKUP_VERIFIED),
+        validated: false,
         mandatory: production,
         optional: !production,
         externalActionRequired: !backupVerified,
-        ownerAction: backupVerified
-          ? null
-          : "Confirm the hosting/database provider backup schedule and perform one restore drill; set ADE_BACKUP_VERIFIED=1 only after success.",
-        status: backupVerified
-          ? READINESS_STATUS.READY
-          : production
-            ? READINESS_STATUS.WAITING_OWNER
-            : READINESS_STATUS.OPTIONAL,
-        evidence: { backupVerified },
+        ownerAction: "Confirm provider backup schedule, capture a dated backup artifact, perform an isolated restore drill, and record independently verifiable evidence. ADE_BACKUP_VERIFIED alone is not proof.",
+        status: production
+          ? READINESS_STATUS.VERIFICATION_REQUIRED
+          : READINESS_STATUS.OPTIONAL,
+        evidence: { environmentFlagPresent: Boolean(this.env.ADE_BACKUP_VERIFIED), restoreDrillVerified: false },
         lastCheckedAt: at
       }),
       baseEntry({
@@ -594,9 +590,9 @@ export class SystemReadinessCentre {
         validated: false,
         optional: true,
         externalActionRequired: true,
-        ownerAction: "Optional. Connect an external uptime monitor and confirm one alert reaches the owner.",
-        status: this.eventBus ? READINESS_STATUS.READY : READINESS_STATUS.OPTIONAL,
-        evidence: { internalTelemetry: Boolean(this.eventBus) },
+        ownerAction: "Connect an external uptime monitor, verify its probe against the production URL, and confirm one test alert reaches the owner. Internal event-bus presence is not external monitoring.",
+        status: READINESS_STATUS.VERIFICATION_REQUIRED,
+        evidence: { internalTelemetry: Boolean(this.eventBus), externalMonitorVerified: false, alertDeliveryVerified: false },
         lastCheckedAt: at
       })
     ];
