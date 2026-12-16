@@ -92,9 +92,11 @@ export class PaymentService {
         entitlements: Object.fromEntries(this.entitlements),
         pending: Object.fromEntries(this._pending)
       });
+      if (typeof this.store.flush === "function") await this.store.flush();
       return;
     }
     this._persist();
+    if (typeof this.store?.flush === "function") await this.store.flush();
   }
   _audit(action, fields = {}) {
     try { this.eventBus?.publish?.("audit.log.created", { category: "PAYMENTS", action, at: nowIso(), ...fields }); } catch {}
@@ -322,6 +324,8 @@ export class PaymentService {
     const prepared = this.startPayment(args);
     const intent = this._pending.get(prepared.reference);
     try {
+      // Persist the server-owned intent before contacting the provider.
+      await this._persistAsync();
       const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
       Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
       await this._persistAsync();
