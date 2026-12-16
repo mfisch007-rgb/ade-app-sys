@@ -184,8 +184,19 @@ export class IdentityOnboarding {
     return (req, res, next) => {
       try {
         const header = req.get("authorization") || "";
-        if (!header.startsWith("Bearer ")) return res.status(401).json({ success: false, error: "Authentication required" });
-        const claims = this.verifySession(header.slice(7));
+        // Browser navigation cannot attach an Authorization header. Permit the
+        // existing HttpOnly ADE session cookie only for safe read methods.
+        // Unsafe methods still require an explicit Bearer token, preventing
+        // cookie-authenticated cross-site state changes (CSRF).
+        const method = String(req.method || "GET").toUpperCase();
+        const cookieToken = ["GET", "HEAD", "OPTIONS"].includes(method)
+          ? String(req.cookies?.ade_token || "")
+          : "";
+        const token = header.startsWith("Bearer ")
+          ? header.slice(7)
+          : (!header && cookieToken ? cookieToken : "");
+        if (!token) return res.status(401).json({ success: false, error: "Authentication required" });
+        const claims = this.verifySession(token);
         if (!this.authorize(claims, options)) return res.status(403).json({ success: false, error: "Insufficient authorization" });
         req.identity = claims;
         next();

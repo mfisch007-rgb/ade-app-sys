@@ -89,3 +89,69 @@ test("identity: forged tokens fail cryptographic verification", (t) => {
   const tampered = `${header}.${body}.${crypto.randomBytes(64).toString("base64url")}`;
   assert.throws(() => identity.verifySession(tampered), /verification failed/);
 });
+
+test("identity middleware accepts the existing ADE session cookie for safe read requests", () => {
+  const { identity } = freshIdentity();
+  const session = identity.issueSession({
+    subject: "admin",
+    tier: "COMMUNITY",
+    level: 2,
+    persona: "ADMIN",
+    edition: "COMMUNITY"
+  });
+  const req = {
+    method: "GET",
+    path: "/api/v1/email/status",
+    cookies: { ade_token: session.token },
+    get: () => ""
+  };
+  let statusCode = 200;
+  let responseBody = null;
+  let continued = false;
+  const res = {
+    status(code) { statusCode = code; return this; },
+    json(body) { responseBody = body; return this; }
+  };
+  identity.middleware({ level: 2 })(req, res, () => { continued = true; });
+  assert.equal(continued, true);
+  assert.equal(req.identity.sub, "admin");
+  assert.equal(statusCode, 200);
+  assert.equal(responseBody, null);
+});
+
+test("identity middleware never uses the ADE cookie for unsafe methods or to override a supplied bad Bearer token", () => {
+  const { identity } = freshIdentity();
+  const session = identity.issueSession({
+    subject: "admin",
+    tier: "COMMUNITY",
+    level: 2,
+    persona: "ADMIN",
+    edition: "COMMUNITY"
+  });
+  for (const req of [
+    {
+      method: "POST",
+      path: "/api/v1/email/send",
+      cookies: { ade_token: session.token },
+      get: () => ""
+    },
+    {
+      method: "GET",
+      path: "/api/v1/email/status",
+      cookies: { ade_token: session.token },
+      get: () => "Bearer invalid-token"
+    }
+  ]) {
+    let statusCode = 200;
+    let responseBody = null;
+    let continued = false;
+    const res = {
+      status(code) { statusCode = code; return this; },
+      json(body) { responseBody = body; return this; }
+    };
+    identity.middleware({ level: 2 })(req, res, () => { continued = true; });
+    assert.equal(continued, false);
+    assert.equal(statusCode, 401);
+    assert.ok(responseBody?.error);
+  }
+});
