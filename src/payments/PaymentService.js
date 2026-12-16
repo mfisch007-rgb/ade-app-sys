@@ -413,6 +413,20 @@ export class PaymentService {
     }
   }
 
+  /** Resolve webhook tenant from server-created checkout state, never query/body hints. */
+  tenantScopeForReference(reference) {
+    const ref = String(reference || "").trim();
+    if (!ref) return null;
+    const matches = new Set();
+    const intent = this._pending.get(ref);
+    if (intent?.tenantScope) matches.add(String(intent.tenantScope));
+    for (const [scope, entitlement] of this.entitlements) {
+      if (String(entitlement?.reference || "") === ref) matches.add(String(scope));
+    }
+    if (matches.size > 1) throw fail("PAYMENT_REFERENCE_TENANT_AMBIGUOUS");
+    return matches.size === 1 ? [...matches][0] : null;
+  }
+
   entitlementFor(tenantScope = "default") {
     if (tenantScope && typeof tenantScope === "object") {
       tenantScope = tenantScope.tenantScope || tenantScope.tenant || "default";

@@ -3571,7 +3571,8 @@ app.post('/api/v1/payments/start', hybridRateLimit, requireDurableStorage, (req,
 // double-credited because PaymentService only mutates on first verified
 // processing and the finance layer replays prior outcomes.
 app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req, res) => {
-  const tenantScope = String(req.query.tenant || req.body?.tenant || req.body?.data?.metadata?.tenant || "default").slice(0, 80);
+  const providerReference = String(req.body?.data?.reference || req.body?.data?.transaction_reference || "").trim();
+  const tenantScope = paymentService.tenantScopeForReference(providerReference) || "default";
   const actor = req.person?.username || req.identity?.subject || "provider:paystack";
   try {
     const rawBody = req.rawBody ?? JSON.stringify(req.body || {});
