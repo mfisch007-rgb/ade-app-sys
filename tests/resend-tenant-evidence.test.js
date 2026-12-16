@@ -21,3 +21,8 @@ test("Resend evidence deduplicates within tenant and migrates legacy array only 
   const duplicate = appendResendTenantEvidence(migrated.store, { id: "new", tenantId: "tenant-a" });
   assert.equal(duplicate.duplicate, true);
 });
+
+test("flat legacy arrays are never exposed before tenant attribution exists", () => {
+  assert.deepEqual(readResendTenantEvidence([{ id: "unscoped-old-event" }], "default_tenant"), []);
+  assert.deepEqual(readResendTenantEvidence([{ id: "unscoped-old-event" }], "tenant-a"), []);
+});

@@ -22,8 +22,10 @@ export function appendResendTenantEvidence(existing, evidence, limit = 1000) {
 
 export function readResendTenantEvidence(existing, tenantId, limit = 50) {
   const key = String(tenantId || "default_tenant").slice(0, 80);
+  // An old flat array has no trustworthy tenant attribution. Never show it
+  // to the default tenant (or any other tenant); append() retains it in quarantine.
   const rows = Array.isArray(existing)
-    ? (key === "default_tenant" ? existing : [])
+    ? []
     : Array.isArray(existing?.[key]) ? existing[key] : [];
   return rows.slice(-Math.max(1, Number(limit) || 50)).reverse();
 }
