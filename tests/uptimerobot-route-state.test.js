@@ -11,6 +11,7 @@ test("UptimeRobot configuration does not falsely advance lastVerified", () => {
   const route = source.slice(start, end);
   assert.doesNotMatch(route, /lastVerified\s*=/, "configuration is not verification");
   assert.match(route, /verificationInvalidated/);
+  assert.match(route, /if \(!k\) \{ if \(cur\.apiKey\) verificationInvalidated = true;/, "removing a key must invalidate prior verification");
   assert.match(route, /delete cur\.lastVerified/);
 });
 

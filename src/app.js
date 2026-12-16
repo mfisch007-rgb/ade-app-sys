@@ -4567,7 +4567,7 @@ app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2),
     let verificationInvalidated = false;
     if (apiKey!==undefined) {
       const k=String(apiKey||"").trim();
-      if (!k) { delete cur.apiKey; delete cur.masked; } else {
+      if (!k) { if (cur.apiKey) verificationInvalidated = true; delete cur.apiKey; delete cur.masked; } else {
         if (k.length<8) return res.status(400).json({ success:false, error:"API_KEY_REQUIRED" });
         if (k !== cur.apiKey) verificationInvalidated = true;
         cur.apiKey = k; // server-side only; never returned raw
