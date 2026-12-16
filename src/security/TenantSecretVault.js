@@ -6,6 +6,7 @@ export class TenantSecretVault {
   constructor({ store = null, env = process.env } = {}) {
     this.store = store;
     this.env = env;
+    this.ephemeral = new Map();
   }
 
   #key() {
@@ -22,6 +23,10 @@ export class TenantSecretVault {
     const id = String(name || "").trim().slice(0, 180);
     const secret = String(value || "");
     if (!id || !secret) throw new Error("TENANT_SECRET_INVALID");
+    if (String(this.env.NODE_ENV || "").toLowerCase() !== "production" && String(this.env.ADE_TENANT_SECRET_VAULT_KEY || "").length < 32) {
+      this.ephemeral.set(id, secret);
+      return true;
+    }
     if (!this.store || typeof this.store.readSection !== "function" || typeof this.store.writeSection !== "function") {
       const error = new Error("TENANT_SECRET_VAULT_STORAGE_UNAVAILABLE");
       error.code = "TENANT_SECRET_VAULT_STORAGE_UNAVAILABLE";
@@ -42,6 +47,7 @@ export class TenantSecretVault {
   getSecret(name) {
     const id = String(name || "").trim().slice(0, 180);
     if (!id) return null;
+    if (this.ephemeral.has(id)) return this.ephemeral.get(id);
     const section = this.store?.readSection?.(SECTION);
     const record = section && typeof section === "object" ? section[id] : null;
     if (!record) return this.env[id] || null;
