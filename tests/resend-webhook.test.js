@@ -33,6 +33,7 @@ test("Resend webhook evidence retains only event identity and delivery linkage",
   });
   assert.deepEqual(evidence, {
     id: "evt-hook-2",
+    tenantId: "__unassigned__",
     type: "email.delivered",
     emailId: "re_123",
     createdAt: "2026-12-15T00:00:00Z",
