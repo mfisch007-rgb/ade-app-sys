@@ -1,0 +1,57 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import ReplicateMediaProvider from "../src/media/ReplicateMediaProvider.js";
+
+function memoryStore() {
+  const data = new Map();
+  return { async set(k,v) { data.set(k, structuredClone(v)); }, async get(k,fallback=null) { return data.has(k) ? structuredClone(data.get(k)) : fallback; }, data };
+}
+function response(body, status=200, headers={}) {
+  return new Response(typeof body === "string" ? body : JSON.stringify(body), { status, headers });
+}
+
+test("Replicate submits a real image job and stores completed bytes in tenant-private asset storage", async () => {
+  const store = memoryStore(), calls = [], created = [];
+  const assetStore = { async create(input) { created.push(input); return { assetId: "asset-tenant-a-1", name: input.name, mimeType: input.mimeType, bytes: input.bytes.length }; } };
+  let predictionCalls = 0;
+  const fetchImpl = async (url, options={}) => {
+    calls.push({url,options});
+    if (url.includes("/models/")) return response({ id: "pred-123", status: "starting", urls: { get: "https://api.replicate.com/v1/predictions/pred-123" } });
+    if (url.includes("/predictions/pred-123")) return response({ id: "pred-123", status: "succeeded", output: "https://replicate.delivery/test/image.png" });
+    if (url === "https://replicate.delivery/test/image.png") return new Response(new Uint8Array([1,2,3,4]), { status: 200, headers: { "content-type": "image/png" } });
+    throw new Error("Unexpected URL " + url);
+  };
+  const provider = new ReplicateMediaProvider({ store, assetStore, fetchImpl, token: "r8_test", imageModel: "owner/image-model" });
+  const job = await provider.create({ tenantId: "tenant-a", type: "image", prompt: "An ADE operations dashboard" });
+  assert.equal(job.status, "STARTING");
+  assert.equal(calls[0].url, "https://api.replicate.com/v1/models/owner/image-model/predictions");
+  const completed = await provider.get({ tenantId: "tenant-a", jobId: job.id });
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.equal(completed.outputAvailable, true);
+  assert.equal(completed.asset.assetId, "asset-tenant-a-1");
+  assert.equal(created[0].tenantId, "tenant-a");
+  assert.equal(created[0].mimeType, "image/png");
+  assert.equal(calls[0].options.headers.Authorization, "Bearer r8_test");
+});
+
+test("Replicate jobs cannot be read across tenants", async () => {
+  const store = memoryStore();
+  const provider = new ReplicateMediaProvider({ store, assetStore: { create: async () => ({}) }, token: "r8_test", imageModel: "owner/image-model", fetchImpl: async () => response({id:"pred-a",status:"starting",urls:{get:"https://api.replicate.com/v1/predictions/pred-a"}}) });
+  const job = await provider.create({ tenantId: "tenant-a", type: "image", prompt: "Private tenant image" });
+  assert.equal(await provider.get({ tenantId: "tenant-b", jobId: job.id }), null);
+});
+
+test("Replicate output URLs outside the provider delivery host are rejected", async () => {
+  const store = memoryStore();
+  const provider = new ReplicateMediaProvider({
+    store, assetStore: { create: async () => ({}) }, token: "r8_test", imageModel: "owner/image-model",
+    fetchImpl: async (url) => url.includes("/models/") ? response({id:"pred-x",status:"starting",urls:{get:"https://api.replicate.com/v1/predictions/pred-x"}}) : response({id:"pred-x",status:"succeeded",output:"https://evil.example/image.png"})
+  });
+  const job = await provider.create({tenantId:"tenant-a",type:"image",prompt:"test"});
+  await assert.rejects(provider.get({tenantId:"tenant-a",jobId:job.id}), /MEDIA_PROVIDER_OUTPUT_HOST_REJECTED/);
+});
+
+test("Replicate fails closed when provider credentials or model selection are absent", async () => {
+  const provider = new ReplicateMediaProvider({ store: memoryStore(), assetStore: { create: async () => ({}) }, token: null, imageModel: null });
+  await assert.rejects(provider.create({tenantId:"tenant-a",type:"image",prompt:"test"}), /MEDIA_PROVIDER_CREDENTIALS_REQUIRED/);
+});
