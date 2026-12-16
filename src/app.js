@@ -3545,25 +3545,42 @@ app.get('/api/v1/payments/availability', (req, res) => {
   } catch (e) { res.status(500).json({ success: false, error: "PAYMENT_AVAILABILITY_FAILED" }); }
 });
 // Server-side payment start (enabled state only; secret never leaves server)
-app.post('/api/v1/payments/start', hybridRateLimit, requireDurableStorage, (req, res) => {
+app.post('/api/v1/payments/start', security.requireLevel(1), hybridRateLimit, requireDurableStorage, async (req, res) => {
   try {
     const body = req.body || {};
     const amountKobo = Number(body.amountKobo);
     const email = typeof body.email === "string" ? body.email.slice(0, 254) : "";
-    const tenantScope = "default";
+    const tenantScope = runtimeCommercialScope(req);
     const metadata = body.metadata && typeof body.metadata === "object" ? { ...body.metadata } : {};
     delete metadata.adminInitiated;
-    const out = paymentService.startPayment({
-      tenantScope,
-      amountKobo,
-      email,
+    delete metadata.tenant;
+    delete metadata.tenantScope;
+    const out = await paymentService.startPaymentAsync({
+      tenantScope, amountKobo, email,
       planCode: body.planCode ? String(body.planCode).slice(0, 120) : null,
       callbackUrl: body.callbackUrl ? String(body.callbackUrl).slice(0, 500) : null,
       metadata
     });
     res.status(201).json({ success: true, payment: out });
-  } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_START_FAILED", message: e.message }); }
+  } catch (e) {
+    const status = e.code === "PAYMENT_DISABLED" || e.code === "PAYMENT_CUSTOMER_BLOCKED" ? 403 :
+      e.code === "PAYSTACK_NOT_CONFIGURED" ? 503 : 400;
+    res.status(status).json({ success: false, error: e.code || "PAYMENT_START_FAILED", message: e.message });
+  }
 });
+app.post('/api/v1/payments/verify', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  try {
+    const payment = await paymentService.verifyTransactionAsync({
+      tenantScope: runtimeCommercialScope(req),
+      reference: String(req.body?.reference || "").trim()
+    });
+    res.json({ success: true, payment });
+  } catch (error) {
+    const status = error.code === "PAYMENT_INTENT_NOT_FOUND" ? 404 : 400;
+    res.status(status).json({ success: false, error: error.code || "PAYMENT_VERIFY_FAILED", message: error.message });
+  }
+});
+
 // Provider webhook — the ONLY entitlement-mutating path (signature-verified).
 // Financial-integrity hardening (additive): the event ALSO flows through the
 // canonical financial pipeline (verify -> normalize -> dedupe -> recon ->
@@ -3572,8 +3589,9 @@ app.post('/api/v1/payments/start', hybridRateLimit, requireDurableStorage, (req,
 // processing and the finance layer replays prior outcomes.
 app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req, res) => {
   const providerReference = String(req.body?.data?.reference || req.body?.data?.transaction_reference || "").trim();
-  const tenantScope = paymentService.tenantScopeForReference(providerReference) || "default";
-  const actor = req.person?.username || req.identity?.subject || "provider:paystack";
+  const tenantScope = paymentService.tenantScopeForReference(providerReference);
+  const actor = "provider:paystack";
+  if (!tenantScope) return res.status(404).json({ success: false, error: "PAYMENT_INTENT_NOT_FOUND" });
   try {
     const rawBody = req.rawBody ?? JSON.stringify(req.body || {});
     const signature = req.headers?.["x-paystack-signature"] || "";
