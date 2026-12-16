@@ -4562,17 +4562,27 @@ app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2),
   try {
     const { apiKey, monitorId, interval } = req.body||{};
     const cur = uptimeStore();
+    let verificationInvalidated = false;
     if (apiKey!==undefined) {
       const k=String(apiKey||"").trim();
       if (!k) { delete cur.apiKey; delete cur.masked; } else {
         if (k.length<8) return res.status(400).json({ success:false, error:"API_KEY_REQUIRED" });
-        cur.apiKey = k; // stored durably, never returned raw
+        if (k !== cur.apiKey) verificationInvalidated = true;
+        cur.apiKey = k; // server-side only; never returned raw
         cur.masked = k.slice(0,4)+"…"+k.slice(-4);
       }
     }
-    if (monitorId!==undefined) cur.monitorId = String(monitorId).trim()||null;
+    if (monitorId!==undefined) {
+      const nextMonitorId = String(monitorId).trim()||null;
+      if (nextMonitorId !== (cur.monitorId || null)) verificationInvalidated = true;
+      cur.monitorId = nextMonitorId;
+    }
     if (interval!==undefined) cur.interval = String(interval).trim()||"5m";
-    cur.lastVerified = new Date().toISOString();
+    if (verificationInvalidated) {
+      delete cur.lastVerified;
+      delete cur.verifiedMonitor;
+    }
+    cur.configuredAt = new Date().toISOString();
     cur.status = cur.monitorId ? "CONFIGURED" : (cur.apiKey ? "AUTHORIZATION REQUIRED" : "NOT CONFIGURED");
     runtimeConfig.writeSection("uptimeRobot", cur);
     try{ kernel?.eventBus?.publish("integrations.uptimerobot.configured", { monitorId:cur.monitorId||null, masked:cur.masked||null }); }catch{}
@@ -4589,7 +4599,8 @@ app.post('/api/v1/integrations/uptimerobot/verify', security.requireLevel(2), as
     cfg.status = "VERIFIED";
     cfg.lastVerified = new Date().toISOString();
     cfg.verifiedMonitor = { id: verified.id, url: verified.url, providerStatus: verified.status, interval: verified.interval || null };
-    runtimeConfig.writeSection("uptimeRobot", cfg);
+    await runtimeConfig.writeSectionAsync("uptimeRobot", cfg);
+    await runtimeConfig.flush();
     res.json({ success:true, status:"VERIFIED", endpoint, monitor: cfg.verifiedMonitor, alertDeliveryVerified:false, note:"UptimeRobot confirmed this exact monitor and URL. Alert delivery still requires a test notification to the configured contact." });
   } catch(e) {
     const code = e?.code || "UPTIME_VERIFY_FAILED";
