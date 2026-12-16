@@ -10,9 +10,11 @@ const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), "ade-gate5-"));
 const previousCwd = process.cwd();
 const previousCredentialStore = process.env.ADE_CREDENTIAL_STORE_FILE;
 const previousPinHash = process.env.ADE_ADMIN_PIN_HASH;
+const previousVaultKey = process.env.ADE_TENANT_SECRET_VAULT_KEY;
 process.chdir(sandbox);
 process.env.ADE_CREDENTIAL_STORE_FILE = path.join(sandbox, "admin-credential.json");
 delete process.env.ADE_ADMIN_PIN_HASH;
+process.env.ADE_TENANT_SECRET_VAULT_KEY = "gate5-test-only-vault-key-32-bytes-minimum";
 
 const { app, kernelReady, commercialEntitlement } = await import("../src/app.js");
 const { default: IdentityOnboarding } = await import("../src/kernel/IdentityOnboarding.js");
@@ -66,6 +68,8 @@ after(async () => {
   else process.env.ADE_CREDENTIAL_STORE_FILE = previousCredentialStore;
   if (previousPinHash === undefined) delete process.env.ADE_ADMIN_PIN_HASH;
   else process.env.ADE_ADMIN_PIN_HASH = previousPinHash;
+  if (previousVaultKey === undefined) delete process.env.ADE_TENANT_SECRET_VAULT_KEY;
+  else process.env.ADE_TENANT_SECRET_VAULT_KEY = previousVaultKey;
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
