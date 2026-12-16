@@ -44,6 +44,7 @@ import * as ObservatoryModule from "./observatory/RuntimeObservatory.js";
 import { CaseManager } from "./intelligence/CaseManager.js";
 import { UnifiedIntakeEngine } from "./intelligence/UnifiedIntakeEngine.js";
 import { ConnectionManager } from "./integrations/ConnectionManager.js";
+import { TenantSecretVault } from "./security/TenantSecretVault.js";
 import { ChannelRegistry } from "./integrations/ChannelRegistry.js";
 import { PartnerRegistry } from "./integrations/PartnerRegistry.js";
 import { RuntimeConfigStore } from "./admin/RuntimeConfigStore.js";
@@ -445,7 +446,7 @@ function requireDurableStorage(req,res,next){
   return next();
 }
 
-const secrets = { _m:new Map(), setSecret(k,v){this._m.set(k,v)}, getSecret(k){return this._m.get(k)||process.env[k]} };
+const secrets = new TenantSecretVault({ store: runtimeConfig });
 const connectionManager = new ConnectionManager({ secrets, store: runtimeConfig });
 const caseManager = new CaseManager({ eventBus: kernel?.eventBus, store: runtimeConfig });
 const intake = new UnifiedIntakeEngine({ caseManager, eventBus: kernel?.eventBus, connectionManager });
@@ -3510,11 +3511,12 @@ app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymen
   try { res.json({ success: true, payment: paymentService.status({ tenantScope: runtimeCommercialScope(req) }) }); }
   catch (e) { res.status(500).json({ success: false, error: "PAYMENT_STATUS_FAILED" }); }
 });
-app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-configure"), requireDurableStorage, (req, res) => {
+app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-configure"), requireDurableStorage, async (req, res) => {
   try {
     const out = paymentService.configure({ ...(req.body || {}), tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
+    await runtimeConfig.flush();
     res.json({ success: true, payment: out });
-  } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message }); }
+  } catch (e) { res.status(e.code === "TENANT_SECRET_VAULT_KEY_REQUIRED" ? 503 : 400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message }); }
 });
 app.post('/api/v1/admin/payments/verify', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-verify"), requireDurableStorage, (req, res) => {
   try {
