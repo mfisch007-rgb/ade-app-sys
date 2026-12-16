@@ -94,9 +94,14 @@ export class BusinessWhatsAppAdapter {
 
   _loadReceipts() {
     const empty = { processed: [], inbound: [], outbound: [], statuses: [] };
-    if (!this.store?.read) return empty;
+    if (!this.store) return empty;
     try {
-      const section = this.store.read(RECEIPTS_SECTION);
+      // RuntimeConfigStore.read() returns the whole document, not a section.
+      // Prefer its explicit section API so receipts rehydrate after restart.
+      const document = typeof this.store.read === "function" ? this.store.read() : null;
+      const section = typeof this.store.readSection === "function"
+        ? this.store.readSection(RECEIPTS_SECTION)
+        : document?.[RECEIPTS_SECTION] || null;
       if (!section || typeof section !== "object" || Array.isArray(section)) return empty;
       return {
         processed: Array.isArray(section.processed) ? section.processed.slice(-MAX_RECEIPTS) : [],
@@ -109,16 +114,25 @@ export class BusinessWhatsAppAdapter {
     }
   }
 
-  _persistReceipts() {
-    if (!this.store?.writeSection) return;
-    try {
-      this.store.writeSection(RECEIPTS_SECTION, {
-        processed: this.receipts.processed.slice(-MAX_RECEIPTS),
-        inbound: this.receipts.inbound.slice(-MAX_RECEIPTS),
-        outbound: this.receipts.outbound.slice(-MAX_RECEIPTS),
-        statuses: this.receipts.statuses.slice(-MAX_RECEIPTS)
-      });
-    } catch {}
+  async _persistReceipts() {
+    if (!this.store) throw fail("WHATSAPP_RECEIPT_STORAGE_UNAVAILABLE");
+    const value = {
+      processed: this.receipts.processed.slice(-MAX_RECEIPTS),
+      inbound: this.receipts.inbound.slice(-MAX_RECEIPTS),
+      outbound: this.receipts.outbound.slice(-MAX_RECEIPTS),
+      statuses: this.receipts.statuses.slice(-MAX_RECEIPTS)
+    };
+    if (typeof this.store.writeSectionAsync === "function") {
+      await this.store.writeSectionAsync(RECEIPTS_SECTION, value);
+      if (typeof this.store.flush === "function") await this.store.flush();
+      return true;
+    }
+    if (typeof this.store.writeSection === "function") {
+      this.store.writeSection(RECEIPTS_SECTION, value);
+      if (typeof this.store.flush === "function") await this.store.flush();
+      return true;
+    }
+    throw fail("WHATSAPP_RECEIPT_STORAGE_UNAVAILABLE");
   }
 
   async _request(method, pathname, { body = null, query = null } = {}) {
@@ -274,12 +288,23 @@ export class BusinessWhatsAppAdapter {
     });
     this.receipts.processed.push(`out:${providerMessageId}`);
     this.receipts.processed = this.receipts.processed.slice(-MAX_RECEIPTS);
-    this._persistReceipts();
+    let evidencePersisted = true;
+    let persistenceError = null;
+    try {
+      await this._persistReceipts();
+    } catch (error) {
+      // The provider already accepted this send. Do not make callers retry it
+      // blindly; report acceptance separately from failed local evidence.
+      evidencePersisted = false;
+      persistenceError = slice(error?.code || error?.message, 160) || "WHATSAPP_RECEIPT_PERSIST_FAILED";
+    }
     const status = this._latestStatus(providerMessageId);
     return {
       providerMessageId,
       ack: status ? { state: status.state, at: status.at } : { state: "ACCEPTED", at },
-      delivery: status ? { state: status.state, at: status.at } : null
+      delivery: status ? { state: status.state, at: status.at } : null,
+      evidencePersisted,
+      persistenceError
     };
   }
 
@@ -403,7 +428,7 @@ export class BusinessWhatsAppAdapter {
       }
     }
     this.receipts.processed = this.receipts.processed.slice(-MAX_RECEIPTS);
-    this._persistReceipts();
+    await this._persistReceipts();
     return { verified: true, phoneNumberId, messages, statuses };
   }
 
