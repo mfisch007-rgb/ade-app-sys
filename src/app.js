@@ -713,6 +713,7 @@ const systemReadiness = new SystemReadinessCentre({
   awbuliMessaging,
   paymentService,
   emailConnector,
+  emailEvidenceStore: runtimeConfig,
   venueRegistry,
   aviatorEngine,
   browser: personalBrowser,

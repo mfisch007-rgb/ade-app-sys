@@ -13,6 +13,7 @@
  */
 
 import { detectAwbuliProviderConfiguration, AWBULI_PROVIDER_ID } from "../awbuli/AwbuliProviderActivation.js";
+import { readResendTenantEvidence } from "../notification/ResendTenantEvidence.js";
 
 export const READINESS_STATUS = Object.freeze({
   READY: "READY",
@@ -128,6 +129,7 @@ export class SystemReadinessCentre {
     awbuliMessaging = null,
     paymentService = null,
     emailConnector = null,
+    emailEvidenceStore = null,
     venueRegistry = null,
     aviatorEngine = null,
     browser = null,
@@ -146,6 +148,7 @@ export class SystemReadinessCentre {
     this.awbuliMessaging = awbuliMessaging;
     this.paymentService = paymentService;
     this.emailConnector = emailConnector;
+    this.emailEvidenceStore = emailEvidenceStore;
     this.venueRegistry = venueRegistry;
     this.aviatorEngine = aviatorEngine;
     this.browser = browser;
@@ -430,6 +433,12 @@ export class SystemReadinessCentre {
     const aviator = safe(() => this.aviatorEngine?.getStatus?.() || null, null);
     const browserServerless = Boolean(this.browser?.serverless);
     const emailStatus = safe(() => this.emailConnector?.status?.() || null, null);
+    const emailEvidence = safe(() => readResendTenantEvidence(
+      this.emailEvidenceStore?.readSection?.("resendWebhookEvidence"),
+      tenantScope,
+      1000
+    ), []);
+    const deliveredEmailEvidence = emailEvidence.find((event) => event?.type === "email.delivered") || null;
     const metrics = safe(() => this.eventBus?.getMetrics?.() || {}, {});
     const eventCount = Number(metrics.totalEvents ?? metrics.eventCount ?? 0);
     const mediaProviders = safe(() => this.mediaEngine?.getProviderStatus?.() || [], []);
@@ -560,14 +569,24 @@ export class SystemReadinessCentre {
         whatItIs: "Resend transactional notification seam.",
         whyItMatters: "Invitations and alerts need a verified sender; absence must not block core operations.",
         configured: Boolean(emailStatus?.configured),
-        validated: false,
+        validated: Boolean(deliveredEmailEvidence),
         optional: true,
-        externalActionRequired: true,
-        ownerAction: emailStatus?.configured
-          ? "Credentials are present only. Send a genuine test message, obtain provider acceptance, and confirm delivery via webhook or provider event."
-          : "Set RESEND_API_KEY and EMAIL_SENDER server-side, then send a genuine test message and confirm delivery.",
-        status: emailStatus?.configured ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_CREDENTIALS,
-        evidence: emailStatus ? { provider: emailStatus.provider, configured: emailStatus.configured, providerAccepted: false, deliveryConfirmed: false } : {},
+        externalActionRequired: !deliveredEmailEvidence,
+        ownerAction: deliveredEmailEvidence
+          ? null
+          : emailStatus?.configured
+            ? "Credentials are present. Send a genuine message for this tenant and confirm its signed delivery event."
+            : "Set RESEND_API_KEY and EMAIL_SENDER server-side, then send a genuine test message and confirm delivery.",
+        status: deliveredEmailEvidence
+          ? READINESS_STATUS.READY
+          : emailStatus?.configured ? READINESS_STATUS.VERIFICATION_REQUIRED : READINESS_STATUS.WAITING_CREDENTIALS,
+        evidence: emailStatus ? {
+          provider: emailStatus.provider,
+          configured: emailStatus.configured,
+          providerAccepted: Boolean(deliveredEmailEvidence),
+          deliveryConfirmed: Boolean(deliveredEmailEvidence),
+          lastDeliveryAt: deliveredEmailEvidence?.receivedAt || null
+        } : { deliveryConfirmed: Boolean(deliveredEmailEvidence) },
         lastCheckedAt: at
       }),
       baseEntry({
