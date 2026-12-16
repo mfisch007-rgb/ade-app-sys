@@ -50,7 +50,7 @@ export function buildResendWebhookEvidence({ id, event, receivedAt = new Date().
   }
   const type = String(event.type || "").slice(0, 100);
   const data = event.data && typeof event.data === "object" ? event.data : {};
-  let tenantId = "default_tenant";
+  let tenantId = "__unassigned__";
   const encodedTenant = data.tags && typeof data.tags === "object" && !Array.isArray(data.tags)
     ? data.tags.ade_tenant
     : null;

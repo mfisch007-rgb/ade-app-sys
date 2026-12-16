@@ -6040,7 +6040,7 @@ app.post('/api/v1/email/webhook/resend', requireDurableStorage, async (req, res)
     return res.json({ success: true, recorded: true, eventId: evidence.id, emailId: evidence.emailId, type: evidence.type });
   } catch (error) {
     const code = error?.code || "RESEND_WEBHOOK_PROCESSING_FAILED";
-    const status = code === "RESEND_WEBHOOK_PAYLOAD_INVALID" ? 400 : 503;
+    const status = ["RESEND_WEBHOOK_PAYLOAD_INVALID", "RESEND_WEBHOOK_TENANT_INVALID"].includes(code) ? 400 : 503;
     return res.status(status).json({ success: false, error: code });
   }
 });

@@ -64,5 +64,5 @@ test("Resend webhook evidence assigns legacy untagged events only to the default
     id: "evt-legacy",
     event: { type: "email.delivered", data: { email_id: "re_legacy" } }
   });
-  assert.equal(evidence.tenantId, "default_tenant");
+  assert.equal(evidence.tenantId, "__unassigned__");
 });

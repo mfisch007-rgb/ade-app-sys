@@ -13,9 +13,10 @@ test("Resend evidence writes and reads are isolated by authenticated tenant", ()
 });
 
 test("Resend evidence deduplicates within tenant and migrates legacy array only to default tenant", () => {
-  const legacy = [{ id: "old", tenantId: "default_tenant" }];
+  const legacy = [{ id: "old" }];
   const migrated = appendResendTenantEvidence(legacy, { id: "new", tenantId: "tenant-a" });
-  assert.deepEqual(readResendTenantEvidence(migrated.store, "default_tenant").map((row) => row.id), ["old"]);
+  assert.deepEqual(readResendTenantEvidence(migrated.store, "default_tenant"), [], "unscoped legacy evidence must remain hidden");
+  assert.deepEqual(migrated.store.__unassigned__.map((row) => row.id), ["old"], "legacy evidence is retained in quarantine");
   assert.deepEqual(readResendTenantEvidence(migrated.store, "tenant-a").map((row) => row.id), ["new"]);
   const duplicate = appendResendTenantEvidence(migrated.store, { id: "new", tenantId: "tenant-a" });
   assert.equal(duplicate.duplicate, true);
