@@ -107,7 +107,7 @@ export class ResendEmailConnector {
     return true;
   }
 
-  async send({ to, subject, html, text, profile, from } = {}) {
+  async send({ to, subject, html, text, profile, from, tenantId } = {}) {
     this.#assertConfigured();
     const sender = from || (profile ? ResendEmailConnector.resolveProfile(profile) : this.sender);
     ResendEmailConnector.assertVerifiedSender(sender);
@@ -133,7 +133,13 @@ export class ResendEmailConnector {
           to: [to.trim()],
           subject: subject.trim(),
           ...(html ? { html } : {}),
-          ...(text ? { text } : {})
+          ...(text ? { text } : {}),
+          ...(tenantId ? {
+            tags: [{
+              name: "ade_tenant",
+              value: Buffer.from(String(tenantId).slice(0, 80), "utf8").toString("base64url")
+            }]
+          } : {})
         })
       });
     } catch (e) {

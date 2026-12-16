@@ -93,6 +93,7 @@ import { ICX_ROLES, ICX_CHANNELS, ICX_MESSAGE_TYPES } from "./kernel/ADE_ICX_Eng
 import { ProductNotificationEngine } from "./notification/ProductNotificationEngine.js";
 import { ResendEmailConnector } from "./notification/ResendEmailConnector.js";
 import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/ResendWebhookVerifier.js";
+import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
 import {
   registerProcartaCapability,
@@ -239,6 +240,13 @@ function runtimeCommercialScope(req) {
     req.tenantId ||
     resolveTenantId(req);
   return tenantForStore(resolved);
+}
+function runtimeAuthenticatedTenantId(req) {
+  const value = req.person?.tenantId ||
+    req.claims?.tenantId || req.claims?.tid ||
+    req.identity?.tenantId || req.identity?.tid ||
+    req.identity?.metadata?.tenantId || req.identity?.metadata?.tid || "";
+  return String(value || "default_tenant").trim().slice(0, 80) || "default_tenant";
 }
 function runtimeAccountId(req) {
   const value = req.person?.id ||
@@ -5996,7 +6004,7 @@ app.post('/api/v1/email/send', security.requireLevel(2), async (req, res) => {
       to: typeof to === "string" ? to.trim() : to,
       subject: typeof subject === "string" ? subject.slice(0, 200) : subject
     });
-    const result = await emailConnector.send({ to, subject, html, text, profile, from });
+    const result = await emailConnector.send({ to, subject, html, text, profile, from, tenantId: runtimeAuthenticatedTenantId(req) });
     logEvent('EMAIL', `Resend delivery ${result.id || "accepted"} to ${result.to} (event ${internal.eventId})`);
     res.json({ success: true, delivery: result, internalEventId: internal.eventId });
   } catch (error) {
@@ -6022,11 +6030,11 @@ app.post('/api/v1/email/webhook/resend', requireDurableStorage, async (req, res)
   try {
     const evidence = buildResendWebhookEvidence({ id, event: req.body });
     const existing = await runtimeConfig.readSectionStrictAsync("resendWebhookEvidence");
-    const rows = Array.isArray(existing) ? existing : [];
-    if (rows.some((row) => row?.id === evidence.id)) {
+    const partition = appendResendTenantEvidence(existing, evidence, 1000);
+    if (partition.duplicate) {
       return res.json({ success: true, duplicate: true, eventId: evidence.id });
     }
-    await runtimeConfig.writeSectionAsync("resendWebhookEvidence", [...rows, evidence].slice(-1000));
+    await runtimeConfig.writeSectionAsync("resendWebhookEvidence", partition.store);
     await runtimeConfig.flush();
     try { kernel?.eventBus?.publish?.("email.delivery.webhook.accepted", { eventId: evidence.id, emailId: evidence.emailId, type: evidence.type }); } catch {}
     return res.json({ success: true, recorded: true, eventId: evidence.id, emailId: evidence.emailId, type: evidence.type });
@@ -6040,7 +6048,7 @@ app.post('/api/v1/email/webhook/resend', requireDurableStorage, async (req, res)
 app.get('/api/v1/email/webhook/evidence', security.requireLevel(2), async (req, res) => {
   try {
     const rows = await runtimeConfig.readSectionStrictAsync("resendWebhookEvidence");
-    const events = (Array.isArray(rows) ? rows : []).slice(-50).reverse();
+    const events = readResendTenantEvidence(rows, runtimeAuthenticatedTenantId(req), 50);
     res.set("Cache-Control", "no-store");
     res.json({ success: true, count: events.length, events });
   } catch {

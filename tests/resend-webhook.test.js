@@ -48,3 +48,21 @@ test("Resend webhook evidence rejects malformed provider payloads", () => {
     (error) => error.code === "RESEND_WEBHOOK_PAYLOAD_INVALID"
   );
 });
+
+test("Resend webhook evidence decodes the ADE tenant tag without storing recipient data", () => {
+  const tenantId = "tenant_acme_42";
+  const encoded = Buffer.from(tenantId, "utf8").toString("base64url");
+  const evidence = buildResendWebhookEvidence({
+    id: "evt-tenant",
+    event: { type: "email.delivered", data: { email_id: "re_tenant", tags: { ade_tenant: encoded } } }
+  });
+  assert.equal(evidence.tenantId, tenantId);
+});
+
+test("Resend webhook evidence assigns legacy untagged events only to the default tenant", () => {
+  const evidence = buildResendWebhookEvidence({
+    id: "evt-legacy",
+    event: { type: "email.delivered", data: { email_id: "re_legacy" } }
+  });
+  assert.equal(evidence.tenantId, "default_tenant");
+});

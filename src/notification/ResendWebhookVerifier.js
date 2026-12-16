@@ -50,6 +50,24 @@ export function buildResendWebhookEvidence({ id, event, receivedAt = new Date().
   }
   const type = String(event.type || "").slice(0, 100);
   const data = event.data && typeof event.data === "object" ? event.data : {};
+  let tenantId = "default_tenant";
+  const encodedTenant = data.tags && typeof data.tags === "object" && !Array.isArray(data.tags)
+    ? data.tags.ade_tenant
+    : null;
+  if (encodedTenant !== undefined && encodedTenant !== null && encodedTenant !== "") {
+    try {
+      const encoded = String(encodedTenant);
+      const decoded = Buffer.from(encoded, "base64url").toString("utf8");
+      if (!decoded || decoded.length > 80 || Buffer.from(decoded, "utf8").toString("base64url") !== encoded) {
+        throw new Error("invalid tenant tag");
+      }
+      tenantId = decoded;
+    } catch {
+      const error = new Error("RESEND_WEBHOOK_TENANT_INVALID");
+      error.code = "RESEND_WEBHOOK_TENANT_INVALID";
+      throw error;
+    }
+  }
   if (!type || !data.email_id) {
     const error = new Error("RESEND_WEBHOOK_PAYLOAD_INVALID");
     error.code = "RESEND_WEBHOOK_PAYLOAD_INVALID";
@@ -57,6 +75,7 @@ export function buildResendWebhookEvidence({ id, event, receivedAt = new Date().
   }
   return Object.freeze({
     id: String(id).slice(0, 200),
+    tenantId,
     type,
     emailId: String(data.email_id).slice(0, 200),
     createdAt: event.created_at ? String(event.created_at).slice(0, 80) : null,
