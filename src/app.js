@@ -4590,17 +4590,31 @@ app.post('/api/v1/integrations/uptimerobot/verify', security.requireLevel(2), as
   }
 });
 
-// === EXTERNAL SERVICES: RESEND (Founder/Admin dashboard-configurable) ===
-app.get('/api/v1/email/status', security.requireLevel(2), (req,res)=>{
-  try{
-    const stored = (()=>{ try{ return runtimeConfig.readSection?.("resend") || runtimeConfig.read()?.resend || null; }catch{ return null; }})();
+// === EXTERNAL SERVICES: RESEND STATUS (single canonical, Admin-authorized route) ===
+// Keep both response aliases during migration: existing Founder/Admin consumers
+// read either status.status or email.status. This is not Founder-only;
+// the existing level-2 authorization policy remains the enforcement boundary.
+app.get('/api/v1/email/status', security.requireLevel(2), (req, res) => {
+  try {
+    const stored = (() => {
+      try { return runtimeConfig.readSection?.("resend") || runtimeConfig.read()?.resend || null; }
+      catch { return null; }
+    })();
     const base = emailConnector.status();
-    // If dashboard stored config exists, merge truthfully (ENV remains authoritative, dashboard supplements)
-    if (stored?.apiKeyMasked) {
-      return res.json({ success:true, status:{ ...base, dashboardConfigured:true, dashboardMasked: stored.apiKeyMasked, note: base.configured ? "Resend is CONFIGURED (ENV + dashboard masked). Production VERIFIED." : "Resend API key stored via dashboard (masked). Production will use ENV when present." }});
-    }
-    res.json({ success:true, status: base });
-  } catch(e){ res.status(500).json({ success:false, error:"EMAIL_STATUS_FAILED", message:e.message}); }
+    const payload = stored?.apiKeyMasked
+      ? {
+          ...base,
+          dashboardConfigured: true,
+          dashboardMasked: stored.apiKeyMasked,
+          note: base.configured
+            ? "Resend is configured from the server environment; dashboard credential presence is masked."
+            : "A dashboard credential is stored; the active sender still requires server environment configuration."
+        }
+      : base;
+    res.json({ success: true, status: payload, email: payload });
+  } catch (error) {
+    res.status(500).json({ success: false, error: "EMAIL_STATUS_FAILED", message: error.message });
+  }
 });
 app.post('/api/v1/email/configure', security.requireLevel(2), requireDurableStorage, (req,res)=>{
   try{
@@ -5972,20 +5986,7 @@ app.get('/api/v1/notifications/recent', async (req, res) => {
   }
 });
 
-// === TRANSACTIONAL EMAIL (Resend, canonical) ==============================
-// Status is safe to expose (never includes the key). Dashboard supplements ENV.
-app.get('/api/v1/email/status', security.requireLevel(2), (req, res) => {
-  try {
-    const stored = (()=>{ try{ return runtimeConfig.readSection?.("resend") || runtimeConfig.read()?.resend || null; }catch{ return null; }})();
-    const base = emailConnector.status();
-    if (stored?.apiKeyMasked) {
-      return res.json({ success: true, email: { ...base, dashboardConfigured:true, dashboardMasked: stored.apiKeyMasked, status: base } });
-    }
-    res.json({ success: true, email: base });
-  } catch (error) {
-    res.status(500).json({ success: false, error: "EMAIL_STATUS_FAILED", message: error.message });
-  }
-});
+// Status route is registered once above; the response retains both legacy aliases.
 
 app.post('/api/v1/email/send', security.requireLevel(2), async (req, res) => {
   try {
