@@ -31,11 +31,12 @@ const SECTION = "paymentService";
 const VALID_STATES = Object.freeze(["DISABLED", "TEST", "LIVE"]);
 
 export class PaymentService {
-  constructor({ store = null, secrets = null, eventBus = null, editionPolicy = null } = {}) {
+  constructor({ store = null, secrets = null, eventBus = null, editionPolicy = null, fetchImpl = globalThis.fetch } = {}) {
     this.store = store;
     this.secrets = secrets;
     this.eventBus = eventBus;
     this.editionPolicy = editionPolicy || null;
+    this.fetchImpl = fetchImpl;
     this.tenants = new Map();
     this.entitlements = new Map(); // tenantScope -> { plan, ... }
     this._pending = new Map(); // reference -> checkout intent
@@ -304,6 +305,48 @@ export class PaymentService {
       checkoutUrl: null,
       accessCode: null
     };
+  }
+
+  /** Resolve a payment reference to its server-owned tenant; never trust webhook metadata. */
+  tenantScopeForReference(reference) {
+    const intent = this._pending.get(String(reference || "").trim());
+    return intent?.tenantScope ? String(intent.tenantScope) : null;
+  }
+
+  async startPaymentAsync(args = {}) {
+    this._assertHydrated();
+    const scope = String(args.tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+    const prepared = this.startPayment(args);
+    const intent = this._pending.get(prepared.reference);
+    try {
+      const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
+      Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
+      await this._persistAsync();
+      return { ...prepared, ...initialized, amountKobo: prepared.amountKobo, email: prepared.email, planCode: prepared.planCode };
+    } catch (error) {
+      intent.status = "INITIALIZATION_FAILED"; intent.providerContacted = true;
+      intent.lastError = String(error?.code || error?.message || "PAYSTACK_INITIALIZATION_FAILED").slice(0, 180);
+      try { await this._persistAsync(); } catch {}
+      throw error;
+    }
+  }
+
+  async verifyTransactionAsync({ tenantScope = "default", reference = "" } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const intent = this._pending.get(String(reference || ""));
+    if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_INTENT_NOT_FOUND");
+    const cfg = this._config(scope);
+    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+    const result = await provider.verifyTransactionRemote({ reference });
+    const tx = result.transaction;
+    if (String(tx.status || "").toLowerCase() === "success" && Number(tx.amount) !== Number(intent.amountKobo)) throw fail("PAYMENT_AMOUNT_MISMATCH");
+    if (String(tx.status || "").toLowerCase() === "success" && tx.currency && String(tx.currency).toUpperCase() !== "NGN") throw fail("PAYMENT_CURRENCY_MISMATCH");
+    return { verified: true, provider: "PAYSTACK", reference: String(tx.reference), status: String(tx.status || "unknown").toUpperCase(), amountKobo: Number(tx.amount || 0), currency: String(tx.currency || "NGN").toUpperCase(), paidAt: tx.paid_at || null, customerEmail: tx.customer?.email || null, entitlementApplied: false, note: "Provider verification confirmed; entitlements remain controlled by the signed webhook pipeline." };
   }
 
   /**
