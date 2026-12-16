@@ -323,15 +323,17 @@ export class PaymentService {
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
     const prepared = this.startPayment(args);
     const intent = this._pending.get(prepared.reference);
+    let providerAttempted = false;
     try {
       // Persist the server-owned intent before contacting the provider.
       await this._persistAsync();
+      providerAttempted = true;
       const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
       Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
       await this._persistAsync();
       return { ...prepared, ...initialized, amountKobo: prepared.amountKobo, email: prepared.email, planCode: prepared.planCode };
     } catch (error) {
-      intent.status = "INITIALIZATION_FAILED"; intent.providerContacted = true;
+      intent.status = providerAttempted ? "INITIALIZATION_FAILED" : "PERSISTENCE_FAILED"; intent.providerContacted = providerAttempted;
       intent.lastError = String(error?.code || error?.message || "PAYSTACK_INITIALIZATION_FAILED").slice(0, 180);
       try { await this._persistAsync(); } catch {}
       throw error;
