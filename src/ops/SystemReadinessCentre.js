@@ -426,18 +426,20 @@ export class SystemReadinessCentre {
     ];
   }
 
-  _productEntries(tenantScope) {
+  async _productEntries(tenantScope) {
     const at = this.now();
     const venues = safe(() => this.venueRegistry?.list?.() || [], []);
     const venueCount = Array.isArray(venues) ? venues.length : 0;
     const aviator = safe(() => this.aviatorEngine?.getStatus?.() || null, null);
     const browserServerless = Boolean(this.browser?.serverless);
     const emailStatus = safe(() => this.emailConnector?.status?.() || null, null);
-    const emailEvidence = safe(() => readResendTenantEvidence(
-      this.emailEvidenceStore?.readSection?.("resendWebhookEvidence"),
-      tenantScope,
-      1000
-    ), []);
+    const evidenceSection = await safeAsync(async () => {
+      if (typeof this.emailEvidenceStore?.readSectionStrictAsync === "function") {
+        return await this.emailEvidenceStore.readSectionStrictAsync("resendWebhookEvidence");
+      }
+      return this.emailEvidenceStore?.readSection?.("resendWebhookEvidence");
+    }, null);
+    const emailEvidence = readResendTenantEvidence(evidenceSection, tenantScope, 1000);
     const deliveredEmailEvidence = emailEvidence.find((event) => event?.type === "email.delivered") || null;
     const metrics = safe(() => this.eventBus?.getMetrics?.() || {}, {});
     const eventCount = Number(metrics.totalEvents ?? metrics.eventCount ?? 0);
@@ -669,7 +671,7 @@ export class SystemReadinessCentre {
       ...this._platformEntries(scope),
       ...this._commerceEntries(scope),
       ...(await this._messagingEntries(scope)),
-      ...this._productEntries(scope),
+      ...(await this._productEntries(scope)),
       ...this._infrastructureEntries(scope)
     ];
     return {
