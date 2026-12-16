@@ -21,6 +21,6 @@ test("TenantSecretVault persists only authenticated ciphertext and decrypts for 
 });
 
 test("TenantSecretVault refuses plaintext persistence without a dedicated encryption key", () => {
-  const vault = new TenantSecretVault({ store: store(), env: {} });
+  const vault = new TenantSecretVault({ store: store(), env: { NODE_ENV: "production" } });
   assert.throws(() => vault.setSecret("ADE_PAYSTACK_tenant-a", "sk_test_sensitive"), /TENANT_SECRET_VAULT_KEY_REQUIRED/);
 });
