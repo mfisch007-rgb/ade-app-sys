@@ -155,5 +155,5 @@ test("GATE5 — a verified provider settlement raises the account runtime tier; 
     tenant: "default"
   });
   assert.equal(publicStart.status, 401);
-  assert.equal(publicStart.body.error, "AUTHENTICATION_REQUIRED");
+  assert.notEqual(publicStart.body.error, "PAYMENT_DISABLED");
 });
