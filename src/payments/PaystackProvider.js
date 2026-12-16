@@ -46,11 +46,12 @@ const FAILING_EVENTS = Object.freeze(["charge.failed", "invoice.payment_failed",
 const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "refund.processed", "chargeback", "transfer.reversed"]);
 
 export class PaystackProvider extends PaymentProvider {
-  constructor({ environment = "TEST", secretKey = null, publicKey = null, planMappings = {} } = {}) {
+  constructor({ environment = "TEST", secretKey = null, publicKey = null, planMappings = {}, fetchImpl = globalThis.fetch } = {}) {
     super({ providerId: "PAYSTACK", environment });
     this._secretKey = secretKey ? String(secretKey) : null;
     this._publicKey = publicKey ? String(publicKey) : null;
     this.planMappings = { ...(planMappings || {}) };
+    this.fetch = fetchImpl;
   }
 
   static keyMatchesEnvironment(secretKey, environment) {
@@ -100,6 +101,29 @@ export class PaystackProvider extends PaymentProvider {
     };
   }
 
+  async initializePaymentRemote({ amountKobo, email, reference, planCode = null, callbackUrl = null, metadata = {}, currency = "NGN", channels = null } = {}) {
+    if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    const amount = Number(amountKobo);
+    if (!Number.isInteger(amount) || amount <= 0) throw fail("PAYMENT_AMOUNT_INVALID");
+    if (!email || !String(email).includes("@")) throw fail("PAYMENT_EMAIL_REQUIRED");
+    if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED");
+    const payload = { email: String(email).slice(0, 200), amount, currency: String(currency || "NGN").toUpperCase(), reference: String(reference).slice(0, 120), ...(callbackUrl ? { callback_url: String(callbackUrl).slice(0, 500) } : {}), ...(planCode ? { plan: String(planCode).slice(0, 120) } : {}), ...(Array.isArray(channels) && channels.length ? { channels: channels.map((x) => String(x).slice(0, 40)).slice(0, 12) } : {}), metadata: JSON.stringify(metadata && typeof metadata === "object" ? metadata : {}) };
+    const response = await this.fetch("https://api.paystack.co/transaction/initialize", { method: "POST", headers: { Authorization: "Bearer " + this._secretKey, "Content-Type": "application/json", Accept: "application/json" }, body: JSON.stringify(payload) });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== true || !result?.data?.authorization_url || !result?.data?.reference) throw fail("PAYSTACK_INITIALIZATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+    if (String(result.data.reference) !== String(reference)) throw fail("PAYSTACK_REFERENCE_MISMATCH");
+    return { provider: "PAYSTACK", environment: this.environment, live: this.environment === "LIVE", reference: String(result.data.reference), checkoutUrl: String(result.data.authorization_url), accessCode: result.data.access_code ? String(result.data.access_code) : null, providerContacted: true, status: "INITIALIZED" };
+  }
+
+  async verifyTransactionRemote({ reference = "" } = {}) {
+    if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    if (!reference) throw fail("PAYSTACK_REFERENCE_REQUIRED");
+    const response = await this.fetch("https://api.paystack.co/transaction/verify/" + encodeURIComponent(String(reference)), { method: "GET", headers: { Authorization: "Bearer " + this._secretKey, Accept: "application/json" } });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== true || !result?.data) throw fail("PAYSTACK_TRANSACTION_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+    if (String(result.data.reference || "") !== String(reference)) throw fail("PAYSTACK_REFERENCE_MISMATCH");
+    return { provider: "PAYSTACK", environment: this.environment, verified: true, transaction: result.data };
+  }
   /** Authenticate + classify an inbound webhook. Raw body required. */
   verifyWebhook({ rawBody = "", signature = "", event = null } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
