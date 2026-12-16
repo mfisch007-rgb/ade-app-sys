@@ -3538,6 +3538,18 @@ app.post('/api/v1/admin/payments/customer-facing', security.requireLevel(2), req
   } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_CUSTOMER_FAILED", message: e.message }); }
 });
 // Customer-facing availability gate (public; truthful; never leaks secrets)
+app.get('/api/v1/account/payments/availability', security.requireLevel(1), (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    res.json({ success: true, ...paymentService.availability({
+      tenantScope,
+      customerTier: req.query.tier || "COMMUNITY",
+      upgradeRequired: String(req.query.upgrade || "") === "1"
+    }) });
+  } catch {
+    res.status(500).json({ success: false, error: "PAYMENT_AVAILABILITY_FAILED" });
+  }
+});
 app.get('/api/v1/payments/availability', (req, res) => {
   try {
     // Public availability is intentionally fixed to the public tenant; a
