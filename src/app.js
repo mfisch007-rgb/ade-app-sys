@@ -5847,7 +5847,7 @@ app.get('/api/v1/admin/storage/probe', security.requireLevel(2), requireDurableS
     res.json({
       success: true, tenantScope,
       currentBuildCommit: process.env.VERCEL_GIT_COMMIT_SHA || null,
-      currentDeploymentId: process.env.VERCEL_DEPLOYMENT_ID || null,
+      currentDeploymentId: process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || null,
       pending: probe.pending[0] || null,
       evidence: evidenceSection?.[tenantScope] || null
     });
