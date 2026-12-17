@@ -125,3 +125,24 @@ test("default_tenant media assets resolve credentials through the canonical defa
   assert.equal(polled.status, "FAILED");
   assert.ok(auth.every((value) => value === "Bearer r8_default_tenant"));
 });
+
+
+test("Replicate WebM video output keeps its true extension and MIME type", async () => {
+  const created = [];
+  const provider = new ReplicateMediaProvider({
+    store: memoryStore(),
+    assetStore: { async create(input) { created.push(input); return { assetId: "asset-webm", name: input.name, mimeType: input.mimeType }; } },
+    token: "r8_test", videoModel: "owner/video-model",
+    fetchImpl: async (url) => {
+      if (url.includes("/models/")) return response({ id: "pred-webm", status: "starting", urls: { get: "https://api.replicate.com/v1/predictions/pred-webm" } });
+      if (url.includes("/predictions/pred-webm")) return response({ id: "pred-webm", status: "succeeded", output: "https://replicate.delivery/test/video.webm" });
+      if (url === "https://replicate.delivery/test/video.webm") return new Response(new Uint8Array([1,2,3,4]), { status: 200, headers: { "content-type": "video/webm" } });
+      throw new Error("Unexpected URL " + url);
+    }
+  });
+  const job = await provider.create({ tenantId: "tenant-video", type: "video", prompt: "A real WebM video" });
+  const completed = await provider.get({ tenantId: "tenant-video", jobId: job.id });
+  assert.equal(completed.outputAvailable, true);
+  assert.equal(completed.asset.mimeType, "video/webm");
+  assert.match(created[0].name, /\.webm$/);
+});
