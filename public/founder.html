@@ -408,7 +408,7 @@ function App(){
  const [features,setFeatures]=useState([]);
  const [settings,setSettings]=useState(null);
  const [procartaPricing,setProcartaPricing]=useState(null);
- const [procartaPriceForm,setProcartaPriceForm]=useState({service:'maps',tier:'small',amount:'150000'});
+ const [procartaPriceForm,setProcartaPriceForm]=useState({service:'maps',tier:'small',amount:'150000',industry:'Logistics / Supply Chain',multiplier:'1.20'});
  const [procartaPriceBusy,setProcartaPriceBusy]=useState(false);
  const [recoveryStatus,setRecoveryStatus]=useState(null);
 
@@ -1685,7 +1685,15 @@ const promoteBtn=(function(){const i=AUTHORITY_ROLES.indexOf(p.role);const next=
        h('button',{className:'btn primary',disabled:procartaPriceBusy||!procartaPricing?.success,onClick:async()=>{const amount=Number(procartaPriceForm.amount);if(!Number.isSafeInteger(amount)||amount<1000||amount>100000000){notify('Enter a valid whole NGN amount');return}setProcartaPriceBusy(true);try{await api('/api/v1/admin/procarta/pricing',{method:'PATCH',body:JSON.stringify({pricing:{[procartaPriceForm.service]:{[procartaPriceForm.tier]:amount}}})});setProcartaPricing(await api('/api/v1/admin/procarta/pricing'));notify('PROCARTA pricing rule saved and audited')}catch(e){notify(e.message)}finally{setProcartaPriceBusy(false)}}},procartaPriceBusy?'SAVING…':'SAVE PRICE RULE'),
        h('button',{className:'btn sm',disabled:procartaPriceBusy||!procartaPricing?.success,onClick:async()=>{if(!confirm('Reset this service/tier to the recovered ADE default?'))return;setProcartaPriceBusy(true);try{await api('/api/v1/admin/procarta/pricing/override',{method:'DELETE',body:JSON.stringify({kind:'price',service:procartaPriceForm.service,tier:procartaPriceForm.tier})});setProcartaPricing(await api('/api/v1/admin/procarta/pricing'));notify('Pricing override removed; canonical default restored')}catch(e){notify(e.message)}finally{setProcartaPriceBusy(false)}}},'RESET TO ADE DEFAULT')
       ),
-      h('p',{style:{fontSize:10,color:'var(--muted)'}},'Industry multipliers are editable in Admin → Settings → PROCARTA pricing governance. VAT and FX remain protected by their tax/source verification gates.')
+      h('div',{className:'formRow',style:{marginTop:10}},
+       h('label',{className:'fieldLabel'},'INDUSTRY'),
+       h('select',{className:'formInput',value:procartaPriceForm.industry,onChange:e=>setProcartaPriceForm(v=>({...v,industry:e.target.value}))},Object.keys(procartaPricing?.multipliers||{}).map(v=>h('option',{key:v,value:v},v))),
+       h('label',{className:'fieldLabel'},'MULTIPLIER'),
+       h('input',{className:'formInput',type:'number',min:1,max:3,step:0.01,value:procartaPriceForm.multiplier,onChange:e=>setProcartaPriceForm(v=>({...v,multiplier:e.target.value}))}),
+       h('button',{className:'btn sm',disabled:procartaPriceBusy||!procartaPricing?.success,onClick:async()=>{const value=Number(procartaPriceForm.multiplier);if(!Number.isFinite(value)||value<1||value>3){notify('Multiplier must be 1.00 to 3.00');return}setProcartaPriceBusy(true);try{await api('/api/v1/admin/procarta/pricing',{method:'PATCH',body:JSON.stringify({multipliers:{[procartaPriceForm.industry]:value}})});setProcartaPricing(await api('/api/v1/admin/procarta/pricing'));notify('Industry multiplier saved and audited')}catch(e){notify(e.message)}finally{setProcartaPriceBusy(false)}}},'SAVE MULTIPLIER'),
+       h('button',{className:'btn sm',disabled:procartaPriceBusy||!procartaPricing?.success,onClick:async()=>{if(!confirm('Reset '+procartaPriceForm.industry+' to ADE canonical multiplier?'))return;setProcartaPriceBusy(true);try{await api('/api/v1/admin/procarta/pricing/override',{method:'DELETE',body:JSON.stringify({kind:'multiplier',industry:procartaPriceForm.industry})});setProcartaPricing(await api('/api/v1/admin/procarta/pricing'));notify('Industry multiplier reset to ADE default')}catch(e){notify(e.message)}finally{setProcartaPriceBusy(false)}}},'RESET MULTIPLIER')
+      ),
+      h('p',{style:{fontSize:10,color:'var(--muted)'}},'VAT remains protected by statutory tax-treatment rules. FX remains NGN-only until a verified live source is configured.')
      )
     ),
     h('div',{style:{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(280px,1fr))',gap:12}},
