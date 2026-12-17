@@ -6202,7 +6202,7 @@ app.post('/api/v1/email/send', security.requireLevel(2), async (req, res) => {
       to: typeof to === "string" ? to.trim() : to,
       subject: typeof subject === "string" ? subject.slice(0, 200) : subject
     });
-    const result = await emailConnector.send({ to, subject, html, text, profile, from, tenantId: runtimeAuthenticatedTenantId(req) });
+    const result = await emailConnector.send({ to, subject, html, text, profile, from, tenantId: runtimeCommercialScope(req) });
     logEvent('EMAIL', `Resend delivery ${result.id || "accepted"} to ${result.to} (event ${internal.eventId})`);
     res.json({ success: true, delivery: result, internalEventId: internal.eventId });
   } catch (error) {
