@@ -4585,28 +4585,51 @@ app.post('/api/v1/ai/providers/:provider/verify', security.requireLevel(2), (req
 });
 
 // === EXTERNAL SERVICES: UPTIMEROBOT (Founder/Admin dashboard-configurable) ===
-function uptimeStore() { try { const s = runtimeConfig.readSection?.("uptimeRobot") || runtimeConfig.read()?.uptimeRobot || {}; return s && typeof s==="object"?s:{}; } catch { return {}; } }
-app.get('/api/v1/integrations/uptimerobot/status', security.requireLevel(2), (req,res)=>{
+async function uptimeStore() {
+  const stored = (() => { try { return runtimeConfig.readSection?.("uptimeRobot") || runtimeConfig.read()?.uptimeRobot || {}; } catch { return {}; } })();
+  const cfg = stored && typeof stored === "object" ? { ...stored } : {};
+  // Migrate any historical plaintext key once into the encrypted tenant vault.
+  if (cfg.apiKey) {
+    const legacyKey = String(cfg.apiKey);
+    secrets.setSecret("ADE_UPTIMEROBOT_platform", legacyKey);
+    cfg.masked = cfg.masked || (legacyKey.slice(0,4) + "…" + legacyKey.slice(-4));
+    delete cfg.apiKey;
+    await runtimeConfig.writeSectionAsync("uptimeRobot", cfg);
+    await runtimeConfig.flush();
+  }
+  return cfg;
+}
+function uptimeApiKey() {
+  try { return secrets.getSecret("ADE_UPTIMEROBOT_platform"); }
+  catch (error) { throw error; }
+}
+app.get('/api/v1/integrations/uptimerobot/status', security.requireLevel(2), async (req,res)=>{
   try {
-    const cfg = uptimeStore();
+    const cfg = await uptimeStore();
+    const apiKey = uptimeApiKey();
     const endpoint = "https://ade-apex-community.vercel.app/api/v1/health";
     const expected = "HTTP 200 and response status OK";
-    if (!cfg.apiKey && !cfg.monitorId) return res.json({ success:true, configured:false, status:"NOT CONFIGURED", endpoint, expected, note:"No monitor configured. Use AUTHORIZE or CREATE/UPDATE monitor.", authRequired:true });
-    if (cfg.apiKey && !cfg.monitorId) return res.json({ success:true, configured:true, status:"AUTHORIZATION REQUIRED", endpoint, expected, monitorId:null, note:"API key stored (masked). Click VERIFY CONNECTION to discover/create monitor.", authRequired:false, masked: cfg.masked||null });
-    return res.json({ success:true, configured:true, status: cfg.status||"CONFIGURED", endpoint, expected, monitorId: cfg.monitorId||null, interval: cfg.interval||"5m", lastVerified: cfg.lastVerified||null, masked: cfg.masked||null });
-  } catch(e){ res.status(500).json({ success:false, error:"UPTIME_STATUS_FAILED", message:e.message}); }
+    if (!apiKey && !cfg.monitorId) return res.json({ success:true, configured:false, status:"NOT CONFIGURED", endpoint, expected, note:"No monitor configured. Use AUTHORIZE or CREATE/UPDATE monitor.", authRequired:true });
+    if (apiKey && !cfg.monitorId) return res.json({ success:true, configured:true, status:"AUTHORIZATION REQUIRED", endpoint, expected, monitorId:null, note:"API key stored encrypted (masked). Save the production monitor ID, then verify.", authRequired:false, masked: cfg.masked||null });
+    return res.json({ success:true, configured:Boolean(apiKey), status: cfg.status||"CONFIGURED", endpoint, expected, monitorId: cfg.monitorId||null, interval: cfg.interval||"5m", lastVerified: cfg.lastVerified||null, masked: cfg.masked||null, credentialStorage:"ENCRYPTED_TENANT_VAULT" });
+  } catch(e){ res.status(503).json({ success:false, error:e.code||"UPTIME_STATUS_FAILED", message:e.message}); }
 });
-app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2), requireDurableStorage, (req,res)=>{
+app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2), requireDurableStorage, async (req,res)=>{
   try {
     const { apiKey, monitorId, interval } = req.body||{};
-    const cur = uptimeStore();
+    const cur = await uptimeStore();
+    const previousKey = uptimeApiKey();
     let verificationInvalidated = false;
     if (apiKey!==undefined) {
       const k=String(apiKey||"").trim();
-      if (!k) { if (cur.apiKey) verificationInvalidated = true; delete cur.apiKey; delete cur.masked; } else {
+      if (!k) {
+        if (previousKey) verificationInvalidated = true;
+        secrets.deleteSecret("ADE_UPTIMEROBOT_platform");
+        delete cur.masked;
+      } else {
         if (k.length<8) return res.status(400).json({ success:false, error:"API_KEY_REQUIRED" });
-        if (k !== cur.apiKey) verificationInvalidated = true;
-        cur.apiKey = k; // server-side only; never returned raw
+        if (k !== previousKey) verificationInvalidated = true;
+        secrets.setSecret("ADE_UPTIMEROBOT_platform", k);
         cur.masked = k.slice(0,4)+"…"+k.slice(-4);
       }
     }
@@ -4620,26 +4643,30 @@ app.post('/api/v1/integrations/uptimerobot/configure', security.requireLevel(2),
       delete cur.lastVerified;
       delete cur.verifiedMonitor;
     }
+    delete cur.apiKey;
     cur.configuredAt = new Date().toISOString();
-    cur.status = cur.monitorId ? "CONFIGURED" : (cur.apiKey ? "AUTHORIZATION REQUIRED" : "NOT CONFIGURED");
-    runtimeConfig.writeSection("uptimeRobot", cur);
+    cur.status = uptimeApiKey() && cur.monitorId ? "CONFIGURED" : (uptimeApiKey() ? "AUTHORIZATION REQUIRED" : "NOT CONFIGURED");
+    await runtimeConfig.writeSectionAsync("uptimeRobot", cur);
+    await runtimeConfig.flush();
     try{ kernel?.eventBus?.publish("integrations.uptimerobot.configured", { monitorId:cur.monitorId||null, masked:cur.masked||null }); }catch{}
-    res.json({ success:true, status:cur.status, monitorId:cur.monitorId||null, masked:cur.masked||null, endpoint:"https://ade-apex-community.vercel.app/api/v1/health" });
-  } catch(e){ res.status(500).json({ success:false, error:"UPTIME_CONFIGURE_FAILED", message:e.message}); }
+    res.json({ success:true, status:cur.status, monitorId:cur.monitorId||null, masked:cur.masked||null, endpoint:"https://ade-apex-community.vercel.app/api/v1/health", credentialStorage:"ENCRYPTED_TENANT_VAULT" });
+  } catch(e){ res.status(503).json({ success:false, error:e.code||"UPTIME_CONFIGURE_FAILED", message:e.message}); }
 });
 app.post('/api/v1/integrations/uptimerobot/verify', security.requireLevel(2), async (req,res)=>{
   try {
-    const cfg = uptimeStore();
+    const cfg = await uptimeStore();
+    const apiKey = uptimeApiKey();
     const endpoint = "https://ade-apex-community.vercel.app/api/v1/health";
-    if (!cfg.apiKey) return res.status(400).json({ success:false, status:"AUTHORIZATION REQUIRED", endpoint, note:"Store UptimeRobot API key via AUTHORIZE first." });
+    if (!apiKey) return res.status(400).json({ success:false, status:"AUTHORIZATION REQUIRED", endpoint, note:"Store UptimeRobot API key via AUTHORIZE first." });
     if (!cfg.monitorId) return res.status(409).json({ success:false, status:"MONITOR REQUIRED", endpoint, note:"Create the production monitor in UptimeRobot and save its monitor ID before verification." });
-    const verified = await verifyUptimeRobotMonitor({ apiKey: cfg.apiKey, monitorId: cfg.monitorId, endpoint });
+    const verified = await verifyUptimeRobotMonitor({ apiKey, monitorId: cfg.monitorId, endpoint });
     cfg.status = "VERIFIED";
     cfg.lastVerified = new Date().toISOString();
     cfg.verifiedMonitor = { id: verified.id, url: verified.url, providerStatus: verified.status, interval: verified.interval || null };
+    delete cfg.apiKey;
     await runtimeConfig.writeSectionAsync("uptimeRobot", cfg);
     await runtimeConfig.flush();
-    res.json({ success:true, status:"VERIFIED", endpoint, monitor: cfg.verifiedMonitor, alertDeliveryVerified:false, note:"UptimeRobot confirmed this exact monitor and URL. Alert delivery still requires a test notification to the configured contact." });
+    res.json({ success:true, status:"VERIFIED", endpoint, monitor: cfg.verifiedMonitor, alertDeliveryVerified:false, credentialStorage:"ENCRYPTED_TENANT_VAULT", note:"UptimeRobot confirmed this exact monitor and URL. Alert delivery still requires a test notification to the configured contact." });
   } catch(e) {
     const code = e?.code || "UPTIME_VERIFY_FAILED";
     const status = code === "UPTIMEROBOT_MONITOR_NOT_FOUND" ? 404 : code === "UPTIMEROBOT_API_REJECTED" ? 502 : 503;
