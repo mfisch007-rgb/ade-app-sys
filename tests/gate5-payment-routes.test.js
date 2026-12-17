@@ -169,3 +169,16 @@ test("GATE5 — a verified provider settlement raises the account runtime tier; 
   assert.equal(publicStart.status, 401);
   assert.notEqual(publicStart.body.error, "PAYMENT_DISABLED");
 });
+
+
+test("GATE5 — external media rendering requires explicit usage-charge confirmation", async () => {
+  const token = tokenFor({ level: 2, pinVerified: true });
+  const result = await call("POST", "/api/v1/media/render", {
+    provider: "REPLICATE",
+    type: "image",
+    prompt: "A tenant campaign image"
+  }, token);
+  assert.equal(result.status, 409);
+  assert.equal(result.body.error, "MEDIA_PROVIDER_COST_CONFIRMATION_REQUIRED");
+  assert.equal(result.body.cost, "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY");
+});
