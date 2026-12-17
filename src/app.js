@@ -743,6 +743,7 @@ const systemReadiness = new SystemReadinessCentre({
   mediaAssetStore,
   storageConfigured: (() => { try { return isDurableOperational(); } catch { return false; } })(),
   storageProbeEvidenceStore: runtimeConfig,
+  recoveryEvidenceStore: runtimeConfig,
   eventBus: kernel?.eventBus
 });
 const engagementOrchestrator = new EngagementOrchestrator({
@@ -6325,8 +6326,17 @@ app.post('/api/v1/admin/recovery/snapshot', security.requireLevel(3), requireDur
 app.post('/api/v1/admin/recovery/:id/restore-drill', security.requireLevel(3), requireDurableStorage, async (req, res) => {
   try {
     const result = await durableRecoveryManager.verifyAndRestoreDrill(req.params.id);
-    try { kernel?.eventBus?.publish?.("audit.log.created",{category:"SYSTEM_RECOVERY",action:"ISOLATED_RESTORE_DRILL_PASSED",actor:_govActor(req),snapshotId:result.id,at:new Date().toISOString(),restoredEntries:result.restoredEntries}); } catch {}
-    res.json({success:true,restoreDrill:result});
+    const scope = _govTenant(req) || "system";
+    const evidence = await runtimeConfig.readSectionStrictAsync("recoveryEvidence") || {};
+    evidence[scope] = {
+      snapshotEncrypted:true, recoveryDestinationSeparate:true, isolatedRestoreVerified:true,
+      productionSourceModified:false, snapshotId:result.id, checksum:result.checksum,
+      restoredEntries:result.restoredEntries, at:new Date().toISOString(), actor:_govActor(req)
+    };
+    await runtimeConfig.writeSectionAsync("recoveryEvidence", evidence);
+    await runtimeConfig.flush?.();
+    try { kernel?.eventBus?.publish?.("audit.log.created",{category:"SYSTEM_RECOVERY",action:"ISOLATED_RESTORE_DRILL_PASSED",actor:_govActor(req),tenantScope:scope,snapshotId:result.id,at:evidence[scope].at,restoredEntries:result.restoredEntries}); } catch {}
+    res.json({success:true,restoreDrill:result,evidenceRecorded:true});
   } catch (error) { res.status(409).json({success:false,error:error.code||error.message||"RECOVERY_RESTORE_DRILL_FAILED"}); }
 });
 app.delete('/api/v1/admin/recovery/:id', security.requireLevel(3), requireDurableStorage, async (req, res) => {

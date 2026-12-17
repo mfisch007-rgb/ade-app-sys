@@ -618,7 +618,25 @@ export class SystemReadinessCentre {
   _infrastructureEntries(tenantScope) {
     const at = this.now();
     const production = String(this.env.VERCEL_ENV || "").trim() === "production" || Boolean(this.env.VERCEL);
-    const backupVerified = false; // Environment flags are not restore-drill evidence.
+    const recoverySection = safe(() => this.recoveryEvidenceStore?.readSection?.("recoveryEvidence"), {});
+    const recoveryEvidence = recoverySection?.[tenantScope] || null;
+    const evidenceAt = Date.parse(recoveryEvidence?.at || "");
+    const checkedAt = Date.parse(at);
+    const backupEvidenceFresh = Number.isFinite(evidenceAt) && Number.isFinite(checkedAt) && checkedAt >= evidenceAt && (checkedAt - evidenceAt) <= 30 * 24 * 60 * 60 * 1000;
+    const backupVerified = Boolean(
+      backupEvidenceFresh &&
+      recoveryEvidence?.snapshotEncrypted === true &&
+      recoveryEvidence?.recoveryDestinationSeparate === true &&
+      recoveryEvidence?.isolatedRestoreVerified === true &&
+      recoveryEvidence?.productionSourceModified === false &&
+      recoveryEvidence?.restoredEntries >= 0
+    );
+    const recoveryConfigured = Boolean(
+      this.env.ADE_RECOVERY_SUPABASE_URL &&
+      this.env.ADE_RECOVERY_SUPABASE_SECRET_KEY &&
+      this.env.ADE_RECOVERY_STORAGE_TABLE &&
+      this.env.ADE_TENANT_SECRET_VAULT_KEY
+    );
     const deploymentUrl = String(this.env.VERCEL_PROJECT_PRODUCTION_URL || this.env.VERCEL_URL || "").trim() || null;
     return [
       baseEntry({
@@ -642,16 +660,32 @@ export class SystemReadinessCentre {
         label: "Backups and recovery",
         whatItIs: "Provider-backed data backup and restore verification.",
         whyItMatters: "Configuration, sessions and audit evidence must survive failure.",
-        configured: Boolean(this.env.ADE_BACKUP_VERIFIED),
-        validated: false,
+        configured: recoveryConfigured,
+        validated: backupVerified,
         mandatory: production,
         optional: !production,
         externalActionRequired: !backupVerified,
-        ownerAction: "Confirm provider backup schedule, capture a dated backup artifact, perform an isolated restore drill, and record independently verifiable evidence. ADE_BACKUP_VERIFIED alone is not proof.",
-        status: production
-          ? READINESS_STATUS.VERIFICATION_REQUIRED
-          : READINESS_STATUS.OPTIONAL,
-        evidence: { environmentFlagPresent: Boolean(this.env.ADE_BACKUP_VERIFIED), restoreDrillVerified: false },
+        ownerAction: backupVerified
+          ? null
+          : recoveryConfigured
+            ? "Run a fresh encrypted cross-project snapshot and isolated restore drill in Founder/Admin → Recovery."
+            : "Create a separate Supabase recovery project, configure ADE_RECOVERY_* and the existing vault encryption key, then run the encrypted snapshot and isolated restore drill.",
+        status: backupVerified
+          ? READINESS_STATUS.LIVE
+          : production
+            ? READINESS_STATUS.VERIFICATION_REQUIRED
+            : READINESS_STATUS.OPTIONAL,
+        evidence: {
+          recoveryDestinationConfigured: recoveryConfigured,
+          restoreDrillVerified: backupVerified,
+          isolatedRestoreVerified: Boolean(recoveryEvidence?.isolatedRestoreVerified),
+          snapshotEncrypted: Boolean(recoveryEvidence?.snapshotEncrypted),
+          snapshotId: recoveryEvidence?.snapshotId || null,
+          checksum: recoveryEvidence?.checksum || null,
+          restoredEntries: Number(recoveryEvidence?.restoredEntries || 0),
+          evidenceAt: recoveryEvidence?.at || null,
+          evidenceFreshForDays: 30
+        },
         lastCheckedAt: at
       }),
       baseEntry({
