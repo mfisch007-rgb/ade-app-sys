@@ -15,3 +15,16 @@ test("Resend status has one canonical registration and preserves both consumer a
   assert.match(handler, /status:\s*payload/, "preserve the status response alias");
   assert.match(handler, /email:\s*payload/, "preserve the email response alias");
 });
+
+
+test("Resend dashboard credentials use the encrypted tenant vault and are never marked verified by configuration", () => {
+  const start = source.indexOf("app.post('/api/v1/email/configure'");
+  const end = source.indexOf("\\n});", start);
+  assert.ok(start >= 0 && end > start);
+  const route = source.slice(start, end);
+  assert.match(route, /secrets\.setSecret\("ADE_RESEND_" \+ tenantScope, k\)/);
+  assert.match(route, /delete cur\.apiKey/);
+  assert.match(route, /delete cur\.lastVerified/);
+  assert.match(route, /verified:false/);
+  assert.match(route, /credentialStorage:"ENCRYPTED_TENANT_VAULT"/);
+});
