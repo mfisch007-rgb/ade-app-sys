@@ -28,7 +28,7 @@ test("UptimeRobot successful API verification awaits durable persistence", () =>
 
 test("UptimeRobot raw API keys are not stored in the runtime configuration section", () => {
   const start = source.indexOf("app.post('/api/v1/integrations/uptimerobot/configure'");
-  const end = source.indexOf("\\n});", start);
+  const end = source.indexOf("\n});", start);
   const route = source.slice(start, end);
   assert.match(route, /secrets\.setSecret\("ADE_UPTIMEROBOT_platform"/);
   assert.match(route, /delete cur\.apiKey/);
