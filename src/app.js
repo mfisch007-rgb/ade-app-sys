@@ -707,7 +707,7 @@ const notificationEngine = new ProductNotificationEngine({ eventBus: kernel?.eve
 // Canonical server-side transactional email path (Resend via existing
 // notification architecture). Single instance; server routes only; the key
 // is never exposed to client bundles or logs.
-const emailConnector = new ResendEmailConnector();
+const emailConnector = new ResendEmailConnector({ secrets });
 const systemReadiness = new SystemReadinessCentre({
   env: process.env,
   editionPolicy,
@@ -4700,7 +4700,7 @@ app.get('/api/v1/email/status', security.requireLevel(2), async (req, res) => {
   try {
     const tenantScope = runtimeCommercialScope(req);
     const stored = await resendDashboardConfig(tenantScope);
-    const base = emailConnector.status();
+    const base = emailConnector.status({ tenantId: tenantScope });
     const payload = stored?.apiKeyMasked
       ? {
           ...base,
