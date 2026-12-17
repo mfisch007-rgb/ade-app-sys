@@ -16,6 +16,13 @@ process.env.ADE_CREDENTIAL_STORE_FILE = path.join(sandbox, "admin-credential.jso
 delete process.env.ADE_ADMIN_PIN_HASH;
 process.env.ADE_TENANT_SECRET_VAULT_KEY = "gate5-test-only-vault-key-32-bytes-minimum";
 
+const originalFetch = globalThis.fetch;
+globalThis.fetch = async (url, options) => {
+  if (String(url).startsWith("https://api.paystack.co/bank?")) {
+    return new Response(JSON.stringify({ status: true, data: [{ name: "Test Bank" }] }), { status: 200 });
+  }
+  return originalFetch(url, options);
+};
 const { app, kernelReady, commercialEntitlement } = await import("../src/app.js");
 const { default: IdentityOnboarding } = await import("../src/kernel/IdentityOnboarding.js");
 
@@ -70,6 +77,7 @@ after(async () => {
   else process.env.ADE_ADMIN_PIN_HASH = previousPinHash;
   if (previousVaultKey === undefined) delete process.env.ADE_TENANT_SECRET_VAULT_KEY;
   else process.env.ADE_TENANT_SECRET_VAULT_KEY = previousVaultKey;
+  globalThis.fetch = originalFetch;
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
