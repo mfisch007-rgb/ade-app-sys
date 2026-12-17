@@ -42,7 +42,8 @@ export class ResendEmailConnector {
   constructor({ apiKey = process.env.RESEND_API_KEY, sender = resolveSender(), fetchImpl = globalThis.fetch, secrets = null } = {}) {
     this.apiKey = apiKey || null;
     this.sender = sender;
-    this.fetchImpl = fetchImpl;\n    this.secrets = secrets;
+    this.fetchImpl = fetchImpl;
+    this.secrets = secrets;
   }
 
   #tenant(tenantId) {
@@ -94,8 +95,8 @@ export class ResendEmailConnector {
     };
   }
 
-  #assertConfigured() {
-    const err = this.configurationError();
+  #assertConfigured(tenantId) {
+    const err = this.configurationError({ tenantId });
     if (err) throw err;
   }
 
@@ -124,7 +125,8 @@ export class ResendEmailConnector {
 
   async send({ to, subject, html, text, profile, from, tenantId } = {}) {
     this.#assertConfigured(tenantId);
-    const apiKey = this.#apiKeyFor(tenantId);\n    const sender = from || (profile ? ResendEmailConnector.resolveProfile(profile) : this.sender);
+    const apiKey = this.#apiKeyFor(tenantId);
+    const sender = from || (profile ? ResendEmailConnector.resolveProfile(profile) : this.sender);
     ResendEmailConnector.assertVerifiedSender(sender);
     if (!ResendEmailConnector.isValidEmail(to)) {
       throw new Error("EMAIL_INVALID_RECIPIENT: a valid `to` email address is required.");
