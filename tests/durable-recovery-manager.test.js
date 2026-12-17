@@ -32,6 +32,6 @@ test("recovery refuses missing encryption, oversize and tampered snapshots",asyn
  await assert.rejects(()=>manager.createSnapshot(),/RECOVERY_SNAPSHOT_SIZE_LIMIT_EXCEEDED/);
  const normal=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000001});
  const snap=await normal.createSnapshot();
- const key="ade:recovery:snapshots:"+snap.id;const env=await recovery.get(key);env.ciphertext=env.ciphertext.slice(0,-4)+"AAAA";await recovery.set(key,env);
+ const chunkKey="ade:recovery:chunks:"+snap.id+":0000";const chunk=await recovery.get(chunkKey);await recovery.set(chunkKey,chunk.slice(0,-4)+"AAAA");
  await assert.rejects(()=>normal.verifyAndRestoreDrill(snap.id));
 });
