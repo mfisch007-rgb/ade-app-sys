@@ -370,9 +370,11 @@ if (registry && kernel?.subsystems && typeof registry.register === "function") {
 // safely instead of degrading silently.
 const storageProvider = createStorageProvider();
 const recoveryStorageProvider = new SupabaseStorageAdapter({
-  url: process.env.ADE_RECOVERY_SUPABASE_URL,
-  key: process.env.ADE_RECOVERY_SUPABASE_SECRET_KEY,
-  table: process.env.ADE_RECOVERY_STORAGE_TABLE
+  // Empty strings intentionally prevent adapter fallback to the live
+  // production Supabase URL/key/table when recovery settings are absent.
+  url: String(process.env.ADE_RECOVERY_SUPABASE_URL || ""),
+  key: String(process.env.ADE_RECOVERY_SUPABASE_SECRET_KEY || ""),
+  table: String(process.env.ADE_RECOVERY_STORAGE_TABLE || "")
 });
 const durableRecoveryManager = new DurableRecoveryManager({
   source: storageProvider,
