@@ -3090,6 +3090,30 @@ app.patch('/api/v1/admin/procarta/pricing', security.requireLevel(3), requireDur
 });
 
 // Public deterministic quote preview; assessment submission recalculates server-side.
+app.delete('/api/v1/admin/procarta/pricing/override', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const current = await runtimeConfig.readSectionStrictAsync("procartaPricing") || {};
+    const next = { pricing:{ ...(current.pricing || {}) }, multipliers:{ ...(current.multipliers || {}) }, version:"FOUNDER_MANAGED_" + new Date().toISOString() };
+    if (body.kind === "price") {
+      const services = ["diagnostic","maps","flawAnalysis","automation","retainerMo"];
+      const tiers = ["micro","startup","small","medium","large","enterprise"];
+      if (!services.includes(body.service) || !tiers.includes(body.tier)) return res.status(400).json({success:false,error:"PROCARTA_OVERRIDE_TARGET_INVALID"});
+      if (next.pricing[body.service]) {
+        delete next.pricing[body.service][body.tier];
+        if (!Object.keys(next.pricing[body.service]).length) delete next.pricing[body.service];
+      }
+    } else if (body.kind === "multiplier") {
+      if (!Object.hasOwn(PROCARTA_INDUSTRY_MULTIPLIERS, body.industry)) return res.status(400).json({success:false,error:"PROCARTA_OVERRIDE_TARGET_INVALID"});
+      delete next.multipliers[body.industry];
+    } else return res.status(400).json({success:false,error:"PROCARTA_OVERRIDE_KIND_INVALID"});
+    await runtimeConfig.writeSectionAsync("procartaPricing", next);
+    await runtimeConfig.flush?.();
+    try { kernel?.eventBus?.publish?.("audit.log.created", {category:"PROCARTA_PRICING",action:"PRICING_OVERRIDE_RESET_TO_DEFAULT",actor:_govActor(req),at:new Date().toISOString(),version:next.version,kind:body.kind}); } catch {}
+    res.json({success:true,resetToCanonicalDefault:true,pricing:next.pricing,multipliers:next.multipliers,version:next.version});
+  } catch (error) { res.status(500).json({success:false,error:"PROCARTA_PRICING_RESET_FAILED"}); }
+});
+
 app.get('/api/v1/procarta/quote', (req, res) => {
   try {
     const saved = runtimeConfig.readSection("procartaPricing") || {};
