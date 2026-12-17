@@ -100,6 +100,7 @@ import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/
 import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
 import { calculateProcartaQuote } from "./procarta/ProcartaPricing.js";
+import { PROCARTA_PRICING_DEFAULTS, PROCARTA_INDUSTRY_MULTIPLIERS } from "./procarta/ProcartaPricing.js";
 import {
   registerProcartaCapability,
   PROCARTA_CAPABILITY_INTENT
@@ -3044,14 +3045,61 @@ app.post('/api/v1/injection/ingest', security.requireLevel(1), hybridRateLimit, 
   } catch (e) { res.status(400).json({ success: false, error: e.code || "INJECTION_FAILED", message: e.message }); }
 });
 
+// Founder/Admin controlled PROCARTA pricing rules. Changes are durable,
+ // allowlisted, audited, and never accept arbitrary keys or unsafe multipliers.
+app.get('/api/v1/admin/procarta/pricing', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  try {
+    const saved = await runtimeConfig.readSectionStrictAsync("procartaPricing") || {};
+    res.json({ success: true, pricing: saved.pricing || {}, multipliers: saved.multipliers || {}, version: saved.version || "DEFAULTS" });
+  } catch (error) { res.status(500).json({ success: false, error: "PROCARTA_PRICING_READ_FAILED" }); }
+});
+app.patch('/api/v1/admin/procarta/pricing', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const current = await runtimeConfig.readSectionStrictAsync("procartaPricing") || {};
+    const next = {
+      pricing: { ...(current.pricing || {}) },
+      multipliers: { ...(current.multipliers || {}) },
+      version: "FOUNDER_MANAGED_" + new Date().toISOString()
+    };
+    const allowedServices = ["diagnostic","maps","flawAnalysis","automation","retainerMo"];
+    const allowedTiers = ["micro","startup","small","medium","large","enterprise"];
+    if (body.pricing !== undefined) {
+      if (!body.pricing || typeof body.pricing !== "object" || Array.isArray(body.pricing)) return res.status(400).json({ success:false,error:"PROCARTA_PRICING_INVALID" });
+      for (const [service, tiers] of Object.entries(body.pricing)) {
+        if (!allowedServices.includes(service) || !tiers || typeof tiers !== "object" || Array.isArray(tiers)) return res.status(400).json({ success:false,error:"PROCARTA_PRICING_INVALID" });
+        next.pricing[service] = { ...(next.pricing[service] || {}) };
+        for (const [tier, amount] of Object.entries(tiers)) {
+          if (!allowedTiers.includes(tier) || !Number.isSafeInteger(amount) || amount < 1000 || amount > 100000000) return res.status(400).json({ success:false,error:"PROCARTA_PRICING_VALUE_INVALID" });
+          next.pricing[service][tier] = amount;
+        }
+      }
+    }
+    if (body.multipliers !== undefined) {
+      if (!body.multipliers || typeof body.multipliers !== "object" || Array.isArray(body.multipliers)) return res.status(400).json({ success:false,error:"PROCARTA_MULTIPLIERS_INVALID" });
+      for (const [industry, multiplier] of Object.entries(body.multipliers)) {
+        if (!Object.hasOwn(PROCARTA_INDUSTRY_MULTIPLIERS, industry) || typeof multiplier !== "number" || !Number.isFinite(multiplier) || multiplier < 1 || multiplier > 3) return res.status(400).json({ success:false,error:"PROCARTA_MULTIPLIER_VALUE_INVALID" });
+        next.multipliers[industry] = multiplier;
+      }
+    }
+    await runtimeConfig.writeSectionAsync("procartaPricing", next);
+    await runtimeConfig.flush?.();
+    try { kernel?.eventBus?.publish?.("audit.log.created", { category:"PROCARTA_PRICING", action:"PRICING_RULES_UPDATED", actor:_govActor(req), at:new Date().toISOString(), version:next.version }); } catch {}
+    res.json({ success:true, pricing:next.pricing, multipliers:next.multipliers, version:next.version });
+  } catch (error) { res.status(500).json({ success:false,error:"PROCARTA_PRICING_WRITE_FAILED" }); }
+});
+
 // Public deterministic quote preview; assessment submission recalculates server-side.
 app.get('/api/v1/procarta/quote', (req, res) => {
   try {
+    const saved = runtimeConfig.readSection("procartaPricing") || {};
     const quote = calculateProcartaQuote({
       service: String(req.query.service || "maps"),
       staffCount: String(req.query.staffCount || ""),
       industry: String(req.query.industry || ""),
-      taxable: req.query.taxable !== "false"
+      taxable: req.query.taxable !== "false",
+      pricing: { ...PROCARTA_PRICING_DEFAULTS, ...(saved.pricing || {}) },
+      multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(saved.multipliers || {}) }
     });
     res.json({ success: true, quote });
   } catch (error) {
@@ -3160,7 +3208,9 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
           service: "maps",
           staffCount: boundedText(body.staffCount, 80),
           industry: evidence.industry || boundedText(body.industry, 120),
-          taxable: true
+          taxable: true,
+          pricing: { ...PROCARTA_PRICING_DEFAULTS, ...(runtimeConfig.readSection("procartaPricing")?.pricing || {}) },
+          multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(runtimeConfig.readSection("procartaPricing")?.multipliers || {}) }
         })
       : null;
     const quoteTotal = authoritativeQuote ? authoritativeQuote.totalNgn : null;

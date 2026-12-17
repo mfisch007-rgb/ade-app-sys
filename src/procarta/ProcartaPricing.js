@@ -17,14 +17,14 @@ export const PROCARTA_INDUSTRY_MULTIPLIERS = Object.freeze({
  "Logistics / Supply Chain":1.20,"Legal / Law Firm":1.30,"Insurance":1.30,"Energy / Utilities":1.35
 });
 const roundNgn = n => Math.round(n / 1000) * 1000;
-export function calculateProcartaQuote({service="maps",staffCount,industry,taxable=true,pricing=PROCARTA_PRICING_DEFAULTS}={}) {
+export function calculateProcartaQuote({service="maps",staffCount,industry,taxable=true,pricing=PROCARTA_PRICING_DEFAULTS,multipliers=PROCARTA_INDUSTRY_MULTIPLIERS}={}) {
  const tier=PROCARTA_SCALE_MAP[String(staffCount||"")];
  if(!tier) { const e=new Error("PROCARTA_BUSINESS_TIER_INVALID"); e.code=e.message; throw e; }
- if(!Object.hasOwn(PROCARTA_INDUSTRY_MULTIPLIERS,industry)) { const e=new Error("PROCARTA_INDUSTRY_INVALID"); e.code=e.message; throw e; }
+ if(!Object.hasOwn(PROCARTA_INDUSTRY_MULTIPLIERS,industry) || !Number.isFinite(Number(multipliers?.[industry])) || Number(multipliers[industry]) < 1 || Number(multipliers[industry]) > 3) { const e=new Error("PROCARTA_INDUSTRY_INVALID"); e.code=e.message; throw e; }
  if(!Object.hasOwn(PROCARTA_PRICING_DEFAULTS,service)) { const e=new Error("PROCARTA_SERVICE_INVALID"); e.code=e.message; throw e; }
  const baseNgn=Number(pricing?.[service]?.[tier]);
  if(!Number.isSafeInteger(baseNgn)||baseNgn<=0) { const e=new Error("PROCARTA_PRICING_RULE_INVALID"); e.code=e.message; throw e; }
- const multiplier=PROCARTA_INDUSTRY_MULTIPLIERS[industry];
+ const multiplier=Number(multipliers[industry]);
  const subtotalNgn=roundNgn(baseNgn*multiplier);
  const vatApplicable=taxable!==false;
  const vatNgn=vatApplicable?Math.round(subtotalNgn*PROCARTA_VAT_RATE):0;
