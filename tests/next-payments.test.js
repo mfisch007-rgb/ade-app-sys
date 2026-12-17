@@ -164,7 +164,7 @@ test("PAY-17 only provider-derived payment entitlements can raise runtime access
 
 test("PAY-14 unreadable payment state cannot be overwritten", async () => {
   const store = stubStore();
-  store.readSection = async () => { throw new Error("PAYMENT_STORE_READ_FAILED"); };
+  store.readSection = () => { throw new Error("PAYMENT_STORE_READ_FAILED"); };
   const svc = new PaymentService({ store, secrets: null, eventBus: stubBus() });
   assert.throws(() => svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "t" }), /PAYMENT_STATE_UNAVAILABLE/);
   assert.throws(() => svc.startPayment({ amountKobo: 1000, email: "a@b.co", metadata: { adminInitiated: true } }), /PAYMENT_STATE_UNAVAILABLE/);
