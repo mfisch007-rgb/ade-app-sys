@@ -14,7 +14,7 @@ Configure UptimeRobot to monitor `https://ade-apex-community.vercel.app/api/v1/r
 
 The recovery project uses two separate tables: one for encrypted backup manifests/chunks and one empty isolated restore target. The drill restores the exact original keys into the second table, verifies each value, then deletes the temporary restored records. It refuses to run if the restore table is not empty. The manager reuses `ADE_TENANT_SECRET_VAULT_KEY` for AES-256-GCM snapshot encryption. It refuses to run if that key is not configured. Do not replace or rotate the existing key for this task.
 
-The source data is limited to 800 key/value records and 10 MiB per snapshot. The encrypted snapshot is written to the separate recovery project; the restore drill decrypts it and writes a temporary namespaced copy into that project, verifies every record, then deletes the temporary copy. The production source is never modified by the drill.
+The source data is limited to 800 key/value records and 10 MiB per snapshot. The encrypted snapshot is written to the separate recovery project; the restore drill decrypts it and restores the exact original key/value names into the dedicated empty restore table, verifies every record, then deletes the temporary restored records. The production source is never modified by the drill.
 
 After configuring Vercel, redeploy. In Admin → Settings / Founder → External Services, check Recovery status, create a snapshot, then run the isolated restore drill. Retain the returned snapshot ID/checksum and drill result. Delete snapshots only when explicitly approved.
 

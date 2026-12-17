@@ -25,7 +25,8 @@ export class DurableRecoveryManager {
   status() {
     const sourceConfigured = this.source?.isConfigured?.() === true;
     const recoveryConfigured = this.recovery?.isConfigured?.() === true;
-    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && this.restoreTarget !== this.recovery;
+    const restoreTablesDiffer = this.restoreTarget !== this.recovery && (!this.recovery?.config?.table || !this.restoreTarget?.config?.table || this.recovery.config.table !== this.restoreTarget.config.table);
+    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && restoreTablesDiffer;
     return {
       configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured && this.encryptionKey.length >= 32,
       sourceConfigured, recoveryConfigured, restoreTargetConfigured, encryptionConfigured:this.encryptionKey.length>=32,
@@ -40,7 +41,8 @@ export class DurableRecoveryManager {
     if (!base.configured) return { ...base, recoveryReachable:false };
     try {
       const rows = await this.recovery.list(SNAPSHOT_PREFIX);
-      return { ...base, recoveryReachable:true, snapshotCount:Array.isArray(rows)?rows.length:0 };
+      await this.restoreTarget.list("");
+      return { ...base, recoveryReachable:true, restoreTargetReachable:true, snapshotCount:Array.isArray(rows)?rows.length:0 };
     } catch {
       return { ...base, configured:false, recoveryReachable:false, restoreTargetReachable:false, error:"RECOVERY_STORE_UNREACHABLE" };
     }
