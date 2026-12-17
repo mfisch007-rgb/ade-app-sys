@@ -625,20 +625,21 @@ export class SystemReadinessCentre {
     const evidenceAt = Date.parse(recoveryEvidence?.at || "");
     const checkedAt = Date.parse(at);
     const backupEvidenceFresh = Number.isFinite(evidenceAt) && Number.isFinite(checkedAt) && checkedAt >= evidenceAt && (checkedAt - evidenceAt) <= 30 * 24 * 60 * 60 * 1000;
-    const backupVerified = Boolean(
-      backupEvidenceFresh &&
-      recoveryEvidence?.snapshotEncrypted === true &&
-      recoveryEvidence?.recoveryDestinationSeparate === true &&
-      recoveryEvidence?.isolatedRestoreVerified === true &&
-      recoveryEvidence?.productionSourceModified === false &&
-      recoveryEvidence?.restoredEntries >= 0
-    );
     const recoveryConfigured = Boolean(
       this.env.ADE_RECOVERY_SUPABASE_URL &&
       this.env.ADE_RECOVERY_SUPABASE_SECRET_KEY &&
       this.env.ADE_RECOVERY_STORAGE_TABLE &&
       this.env.ADE_RECOVERY_RESTORE_TABLE &&
       this.env.ADE_TENANT_SECRET_VAULT_KEY
+    );
+    const backupVerified = Boolean(
+      recoveryConfigured &&
+      backupEvidenceFresh &&
+      recoveryEvidence?.snapshotEncrypted === true &&
+      recoveryEvidence?.recoveryDestinationSeparate === true &&
+      recoveryEvidence?.isolatedRestoreVerified === true &&
+      recoveryEvidence?.productionSourceModified === false &&
+      recoveryEvidence?.restoredEntries >= 0
     );
     const deploymentUrl = String(this.env.VERCEL_PROJECT_PRODUCTION_URL || this.env.VERCEL_URL || "").trim() || null;
     return [
