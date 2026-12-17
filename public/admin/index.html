@@ -196,10 +196,74 @@ async function renderProviders(){if(!authState.token){renderLogin();return;}
  card('Register provider seam',`<label>Provider ID</label><input id="pvId" placeholder="AWBULI_WHATSAPP"><label>Type</label><select id="pvType"><option>WHATSAPP</option><option>USSD</option><option>TELEGRAM</option><option>APP</option><option>WEB_API</option><option>SDK</option><option>IOT</option><option>DEVICE</option><option>FUTURE</option></select><label>Base URL (shape only, no secrets)</label><input id="pvUrl" placeholder="https://provider.example/api"><label>Credential names (comma separated, names only)</label><input id="pvCreds" placeholder="AWBULI_API_URL, AWBULI_API_KEY"><button onclick="provRegister()">Register</button><p class="muted">States: NOT_CONFIGURED → CONFIGURED → VERIFIED → ENABLED ⇄ SUSPENDED. Verification is syntactic only — VERIFIED never means live.</p>`,true)+
   card('Connect AWBULI WhatsApp number',`<div id="waPairing"></div><div id="waSessions" class="muted">Loading sessions…</div><label>Sender line (already registered, digits stored masked)</label><select id="waSessionNumber">${nums.length?nums.map(x=>`<option value="${cEsc(x.id)}">${cEsc(x.masked||x.id)} · ${cEsc(x.state||'UNKNOWN')}</option>`).join(''):'<option value="">No registered sender lines</option>'}</select><label>Connection method</label><select id="waSessionConnection" onchange="waSessionConnectionChanged()"><option value="BUSINESS_API" selected>Business API - Meta Cloud API (official, recommended)</option><option value="MOBILE">Mobile phone - WhatsApp Linked Devices (unofficial, opt-in)</option></select><label>Pairing method (mobile only)</label><select id="waSessionMethod"><option value="QR">QR code — scan with WhatsApp Linked Devices</option><option value="PHONE_NUMBER">Phone number — use the real WhatsApp pairing code</option></select><label>Phone number for pairing code (only required for pairing-code method)</label><input id="waSessionPhone" placeholder="+234…"><div class="row"><button onclick="waSessionConnect()">Connect Number</button><button onclick="waSessionLoad()">Refresh sessions</button></div><p class="muted">A pairing request is not a connection. Confirm the linked device, pass a real inbound test through AWBULI, pass an outbound test with provider delivery acknowledgement, and only then move to LIVE and publish. Raw session credentials and QR/pairing secrets are never stored by ADE.</p>`,true)+
  card('Optional external media — Replicate',`<div class="row"><b>Provider status</b><span class="pill ${replicate.verified?'good':replicate.configured?'warn':'muted'}">${replicate.verified?'AUTHENTICATED':replicate.configured?'CONFIGURED — VERIFY REQUIRED':'NOT CONFIGURED'}</span></div><p class="muted">Account: ${cEsc(replicate.account&&replicate.account.username||'—')} · Image model: ${cEsc(replicate.models&&replicate.models.image||'not selected')} · Video model: ${cEsc(replicate.models&&replicate.models.video||'not selected')}</p><p class="muted">ADE Native promotional images remain free and do not need this provider. Replicate is optional; provider account and usage charges may apply. ADE asks for explicit confirmation before each paid render.</p><label>Replicate API token <span class="muted">(leave blank to reuse the saved tenant credential)</span></label><input id="repToken" type="password" autocomplete="new-password" placeholder="r8_…"><label>Image model (owner/model)</label><input id="repImageModel" value="${cEsc(replicate.models&&replicate.models.image||'')}" placeholder="owner/image-model"><label>Video model (owner/model, optional)</label><input id="repVideoModel" value="${cEsc(replicate.models&&replicate.models.video||'')}" placeholder="owner/video-model"><button onclick="replicateConfigure()">Authenticate & save tenant provider</button><div id="replicateMsg" class="muted"></div>`,true)+
+ card('ADE Media Studio',`<p class="muted">Create a real stored image or video file. ADE Native creates free template-composed SVG images. Replicate is optional and may incur provider charges.</p><label>Output type</label><select id="mediaType"><option value="image">Image</option><option value="video">Video</option></select><label>Provider</label><select id="mediaProvider"><option value="ADE_NATIVE">ADE Native — free SVG image</option><option value="REPLICATE">Replicate — optional paid provider</option></select><label>Creative brief / prompt</label><textarea id="mediaPrompt" rows="3" placeholder="Describe the campaign artwork or video…"></textarea><label><input id="mediaChargeConsent" type="checkbox"> I understand that Replicate usage may incur provider charges.</label><div class="row"><button onclick="mediaRenderStart()">Create media</button><button onclick="mediaRenderPoll()">Refresh job</button><button onclick="mediaDownloadCurrent()">Download output</button></div><input id="mediaJobId" type="hidden"><div id="mediaRenderResult" class="muted">No media job submitted in this session.</div>`,true)+
  card('Providers ('+list.length+')',(list.length?`<table><tr><th>ID</th><th>Type</th><th>State</th><th>Live?</th><th>Actions</th></tr>`+list.map(g=>`<tr><td>${g.providerId}</td><td class="muted">${g.providerType}</td><td><span class="pill">${g.state}</span></td><td class="muted">never (descriptor only)</td><td class="row"><button onclick="provConfigure('${g.providerId}')">Configure</button><button onclick="provVerify('${g.providerId}')">Verify</button><button onclick="provEnable('${g.providerId}')">Enable</button><button onclick="provSuspend('${g.providerId}')">Suspend</button></td></tr>`).join('')+`</table>`:'<span class="muted">No provider seams registered.</span>'),true)+
  card('System readiness','<div id="systemReadiness" class="muted">Loading readiness…</div><div class="row"><button onclick="loadSystemReadiness()">Refresh readiness</button></div>',true)+
  card('Integration decisions ('+decs.length+')',(decs.length?`<table><tr><th>Decision</th><th>Capability</th><th>Method</th><th>Auth</th><th>Rationale</th></tr>`+decs.map(x=>`<tr><td class="muted">${x.decisionId}</td><td>${x.capabilityId}</td><td><span class="pill">${x.method}</span></td><td class="muted">${x.authorization?.state||'PENDING'}</td><td class="muted">${(x.rationale||'').slice(0,120)}</td></tr>`).join('')+`</table>`:'<span class="muted">No decisions recorded.</span>'),true)+
  card('Venue credential requirements ('+venues.length+')',(venues.length?'<table><tr><th>Venue</th><th>Kind</th><th>State</th><th>Auth methods</th><th>Required field names</th><th>Notes</th></tr>'+venues.map(x=>'<tr><td><b>'+cEsc(x.name||x.id)+'</b></td><td class="muted">'+cEsc(x.kind)+'</td><td><span class="'+pillFor(x.status)+'">'+cEsc(x.status||'NOT_CONFIGURED')+'</span></td><td class="muted">'+cEsc((x.authMethods||[]).join(', '))+'</td><td><code>'+cEsc((x.requiredFields||[]).join(', '))+'</code></td><td class="muted">'+cEsc(x.status==='VERIFIED'?'Handshake recorded; live execution still requires entitlement and approval.':'Credential names only, never values. Configure server-side, then verify through an official handshake.')+'</td></tr>').join('')+'</table>':'<span class="muted">No venues available.</span>')+'<p class="muted">Catalog only — seeded venues imply no connectivity. Required field names are the environment keys the official integration expects.</p>',true);waSessionLoad();loadSystemReadiness();}
+async function mediaRenderStart(){
+ const result=document.getElementById('mediaRenderResult');
+ const type=document.getElementById('mediaType').value;
+ const provider=document.getElementById('mediaProvider').value;
+ const prompt=document.getElementById('mediaPrompt').value.trim();
+ const confirmProviderCharges=document.getElementById('mediaChargeConsent').checked;
+ if(!prompt){result.textContent='Enter a creative brief first.';return;}
+ if(provider==='ADE_NATIVE'&&type!=='image'){result.textContent='ADE Native currently produces image files only. Select Replicate for configured video rendering.';return;}
+ if(provider==='REPLICATE'&&!confirmProviderCharges){result.textContent='Confirm possible provider usage charges before using Replicate.';return;}
+ result.textContent='Submitting render request…';
+ const response=await api('/media/render',{method:'POST',body:JSON.stringify({type,provider,prompt,confirmProviderCharges})});
+ if(!response||response.success===false){result.textContent='Render not started: '+(response?.error||'request failed')+(response?.message?' — '+response.message:'');return;}
+ document.getElementById('mediaJobId').value=response.job.id;
+ await mediaRenderDisplay(response.job);
+}
+async function mediaRenderPoll(){
+ const id=document.getElementById('mediaJobId').value;
+ const result=document.getElementById('mediaRenderResult');
+ if(!id){result.textContent='No media job to refresh.';return;}
+ const response=await api('/media/render/'+encodeURIComponent(id));
+ if(!response||response.success===false){result.textContent='Job status unavailable: '+(response?.error||'request failed');return;}
+ await mediaRenderDisplay(response.job);
+}
+async function mediaRenderDisplay(job){
+ const result=document.getElementById('mediaRenderResult');
+ const id=document.getElementById('mediaJobId').value;
+ const state=cEsc(job.status||'UNKNOWN');
+ const provider=cEsc(job.provider||'UNKNOWN');
+ let html='<div class="row"><b>'+provider+'</b><span class="pill">'+state+'</span></div>';
+ if(job.error)html+='<p class="warn">'+cEsc(job.error)+'</p>';
+ if(job.asset){html+='<p class="muted">Stored asset: '+cEsc(job.asset.name||job.asset.assetId)+' · '+cEsc(job.asset.mimeType||'')+'</p><div id="mediaPreviewHost"></div>';}
+ else if(job.status==='STARTING'||job.status==='PROCESSING'){html+='<p class="muted">Provider job is running. Use Refresh job to check its actual state.</p>';}
+ else if(job.status==='FAILED'){html+='<p class="warn">The provider did not produce a usable stored file. ADE has not marked this job as rendered.</p>';}
+ else {html+='<p class="muted">No stored output file is available yet.</p>';}
+ result.innerHTML=html;
+ if(job.asset&&job.previewPath){
+   try{
+     const response=await fetch(A+job.previewPath,{headers:{Authorization:'Bearer '+authState.token}});
+     if(!response.ok)throw new Error('Preview HTTP '+response.status);
+     const blob=await response.blob();
+     if(window.__adeMediaPreviewUrl)URL.revokeObjectURL(window.__adeMediaPreviewUrl);
+     window.__adeMediaPreviewUrl=URL.createObjectURL(blob);
+     const host=document.getElementById('mediaPreviewHost');
+     if(job.asset.mimeType&&job.asset.mimeType.startsWith('video/'))host.innerHTML='<video controls playsinline style="width:100%;max-height:360px"></video>';
+     else if(job.asset.mimeType&&job.asset.mimeType.startsWith('image/'))host.innerHTML='<img alt="Generated ADE media preview" style="max-width:100%;max-height:360px;object-fit:contain">';
+     const media=host.querySelector('video,img');
+     if(media)media.src=window.__adeMediaPreviewUrl;
+   }catch(error){const host=document.getElementById('mediaPreviewHost');if(host)host.textContent='Preview unavailable: '+error.message;}
+ }
+}
+async function mediaDownloadCurrent(){
+ const id=document.getElementById('mediaJobId').value;
+ if(!id){alert('No media job selected.');return;}
+ const status=await api('/media/render/'+encodeURIComponent(id));
+ const job=status&&status.job;
+ if(!status||status.success===false||!job?.downloadPath){alert('No completed downloadable file is available yet.');return;}
+ const response=await fetch(A+job.downloadPath,{headers:{Authorization:'Bearer '+authState.token}});
+ if(!response.ok){alert('Download failed: HTTP '+response.status);return;}
+ const blob=await response.blob();
+ const url=URL.createObjectURL(blob);
+ const a=document.createElement('a');a.href=url;a.download=job.asset?.name||'ade-media';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
 async function replicateConfigure(){
  const message=document.getElementById('replicateMsg');
  const apiToken=document.getElementById('repToken').value.trim();
