@@ -38,6 +38,7 @@ const MEDIA_PROVIDERS = Object.freeze({
   VIDEO_LOCAL: { id: "local-video", type: MEDIA_TYPES.VIDEO, status: "UNAVAILABLE", priority: 10 },
   IMAGE_STABILITY: { id: "stability", type: MEDIA_TYPES.IMAGE, status: "UNCONFIGURED", priority: 1 },
   IMAGE_DALLE: { id: "dalle", type: MEDIA_TYPES.IMAGE, status: "UNCONFIGURED", priority: 2 },
+  IMAGE_ADE_NATIVE: { id: "ade-native-vector", type: MEDIA_TYPES.IMAGE, status: "AVAILABLE", priority: 1, cost: "NO_EXTERNAL_PROVIDER", output: "SVG_TEMPLATE_COMPOSITION" },
   IMAGE_LOCAL: { id: "local-image", type: MEDIA_TYPES.IMAGE, status: "UNAVAILABLE", priority: 10 },
   AUDIO_ELEVENLABS: { id: "elevenlabs", type: MEDIA_TYPES.AUDIO, status: "UNCONFIGURED", priority: 1 },
   AUDIO_LOCAL: { id: "local-audio", type: MEDIA_TYPES.AUDIO, status: "UNAVAILABLE", priority: 10 },
