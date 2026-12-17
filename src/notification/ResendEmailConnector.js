@@ -55,7 +55,7 @@ export class ResendEmailConnector {
     const tenant = this.#tenant(tenantId);
     if (this.secrets && typeof this.secrets.getSecret === "function") {
       const scoped = this.secrets.getSecret("ADE_RESEND_" + tenant);
-      return scoped || (tenant === "default" ? this.apiKey : null);
+      return scoped || this.apiKey;
     }
     return this.apiKey;
   }
@@ -91,7 +91,7 @@ export class ResendEmailConnector {
       sender: this.sender,
       profiles: Object.keys(SENDER_PROFILES),
       endpoint: "https://api.resend.com/emails",
-      note: "Resend transactional path is configured. Delivery requires sender domain verification."
+      note: "Resend transactional path is configured. A tenant credential overrides the platform sender key; otherwise the platform-managed sender is shared. Delivery requires sender domain verification."
     };
   }
 
