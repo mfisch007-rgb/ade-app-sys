@@ -63,3 +63,16 @@ test("restore drill fails if temporary restored records cannot be fully deleted"
  assert.ok((await restoreTarget.list("")).length>0);
  restoreTarget.delete=originalDelete;
 });
+
+test("recovery destination must be a different Supabase project with a distinct restore table",()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ source.config={url:"https://prod.supabase.co",table:"ade_kv"};
+ recovery.config={url:"https://prod.supabase.co",table:"ade_recovery_kv"};
+ restoreTarget.config={url:"https://prod.supabase.co",table:"ade_recovery_restore_kv"};
+ const sameProject=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ assert.equal(sameProject.status().configured,false);
+ recovery.config.url="https://recovery.supabase.co";restoreTarget.config.url="https://recovery.supabase.co";
+ restoreTarget.config.table="ade_recovery_kv";
+ const sameTable=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ assert.equal(sameTable.status().configured,false);
+});

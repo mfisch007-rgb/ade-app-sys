@@ -26,10 +26,12 @@ export class DurableRecoveryManager {
     const sourceConfigured = this.source?.isConfigured?.() === true;
     const recoveryConfigured = this.recovery?.isConfigured?.() === true;
     const restoreTablesDiffer = this.restoreTarget !== this.recovery && (!this.recovery?.config?.table || !this.restoreTarget?.config?.table || this.recovery.config.table !== this.restoreTarget.config.table);
-    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && restoreTablesDiffer;
+    const restoreProjectMatches = !this.recovery?.config?.url || !this.restoreTarget?.config?.url || this.recovery.config.url === this.restoreTarget.config.url;
+    const recoveryProjectDistinct = !this.source?.config?.url || !this.recovery?.config?.url || this.source.config.url !== this.recovery.config.url;
+    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && restoreTablesDiffer && restoreProjectMatches;
     return {
-      configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured && this.encryptionKey.length >= 32,
-      sourceConfigured, recoveryConfigured, restoreTargetConfigured, encryptionConfigured:this.encryptionKey.length>=32,
+      configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured && recoveryProjectDistinct && this.encryptionKey.length >= 32,
+      sourceConfigured, recoveryConfigured, restoreTargetConfigured, recoveryProjectDistinct, encryptionConfigured:this.encryptionKey.length>=32,
       encryption:"AES-256-GCM", destination:"SEPARATE_SUPABASE_PROJECT",
       maxEntries:this.maxEntries, maxBytes:this.maxBytes, chunkBytes:CHUNK_CHARS/4*3,
       note:"Encrypted logical snapshots and isolated restore drills; not a substitute for Supabase platform backups or off-site exports of non-key/value resources."
