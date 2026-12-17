@@ -56,7 +56,8 @@ import { executeCapability } from "./core/CapabilityExecutor.js";
 import HttpSecurityBoundary from "./security/HttpSecurityBoundary.js";
 import { httpSecurityHeaders } from "./security/HttpSecurityHeaders.js";
 import { SecurityGate as LegacySecurityGate } from "./security/SecurityGate.js";
-import { createStorageProvider } from "./storage/SupabaseStorageAdapter.js";
+import { createStorageProvider, SupabaseStorageAdapter } from "./storage/SupabaseStorageAdapter.js";
+import { DurableRecoveryManager } from "./storage/DurableRecoveryManager.js";
 import { ProviderDocumentStorageAdapter } from "./storage/ProviderDocumentStorageAdapter.js";
 import { AuditStore } from "./storage/AuditStore.js";
 import { TelemetrySSEGateway } from "./telemetry/TelemetrySSEGateway.js";
@@ -368,6 +369,16 @@ if (registry && kernel?.subsystems && typeof registry.register === "function") {
 // provider is never fabricated — a mis-configured durable adapter fails
 // safely instead of degrading silently.
 const storageProvider = createStorageProvider();
+const recoveryStorageProvider = new SupabaseStorageAdapter({
+  url: process.env.ADE_RECOVERY_SUPABASE_URL,
+  key: process.env.ADE_RECOVERY_SUPABASE_SECRET_KEY,
+  table: process.env.ADE_RECOVERY_STORAGE_TABLE
+});
+const durableRecoveryManager = new DurableRecoveryManager({
+  source: storageProvider,
+  recovery: recoveryStorageProvider,
+  encryptionKey: process.env.ADE_TENANT_SECRET_VAULT_KEY
+});
 console.log(`[STORAGE] Storage provider active: ${storageProvider.constructor.name || "LocalStorageAdapter"}`);
 
 // Identity / Workforce — Person → Account → Role → Permissions → Authentication →
@@ -6277,6 +6288,38 @@ app.get('/api/v1/product-surface', (req, res) => {
 // reported, so a Founder can prove durable write+read+delete end-to-end (or
 // see the exact failing stage) without leaving residue. L2-gated; no secrets.
 const ADE_VERIFY_PROBE_KEY = "__ade_verify_probe__";
+// Cross-project encrypted recovery snapshots. The recovery project is
+// deliberately separate from the live Supabase project and restore drills
+// write only to a temporary namespace in that recovery project.
+app.get('/api/v1/admin/recovery/status', security.requireLevel(2), async (req, res) => {
+  try {
+    const status = durableRecoveryManager.status();
+    const snapshots = status.configured ? await durableRecoveryManager.listSnapshots() : [];
+    res.json({ success:true, status, snapshots });
+  } catch (error) { res.status(503).json({success:false,error:error.code||"RECOVERY_STATUS_UNAVAILABLE"}); }
+});
+app.post('/api/v1/admin/recovery/snapshot', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+  try {
+    const result = await durableRecoveryManager.createSnapshot({
+      reason: boundedText(req.body?.reason || "FOUNDER_REQUESTED_CHECKPOINT", 160),
+      actor: _govActor(req)
+    });
+    try { kernel?.eventBus?.publish?.("audit.log.created",{category:"SYSTEM_RECOVERY",action:"ENCRYPTED_SNAPSHOT_CREATED",actor:_govActor(req),snapshotId:result.id,at:new Date().toISOString(),checksum:result.checksum}); } catch {}
+    res.status(201).json({success:true,snapshot:result});
+  } catch (error) { res.status(503).json({success:false,error:error.code||error.message||"RECOVERY_SNAPSHOT_FAILED"}); }
+});
+app.post('/api/v1/admin/recovery/:id/restore-drill', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+  try {
+    const result = await durableRecoveryManager.verifyAndRestoreDrill(req.params.id);
+    try { kernel?.eventBus?.publish?.("audit.log.created",{category:"SYSTEM_RECOVERY",action:"ISOLATED_RESTORE_DRILL_PASSED",actor:_govActor(req),snapshotId:result.id,at:new Date().toISOString(),restoredEntries:result.restoredEntries}); } catch {}
+    res.json({success:true,restoreDrill:result});
+  } catch (error) { res.status(409).json({success:false,error:error.code||error.message||"RECOVERY_RESTORE_DRILL_FAILED"}); }
+});
+app.delete('/api/v1/admin/recovery/:id', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+  try { res.json(await durableRecoveryManager.deleteSnapshot(req.params.id)); }
+  catch (error) { res.status(409).json({success:false,error:error.code||error.message||"RECOVERY_SNAPSHOT_DELETE_FAILED"}); }
+});
+
 app.get('/api/v1/admin/storage/verify', security.requireLevel(2), async (req, res) => {
   try {
     const provider = storageProvider?.constructor?.name || "UNKNOWN";
@@ -6511,5 +6554,5 @@ app.get("*", (req, res) => {
   res.send(`<!DOCTYPE html><html><head><title>ADE-APEX EOS</title></head><body><h1>ADE-APEX ENTERPRISE OS OPERATIONAL</h1></body></html>`);
 });
 
-export { app, kernel, kernelReady, storageProvider, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
+export { app, kernel, kernelReady, storageProvider, recoveryStorageProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
 export default app;
