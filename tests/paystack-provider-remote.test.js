@@ -38,6 +38,7 @@ test("PaymentService starts and verifies a tenant-owned Paystack transaction", a
   const persisted = store(), vault = secrets();
   let reference = "";
   const fetchImpl = async (url, options = {}) => {
+    if (url.includes("/bank?")) return new Response(JSON.stringify({ status: true, data: [{ name: "Test Bank" }] }), { status: 200 });
     if (url.endsWith("/transaction/initialize")) {
       const body = JSON.parse(options.body); reference = body.reference;
       return new Response(JSON.stringify({ status: true, data: { reference, authorization_url: "https://checkout.paystack.com/live-test", access_code: "access" } }), { status: 200 });
@@ -46,7 +47,7 @@ test("PaymentService starts and verifies a tenant-owned Paystack transaction", a
   };
   const service = new PaymentService({ store: persisted, secrets: vault, fetchImpl });
   service.configure({ tenantScope: "tenant-a", environment: "TEST", secretKey: key, actor: "tenant-admin", reason: "test config" });
-  service.verify({ tenantScope: "tenant-a", actor: "tenant-admin" });
+  await service.verifyAsync({ tenantScope: "tenant-a", actor: "tenant-admin" });
   service.setState({ tenantScope: "tenant-a", to: "TEST", actor: "tenant-admin", reason: "test enabled" });
   service.setCustomerFacing({ tenantScope: "tenant-a", on: true, actor: "tenant-admin", reason: "test enabled" });
   const started = await service.startPaymentAsync({ tenantScope: "tenant-a", amountKobo: 250000, email: "buyer@example.com" });
