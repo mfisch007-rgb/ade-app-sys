@@ -1,3 +1,4 @@
+import EnterpriseKernelMaster from "../../src/kernel/EnterpriseKernelMaster.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { executeCapability } from "../../src/core/CapabilityExecutor.js";
@@ -33,4 +34,20 @@ test("SYSTEM_SHUTDOWN guard also rejects elevated claims before consulting the r
   assert.equal(result.executed, false);
   assert.equal(result.reason, "SHUTDOWN_RECOVERY_NOT_CONFIGURED");
   assert.equal(registryConsulted, false);
+});
+
+test("direct canonical-kernel dispatch cannot bypass the protected shutdown guard", async () => {
+  let registryConsulted = false;
+  let handlerInvoked = false;
+  const capability = { intent:"SYSTEM_SHUTDOWN", rbacLevel:4, handler:() => { handlerInvoked = true; } };
+  const fakeKernel = {
+    capabilityRegistry:{ getCapability(){ registryConsulted = true; return capability; } },
+    guard:{ assertCapabilityAllowed(){} },
+    metrics:{ intentsDispatched:0, intentsFailed:0, errors:0 }
+  };
+  const result = await EnterpriseKernelMaster.prototype.dispatchIntent.call(fakeKernel, "system_shutdown", { confirmation:"CONFIRM" }, 99);
+  assert.equal(result.success, false);
+  assert.equal(result.reason, "SHUTDOWN_RECOVERY_NOT_CONFIGURED");
+  assert.equal(registryConsulted, false);
+  assert.equal(handlerInvoked, false);
 });
