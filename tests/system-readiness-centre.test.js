@@ -169,3 +169,33 @@ test("durable storage readiness becomes READY only after read-after-redeployment
   assert.equal(storage.evidence.redeploymentPersistenceVerified, true);
   assert.equal(storage.evidence.deleteVerified, true);
 });
+
+test("backup readiness becomes LIVE only after recent encrypted isolated cross-project restore evidence",async()=>{
+  const now="2026-12-17T12:00:00.000Z";
+  const evidence={snapshotEncrypted:true,recoveryDestinationSeparate:true,isolatedRestoreVerified:true,productionSourceModified:false,snapshotId:"snap_1_aabbccddeeff",checksum:"a".repeat(64),restoredEntries:42,at:now};
+  const readiness=await new SystemReadinessCentre({
+    env:env({ADE_RECOVERY_SUPABASE_URL:"https://recovery.supabase.co",ADE_RECOVERY_SUPABASE_SECRET_KEY:"configured",ADE_RECOVERY_STORAGE_TABLE:"ade_recovery_kv",ADE_TENANT_SECRET_VAULT_KEY:"x".repeat(32)}),
+    ...fakes(),
+    recoveryEvidenceStore:{readSection:name=>name==="recoveryEvidence"?{"tenant-a":evidence}:null},
+    now:()=>now
+  }).build({tenantScope:"tenant-a"});
+  const backup=readiness.entries.find(entry=>entry.id==="backups.recovery");
+  assert.equal(backup.configured,true);
+  assert.equal(backup.validated,true);
+  assert.equal(backup.status,READINESS_STATUS.LIVE);
+  assert.equal(backup.evidence.restoredEntries,42);
+  assert.equal(backup.evidence.isolatedRestoreVerified,true);
+});
+test("backup readiness expires old restore evidence and requires a fresh drill",async()=>{
+  const now="2026-12-17T12:00:00.000Z";
+  const evidence={snapshotEncrypted:true,recoveryDestinationSeparate:true,isolatedRestoreVerified:true,productionSourceModified:false,restoredEntries:42,at:"2026-10-01T12:00:00.000Z"};
+  const readiness=await new SystemReadinessCentre({
+    env:env({ADE_RECOVERY_SUPABASE_URL:"https://recovery.supabase.co",ADE_RECOVERY_SUPABASE_SECRET_KEY:"configured",ADE_RECOVERY_STORAGE_TABLE:"ade_recovery_kv",ADE_TENANT_SECRET_VAULT_KEY:"x".repeat(32)}),
+    ...fakes(),
+    recoveryEvidenceStore:{readSection:name=>name==="recoveryEvidence"?{"tenant-a":evidence}:null},
+    now:()=>now
+  }).build({tenantScope:"tenant-a"});
+  const backup=readiness.entries.find(entry=>entry.id==="backups.recovery");
+  assert.equal(backup.validated,false);
+  assert.equal(backup.status,READINESS_STATUS.VERIFICATION_REQUIRED);
+});
