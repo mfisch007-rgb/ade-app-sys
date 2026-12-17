@@ -432,7 +432,7 @@ export class SystemReadinessCentre {
     const venueCount = Array.isArray(venues) ? venues.length : 0;
     const aviator = safe(() => this.aviatorEngine?.getStatus?.() || null, null);
     const browserServerless = Boolean(this.browser?.serverless);
-    const emailStatus = safe(() => this.emailConnector?.status?.({ tenantId: scope }) || null, null);
+    const emailStatus = safe(() => this.emailConnector?.status?.({ tenantId: tenantScope }) || null, null);
     const evidenceSection = await safeAsync(async () => {
       if (typeof this.emailEvidenceStore?.readSectionStrictAsync === "function") {
         return await this.emailEvidenceStore.readSectionStrictAsync("resendWebhookEvidence");
