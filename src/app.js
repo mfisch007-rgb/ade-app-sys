@@ -6293,6 +6293,18 @@ const ADE_VERIFY_PROBE_KEY = "__ade_verify_probe__";
 // Cross-project encrypted recovery snapshots. The recovery project is
 // deliberately separate from the live Supabase project and restore drills
 // write only to a temporary namespace in that recovery project.
+// Read-only health probe for UptimeRobot. A successful check keeps the
+// separate Free recovery project active and never returns credentials/data.
+app.get('/api/v1/recovery/health', async (req, res) => {
+  try {
+    if (!durableRecoveryManager.status().configured) return res.status(503).json({status:"CONFIGURATION_REQUIRED",service:"ADE_RECOVERY_STORE"});
+    const snapshots = await recoveryStorageProvider.list("ade:recovery:snapshots:");
+    res.json({status:"OK",service:"ADE_RECOVERY_STORE",available:true,snapshotCount:Array.isArray(snapshots)?snapshots.length:0});
+  } catch {
+    res.status(503).json({status:"UNAVAILABLE",service:"ADE_RECOVERY_STORE"});
+  }
+});
+
 app.get('/api/v1/admin/recovery/status', security.requireLevel(2), async (req, res) => {
   try {
     const status = durableRecoveryManager.status();
