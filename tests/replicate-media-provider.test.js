@@ -104,3 +104,24 @@ test("Replicate synchronous success is not accepted until output bytes are store
   assert.equal(completed.asset.assetId, "asset-immediate");
   assert.equal(created.length, 1);
 });
+
+
+test("default_tenant media assets resolve credentials through the canonical default tenant scope", async () => {
+  const store = memoryStore(), auth = [];
+  const provider = new ReplicateMediaProvider({
+    store, assetStore: { create: async () => ({}) },
+    secrets: { getSecret: (name) => name === "ADE_REPLICATE_default" ? "r8_default_tenant" : null },
+    configStore: { async readSectionAsync() { return { default: { REPLICATE: { models: { image: "owner/image-model" } } } }; } },
+    fetchImpl: async (url, options = {}) => {
+      auth.push(options.headers?.Authorization);
+      if (url.includes("/models/")) return response({ id: "pred-default", status: "starting", urls: { get: "https://api.replicate.com/v1/predictions/pred-default" } });
+      if (url.includes("/predictions/pred-default")) return response({ id: "pred-default", status: "failed", error: "test failure" });
+      throw new Error("Unexpected URL " + url);
+    }
+  });
+  const job = await provider.create({ tenantId: "default_tenant", providerTenantId: "default", type: "image", prompt: "Default tenant image" });
+  assert.equal(job.status, "STARTING");
+  const polled = await provider.get({ tenantId: "default_tenant", jobId: job.id });
+  assert.equal(polled.status, "FAILED");
+  assert.ok(auth.every((value) => value === "Bearer r8_default_tenant"));
+});
