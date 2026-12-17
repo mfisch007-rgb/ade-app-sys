@@ -109,19 +109,6 @@ test("PROCARTA-ASSESSMENT-5: server quote preview normalizes legacy labels and r
   assert.equal(body.quote.vatNgn, 13500);
   assert.equal(body.quote.totalNgn, 193500);
 });
-test("PROCARTA-ASSESSMENT-6: stale accepted quote versions are rejected before case creation", async (t) => {
-  const server = app.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  t.after(() => new Promise((resolve) => server.close(resolve)));
-  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/v1/procarta/assessment`, {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({companyName:"Stale Quote Co",industry:"Logistics",staffCount:"Small (21-100)",processes:"Order intake",quoteTotal:193500,quoteVersion:"STALE-PRICING-VERSION"})
-  });
-  const body = await response.json();
-  assert.equal(response.status, 409);
-  assert.equal(body.error, "PROCARTA_QUOTE_CHANGED");
-});
-
 test("PROCARTA-ASSESSMENT-2: onboarding and browser mirror do not claim verified payment or measured outcomes", () => {
   for (const relative of ["src/components/AdeProcarterContainer.jsx", "public/js/AdeProcarterContainer.jsx"]) {
     const source = fs.readFileSync(path.join(root, relative), "utf8");

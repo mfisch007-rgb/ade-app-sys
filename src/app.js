@@ -99,7 +99,7 @@ import { ResendEmailConnector } from "./notification/ResendEmailConnector.js";
 import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/ResendWebhookVerifier.js";
 import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
-import { calculateProcartaQuote } from "./procarta/ProcartaPricing.js";
+import { calculateProcartaQuote, quoteAcceptanceMatches } from "./procarta/ProcartaPricing.js";
 import { PROCARTA_PRICING_DEFAULTS, PROCARTA_INDUSTRY_MULTIPLIERS } from "./procarta/ProcartaPricing.js";
 import {
   registerProcartaCapability,
@@ -3240,10 +3240,7 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
           pricingVersion: savedProcartaPricing.version || undefined
         })
       : null;
-    if (authoritativeQuote && body.quoteVersion && (
-      String(body.quoteVersion) !== String(authoritativeQuote.version) ||
-      Number(body.quoteTotal) !== authoritativeQuote.totalNgn
-    )) {
+    if (authoritativeQuote && body.quoteVersion && !quoteAcceptanceMatches(authoritativeQuote, body.quoteTotal, body.quoteVersion)) {
       return res.status(409).json({ success:false, error:"PROCARTA_QUOTE_CHANGED", message:"The accepted quote version or total no longer matches current Founder-approved pricing. Refresh and accept the current quote before submitting." });
     }
     const quoteTotal = authoritativeQuote ? authoritativeQuote.totalNgn : null;

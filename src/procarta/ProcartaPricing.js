@@ -55,3 +55,11 @@ export function calculateProcartaQuote({service="maps",staffCount,industry,taxab
  const vatNgn=vatApplicable?Math.round(subtotalNgn*PROCARTA_VAT_RATE):0;
  return Object.freeze({version:pricingVersion,currency:"NGN",service,tier,industry:canonicalIndustry,baseNgn,multiplier,subtotalNgn,vatApplicable,vatRate:vatApplicable?PROCARTA_VAT_RATE:0,vatNgn,totalNgn:subtotalNgn+vatNgn,taxNote:vatApplicable?"VAT estimated at 7.5%; confirm statutory tax treatment before invoicing.":"VAT not applied; authorised tax treatment must be retained with the invoice."});
 }
+
+export function quoteAcceptanceMatches(quote, submittedTotal, submittedVersion) {
+  return Boolean(
+    quote &&
+    String(submittedVersion || "") === String(quote.version || "") &&
+    Number(submittedTotal) === Number(quote.totalNgn)
+  );
+}
