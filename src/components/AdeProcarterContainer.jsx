@@ -19,15 +19,10 @@ const hexToRgba = (hex, alpha) => {
 };
 
 /* ─── CURRENCY ENGINE ────────────────────────────────────────── */
+// Foreign-currency conversion is intentionally disabled until ADE has a
+// live, timestamped, auditable FX source. All binding quotes remain NGN.
 const CURRENCIES = {
   NGN: { code: "NGN", symbol: "₦", name: "Nigerian Naira", rate: 1 },
-  USD: { code: "USD", symbol: "$", name: "US Dollar", rate: 0.00063 },
-  GBP: { code: "GBP", symbol: "£", name: "British Pound", rate: 0.00050 },
-  EUR: { code: "EUR", symbol: "€", name: "Euro", rate: 0.00058 },
-  GHS: { code: "GHS", symbol: "GH₵", name: "Ghana Cedi", rate: 0.0095 },
-  KES: { code: "KES", symbol: "KSh", name: "Kenyan Shilling", rate: 0.082 },
-  ZAR: { code: "ZAR", symbol: "R", name: "South African Rand", rate: 0.012 },
-  USDT: { code: "USDT", symbol: "USDT ", name: "Tether USD", rate: 0.00063 },
 };
 
 let activeCurrency = CURRENCIES.NGN;
@@ -712,7 +707,7 @@ export default function ADEProcarta() {
       setCrownStatus({ state: "OFFLINE", message: "Server unreachable — no elevation granted." });
     }
   };
-  const handleFormNext = () => {
+  const handleFormNext = async () => {
     const email = String(formData.companyEmail || "").trim();
     const validEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email);
     const officers = formData.officers.filter(o => o.name.trim() || o.role.trim() || o.email.trim() || o.phone.trim());
@@ -727,7 +722,23 @@ export default function ADEProcarta() {
     }
     if (officers.length !== formData.officers.length) dispatchForm({ type: "SET", key: "officers", value: officers });
     setFormError("");
-    setScreen("quote");
+    try {
+      const params = new URLSearchParams({
+        service: "maps",
+        staffCount: formData.staffCount,
+        industry: formData.industry,
+        taxable: "true"
+      });
+      const response = await fetch("/api/v1/procarta/quote?" + params.toString(), { credentials: "include" });
+      const result = await response.json().catch(() => null);
+      if (!response.ok || !result?.success || !result?.quote) {
+        throw new Error(result?.error || "SERVER_QUOTE_UNAVAILABLE");
+      }
+      setActiveQuote(result.quote);
+      setScreen("quote");
+    } catch (error) {
+      setFormError("ADE could not obtain an authoritative server quote. No price has been accepted. " + String(error?.message || error).slice(0, 100));
+    }
   };
   const handleQuoteConfirm = (quote) => { setActiveQuote(quote); setScreen("sigs"); };
   const handleSigsComplete = () => setScreen("consent");
@@ -777,7 +788,7 @@ export default function ADEProcarta() {
             signatureDataUrl: signatures[i]?.sig || null
           })),
           authorization: { publicAnalysis: true, connectedSystems: Boolean(formData.connectedSystemsConsent) },
-          quoteTotal: activeQuote?.total || null, quoteCurrency: "NGN",
+          quoteTotal: activeQuote?.totalNgn || null, quoteCurrency: "NGN",
           signatureConfirmed: signatures.length > 0 && signatures.every(s => !!s.sig),
           consent: { accepted: true, at: new Date().toISOString(), termsVersion: "PROCARTA-ONBOARDING-V5" }
         })
@@ -913,8 +924,17 @@ export default function ADEProcarta() {
           <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>SERVICE QUOTATION</div>} />
           <div style={{ padding: 20, background: BRAND.surface, border: `1px solid ${BRAND.border}`, borderRadius: 8, marginTop: 20 }}>
             <h3 style={{ fontFamily: "Cinzel", color: BRAND.gold }}>ESTIMATED ENGAGEMENT FEE</h3>
-            <p style={{ fontSize: 28, fontFamily: "Cinzel", color: BRAND.goldL, margin: "12px 0" }}>{fmt(calcPrice("maps", formData.staffCount, formData.industry))}</p>
-            <button className="btn-g" style={{ width: "100%" }} onClick={() => handleQuoteConfirm({ total: calcPrice("maps", formData.staffCount, formData.industry) })}>ACCEPT QUOTE & PROCEED →</button>
+            {activeQuote ? (
+              <div style={{ fontFamily: "Rajdhani", color: BRAND.text, margin: "12px 0" }}>
+                <div>Base fee: {fmt(activeQuote.baseNgn, "NGN")}</div>
+                <div>Industry multiplier: ×{Number(activeQuote.multiplier).toFixed(2)}</div>
+                <div>Service subtotal: {fmt(activeQuote.subtotalNgn, "NGN")}</div>
+                <div>Estimated VAT (7.5%): {fmt(activeQuote.vatNgn, "NGN")}</div>
+                <p style={{ fontSize: 28, fontFamily: "Cinzel", color: BRAND.goldL, margin: "12px 0" }}>{fmt(activeQuote.totalNgn, "NGN")}</p>
+                <small style={{ color: BRAND.sub }}>{activeQuote.taxNote} Quote version {activeQuote.version} · NGN only.</small>
+              </div>
+            ) : <p style={{ color: BRAND.warn }}>Server quote is not available. Return and retry; no quote can be accepted.</p>}
+            <button className="btn-g" style={{ width: "100%" }} disabled={!activeQuote} onClick={() => handleQuoteConfirm({ total: activeQuote.totalNgn, breakdown: activeQuote })}>ACCEPT QUOTE & PROCEED →</button>
           </div>
         </div>
       )}
@@ -1003,7 +1023,7 @@ export default function ADEProcarta() {
       )}
 
       {showPayment && (
-        <PaymentModal amount={activeQuote?.total || 50000} companyName={formData.companyName} email={formData.companyEmail} onClose={() => setShowPayment(false)} />
+        <PaymentModal amount={activeQuote?.totalNgn || 50000} companyName={formData.companyName} email={formData.companyEmail} onClose={() => setShowPayment(false)} />
       )}
     </div>
   );
