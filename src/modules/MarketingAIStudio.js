@@ -14,8 +14,8 @@ export class MarketingAIStudio extends EventEmitter {
     this.heygenApiKey = config.heygenApiKey || process.env.HEYGEN_API_KEY || '';
     this.googleMediaKey = config.googleMediaKey || process.env.GOOGLE_MEDIA_API_KEY || '';
     
-    // Default Active Provider (Default: unitool.ai)
-    this.activeProvider = config.defaultProvider || process.env.DEFAULT_VIDEO_PROVIDER || 'unitool.ai';
+    // No provider is selected implicitly. A real provider must be configured explicitly.
+    this.activeProvider = config.defaultProvider || process.env.DEFAULT_VIDEO_PROVIDER || '';
 
     // Predestined Built-in Presenters & Voice Profiles (Zero-friction defaults)
     this.defaultPresets = {
@@ -99,7 +99,8 @@ export class MarketingAIStudio extends EventEmitter {
     let videoResult = null;
 
     try {
-      // Provider Dispatcher Router
+      // Provider Dispatcher Router. There is deliberately no synthetic fallback.
+      if (!provider) throw new Error('MARKETING_PROVIDER_SELECTION_REQUIRED');
       switch (provider.toLowerCase()) {
         case 'unitool.ai':
         case 'unitool':
@@ -127,6 +128,13 @@ export class MarketingAIStudio extends EventEmitter {
           });
           break;
       }
+
+      const providerStatus = String(videoResult?.status || '').toLowerCase();
+      if (!['completed', 'succeeded', 'success'].includes(providerStatus)) throw new Error('MARKETING_PROVIDER_OUTPUT_NOT_COMPLETED');
+      const candidateUrl = videoResult.videoUrl || videoResult.url;
+      if (!candidateUrl || !/^https:\\/\\//i.test(String(candidateUrl))) throw new Error('MARKETING_PROVIDER_OUTPUT_MISSING');
+      // This legacy subsystem has no durable MediaAssetStore binding. Never call a remote URL a completed ADE asset.
+      throw new Error('MARKETING_ASSET_STORAGE_NOT_CONNECTED');
 
       const outputPayload = {
         status: 'SUCCESS',
@@ -180,15 +188,7 @@ export class MarketingAIStudio extends EventEmitter {
     
     // Fallback engine response structure if remote key is not provided in local env
     if (!this.unitoolApiKey) {
-      console.warn('[MarketingAIStudio] UNITOOL_API_KEY missing. Simulating production response stream.');
-      return {
-        provider: 'UniTool.ai',
-        status: 'processing',
-        videoId: `unitool_${Date.now()}`,
-        videoUrl: `https://cdn.unitool.ai/exports/render_${Date.now()}.mp4`,
-        dimensions: payload.format === '9:16' ? '1080x1920' : '1920x1080',
-        sceneStyle: payload.sceneStyle
-      };
+      throw new Error('MARKETING_PROVIDER_CREDENTIALS_REQUIRED: configure UniTool explicitly before requesting a render.');
     }
 
     const response = await fetch('https://api.unitool.ai/v1/media/video/generate', {
@@ -216,14 +216,7 @@ export class MarketingAIStudio extends EventEmitter {
   async renderViaHeyGen(payload) {
     console.log('[MarketingAIStudio] Routing request to HeyGen API Engine...');
     
-    if (!this.heygenApiKey) {
-      return {
-        provider: 'HeyGen',
-        videoId: `heygen_${Date.now()}`,
-        videoUrl: `https://cdn.heygen.com/renders/heygen_${Date.now()}.mp4`,
-        status: 'processing'
-      };
-    }
+    if (!this.heygenApiKey) throw new Error('MARKETING_PROVIDER_CREDENTIALS_REQUIRED: configure HeyGen explicitly before requesting a render.');
 
     const response = await fetch('https://api.heygen.com/v2/video/generate', {
       method: 'POST',
@@ -247,26 +240,15 @@ export class MarketingAIStudio extends EventEmitter {
   /**
    * Google Media AI Generation Router
    */
-  async renderViaGoogleMedia(payload) {
-    console.log('[MarketingAIStudio] Routing request to Google Media AI Generator...');
-    return {
-      provider: 'Google Media AI',
-      videoId: `gmedia_${Date.now()}`,
-      videoUrl: `https://storage.googleapis.com/ade-apex-media/renders/gmedia_${Date.now()}.mp4`,
-      status: 'completed'
-    };
+  async renderViaGoogleMedia() {
+    throw new Error('MARKETING_PROVIDER_NOT_IMPLEMENTED: Google Media AI has no verified adapter in this subsystem.');
   }
 
   /**
    * Fallback Engine Router
    */
-  async renderViaFallbackEngine(payload) {
-    return {
-      provider: 'ADE Native Fallback Stream',
-      videoId: `ade_fallback_${Date.now()}`,
-      videoUrl: `https://cdn.ade-apex.io/renders/video_${Date.now()}.mp4`,
-      status: 'completed'
-    };
+  async renderViaFallbackEngine() {
+    throw new Error('MARKETING_NATIVE_VIDEO_NOT_AVAILABLE: ADE Native video output is not implemented in this legacy subsystem.');
   }
 
   /**
