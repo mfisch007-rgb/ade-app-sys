@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
+import { ProcartaExecutionEngine } from "../src/procarta/ProcartaExecutionEngine.js";
+import { UnifiedIntakeEngine } from "../src/intelligence/UnifiedIntakeEngine.js";
 
 const root = process.cwd();
 const sourcePath = path.join(root, "src/components/AdeProcarterContainer.jsx");
@@ -68,6 +70,52 @@ test("performance metrics preserve their declared value, unit, period and eviden
     id: "metric-0", metric: "Order cycle", value: "3.5", unit: "days",
     period: "Last 30 days", source: "ERP export"
   });
+});
+
+
+test("canonical PROCARTA engine parses submitted process rows, hand-offs, metrics and reported stagnation", () => {
+  const intake = new UnifiedIntakeEngine({ caseManager: {} });
+  const engine = new ProcartaExecutionEngine({ intake });
+  const normalized = engine._normalize({
+    text: "Manufacturing order fulfilment and procurement operations",
+    organization: "Example Manufacturing",
+    industry: "Manufacturing",
+    processes: "Purchase request; production scheduling; dispatch",
+    processRegister: [
+      "Step | Department | Accountable role | Trigger | Input | Output | System | SLA | Cycle time | Wait time | Status | Exception | Control | KPI",
+      "Approve requisition | Finance | Finance Manager | Request received | Requisition | Approval | ERP | 4 hours | 2 hours | 1 hour | Waiting | Missing budget code | Dual approval | Approval lead time",
+      "Schedule production | Production | Production Planner | Approval received | Work order | Production schedule | ERP | 1 day | 3 hours | 6 hours | Active | | Capacity check | Schedule adherence"
+    ].join("\n"),
+    processMetrics: [
+      "Metric | Value | Unit | Period | Evidence source",
+      "Order cycle | 3.5 | days | Last 30 days | ERP export"
+    ].join("\n"),
+    operatingUnits: "Finance; Production",
+    sitesLocations: "Main factory",
+    dailyVolume: "120 orders/day",
+    serviceTargets: "Orders dispatched within 2 days",
+    exceptionHandling: "Escalate missing budget codes",
+    controlPoints: "Finance approval before scheduling",
+    systemOwners: "ERP owner: IT"
+  });
+  const structure = engine._structure(normalized);
+  assert.equal(structure.processRegister.length, 2);
+  assert.deepEqual(structure.departments, ["Finance", "Production"]);
+  assert.equal(structure.handoffs.length, 1);
+  assert.equal(structure.handoffs[0].fromStep, "Approve requisition");
+  assert.equal(structure.processMetrics[0].value, "3.5");
+  assert.equal(structure.reportedStagnantSteps[0].status, "Waiting");
+  assert.equal(structure.reportedExceptions[0].exception, "Missing budget code");
+  assert.equal(structure.operatingModel.dailyVolume, "120 orders/day");
+  const findings = engine._deriveFindings(structure, { decision: "HOLD", confidence: 0.4 }, { available: false });
+  assert.ok(findings.some(item => item.id === "STRUCTURED_PROCESS_REGISTER_CAPTURED"));
+  const friction = findings.find(item => item.id === "CLIENT_REPORTED_PROCESS_FRICTION");
+  assert.ok(friction);
+  assert.match(friction.description, /not independently measured/);
+  const actions = engine._recommend(structure, { decision: "HOLD" }, { available: false }, { id: "CASE-1" });
+  assert.ok(actions.some(item => item.action === "VALIDATE_REPORTED_PROCESS_FRICTION"));
+  assert.ok(!actions.some(item => item.action === "EXECUTE_AUTOMATION"));
+  assert.match(engine._buildPrompt(structure), /Approve requisition/);
 });
 
 test("onboarding submits structured process, operating model, performance and multi-signatory evidence", () => {

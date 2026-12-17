@@ -91,6 +91,21 @@ export class ProcartaExecutionEngine {
       useCase: payload?.useCase || payload?.automationGoals || payload?.focus || null,
       focus: payload?.focus || payload?.useCase || null,
       processes: payload?.processes || null,
+      processRegister: payload?.processRegister || null,
+      processMetrics: payload?.processMetrics || null,
+      operatingModel: payload?.operatingModel || {
+        operatingUnits: payload?.operatingUnits || null,
+        sitesLocations: payload?.sitesLocations || null,
+        shiftsHours: payload?.shiftsHours || null,
+        operatingCalendar: payload?.operatingCalendar || null,
+        dailyVolume: payload?.dailyVolume || null,
+        peakVolume: payload?.peakVolume || null
+      },
+      serviceTargets: payload?.serviceTargets || null,
+      exceptionHandling: payload?.exceptionHandling || null,
+      controlPoints: payload?.controlPoints || null,
+      systemOwners: payload?.systemOwners || null,
+      customerChannels: payload?.customerChannels || null,
       painPoints: payload?.painPoints || null,
       automationGoals: payload?.automationGoals || null,
       departments: payload?.departments || null,
@@ -117,13 +132,63 @@ export class ProcartaExecutionEngine {
     return this.intake.normalize(channel, intakePayload, meta);
   }
 
+  _parseProcessRegister(raw) {
+    const keys = ["step", "department", "owner", "trigger", "input", "output", "system", "sla", "cycleTime", "waitTime", "status", "exception", "control", "kpi"];
+    return String(raw || "").split(/\r?\n/).map(line => line.trim())
+      .filter(line => line && !/^step\s*\|/i.test(line)).slice(0, 18)
+      .map((line, index) => {
+        const cells = line.split("|").map(value => value.trim());
+        const row = Object.fromEntries(keys.map((key, cellIndex) => [key, cells[cellIndex] || ""]));
+        return {
+          ...row,
+          index: index + 1,
+          department: row.department || "Department not assigned",
+          owner: row.owner || "Owner not assigned",
+          status: row.status || "Not measured"
+        };
+      }).filter(row => row.step);
+  }
+
+  _parseProcessMetrics(raw) {
+    return String(raw || "").split(/\r?\n/).map(line => line.trim())
+      .filter(line => line && !/^metric\s*\|/i.test(line)).slice(0, 12)
+      .map((line, index) => {
+        const [metric = "", value = "", unit = "", period = "", source = ""] = line.split("|").map(part => part.trim());
+        return { id: "metric-" + index, metric, value, unit, period, source: source || "Source not stated" };
+      }).filter(row => row.metric && row.value);
+  }
+
   _structure(normalized) {
     const request = normalized.request || {};
+    const raw = normalized.raw || {};
+    const processRegister = this._parseProcessRegister(raw.processRegister);
+    const processMetrics = this._parseProcessMetrics(raw.processMetrics);
+    const departments = [...new Set(processRegister.map(row => row.department))];
+    const reportedStagnantSteps = processRegister.filter(row => /BLOCK|STALL|STAGNANT|WAIT|OVERDUE|REWORK|HOLD|PENDING|IDLE|BACKLOG|QUEUED/i.test(row.status));
+    const reportedExceptions = processRegister.filter(row => row.exception);
+    const handoffs = processRegister.slice(0, -1).flatMap((row, index) => {
+      const next = processRegister[index + 1];
+      return next && row.department !== next.department
+        ? [{ fromStep: row.step, fromDepartment: row.department, toStep: next.step, toDepartment: next.department }]
+        : [];
+    });
     return {
       objective: String(normalized.text || "").slice(0, 2000),
       intent: request.intent || "GENERAL_INQUIRY",
       systems: Array.isArray(request.systems) ? request.systems : [],
       workflows: Array.isArray(request.workflows) ? request.workflows : [],
+      processRegister,
+      processMetrics,
+      departments,
+      handoffs,
+      reportedStagnantSteps,
+      reportedExceptions,
+      operatingModel: raw.operatingModel || {},
+      serviceTargets: raw.serviceTargets || null,
+      exceptionHandling: raw.exceptionHandling || null,
+      controlPoints: raw.controlPoints || null,
+      systemOwners: raw.systemOwners || null,
+      customerChannels: raw.customerChannels || null,
       needsDiscovery: Boolean(request.needsDiscovery),
       channels: [String(normalized.channel || "API")],
       tenantId: normalized.tenantId || null,
@@ -157,6 +222,33 @@ export class ProcartaExecutionEngine {
         title: "Business process workflows identified",
         description: "Process areas detected in the operational input.",
         evidence: structure.workflows
+      });
+    }
+
+    if (structure.processRegister?.length) {
+      findings.push({
+        id: "STRUCTURED_PROCESS_REGISTER_CAPTURED",
+        severity: "INFO",
+        title: "Cross-functional process register captured",
+        description: "Department lanes, accountable roles, hand-offs and declared controls were captured from the organisation's submission.",
+        evidence: {
+          stepCount: structure.processRegister.length,
+          departments: structure.departments,
+          handoffCount: structure.handoffs.length
+        }
+      });
+    }
+
+    if (structure.reportedStagnantSteps?.length || structure.reportedExceptions?.length) {
+      findings.push({
+        id: "CLIENT_REPORTED_PROCESS_FRICTION",
+        severity: "ACTION",
+        title: "Client-reported waiting, stagnation or exceptions require validation",
+        description: "These are submitted status and exception reports, not independently measured bottlenecks or established root causes.",
+        evidence: {
+          stagnantOrWaitingSteps: structure.reportedStagnantSteps.map(row => ({ step: row.step, department: row.department, status: row.status })),
+          reportedExceptions: structure.reportedExceptions.map(row => ({ step: row.step, department: row.department, exception: row.exception }))
+        }
       });
     }
 
@@ -217,6 +309,18 @@ export class ProcartaExecutionEngine {
       });
     }
 
+    if (structure.reportedStagnantSteps?.length || structure.reportedExceptions?.length) {
+      actions.push({
+        action: "VALIDATE_REPORTED_PROCESS_FRICTION",
+        reason: "A process owner should verify the submitted waiting/stagnant statuses and exception evidence before any correction is approved."
+      });
+    }
+    if (structure.processRegister?.length && !structure.processMetrics?.length) {
+      actions.push({
+        action: "ESTABLISH_PROCESS_PERFORMANCE_BASELINE",
+        reason: "Capture dated cycle-time, wait-time, throughput and backlog evidence before assigning improvement targets."
+      });
+    }
     if (!ai.available) {
       actions.push({
         action: "CONFIGURE_AI_PROVIDER",
@@ -311,7 +415,13 @@ export class ProcartaExecutionEngine {
     const systems = structure.systems.length
       ? structure.systems.join(", ")
       : "unspecified systems";
-    return `Ade Procarta operational assessment. Business objective: ${structure.objective}. Process areas: ${areas}. Target systems: ${systems}. Identify operational findings and recommended next actions.`;
+    const processEvidence = structure.processRegister?.length
+      ? JSON.stringify(structure.processRegister).slice(0, 6500)
+      : "No structured process register supplied.";
+    const performanceEvidence = structure.processMetrics?.length
+      ? JSON.stringify(structure.processMetrics).slice(0, 2500)
+      : "No performance baseline supplied.";
+    return `ADE Procarta operational assessment. Business objective: ${structure.objective}. Process areas: ${areas}. Target systems: ${systems}. Structured process register: ${processEvidence}. Reported performance metrics: ${performanceEvidence}. Treat status, exception and metric values as client-submitted evidence; do not infer verified root causes or savings. Identify findings, evidence gaps and human-approved next actions.`;
   }
 
   async execute(payload = {}, context = {}) {
@@ -377,6 +487,8 @@ export class ProcartaExecutionEngine {
         "intake-classification",
         "system-signals",
         "workflow-signals",
+        "structured-process-register",
+        "reported-performance-baselines",
         "decision-engine",
         "deterministic-intake-assessment"
       ]
@@ -411,6 +523,16 @@ export class ProcartaExecutionEngine {
         intent: result.intent,
         confidence: result.confidence,
         assessment: request.assessment || null,
+        processRegister: structure.processRegister,
+        processMetrics: structure.processMetrics,
+        operatingModel: structure.operatingModel,
+        departments: structure.departments,
+        handoffs: structure.handoffs,
+        reportedStagnantSteps: structure.reportedStagnantSteps,
+        reportedExceptions: structure.reportedExceptions,
+        serviceTargets: structure.serviceTargets,
+        controlPoints: structure.controlPoints,
+        systemOwners: structure.systemOwners,
         findings,
         recommendedNextActions
       },
