@@ -191,3 +191,11 @@ Owner actions still required before any live deployment:
 - Confirm CI for exact commit SHA `bea2ffb3dc48bb8d8b7c8d0a02863dd0f21663ab`.
 - Confirm Meta/WhatsApp Cloud API subscription and real inbound/outbound messaging separately (this pack does not touch live Meta).
 - Preserve user-owned working-tree files `.ade_capability_store.json`, `data/audit_ledger.json`, `data/runtime-config/admin.json` — not committed here.
+
+## December 17–18, 2026 continuation evidence
+
+- Canonical repository baseline verified on `main`; commit `f6dbf1d0bd5380f9646f57978a5e5eaff1ecea1b` passed both ADE Production CI and ADE Production Verification, and Vercel reported deployment success for that exact SHA.
+- Founder/Admin helper-text and field-label contrast was increased for mobile readability in the follow-up UI commits; no application authority, route, or business logic was changed.
+- Owner-reported production Supabase self-cleaning probe: `SupabaseStorageAdapter`, read OK, write OK, read-back OK, delete OK. This proves the isolated write/read/delete operation and cleanup for that probe.
+- Distinct acceptance still required before marking Supabase durable persistence complete: the Admin Settings durability marker must survive a different deployment and then be verified/deleted. This is not a repeat of the self-cleaning probe; it tests persistence across deployment boundaries.
+- The owner-reported probe result is recorded as supplied evidence, not represented as an independently retrieved server log.
