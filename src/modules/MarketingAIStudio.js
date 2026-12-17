@@ -132,7 +132,9 @@ export class MarketingAIStudio extends EventEmitter {
       const providerStatus = String(videoResult?.status || '').toLowerCase();
       if (!['completed', 'succeeded', 'success'].includes(providerStatus)) throw new Error('MARKETING_PROVIDER_OUTPUT_NOT_COMPLETED');
       const candidateUrl = videoResult.videoUrl || videoResult.url;
-      if (!candidateUrl || !/^https:\\/\\//i.test(String(candidateUrl))) throw new Error('MARKETING_PROVIDER_OUTPUT_MISSING');
+      let candidateIsHttps = false;
+      try { candidateIsHttps = new URL(String(candidateUrl)).protocol === "https:"; } catch {}
+      if (!candidateUrl || !candidateIsHttps) throw new Error('MARKETING_PROVIDER_OUTPUT_MISSING');
       // This legacy subsystem has no durable MediaAssetStore binding. Never call a remote URL a completed ADE asset.
       throw new Error('MARKETING_ASSET_STORAGE_NOT_CONNECTED');
 
