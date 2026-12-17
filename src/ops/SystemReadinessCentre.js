@@ -137,6 +137,7 @@ export class SystemReadinessCentre {
     mediaAssetStore = null,
     eventBus = null,
     storageConfigured = false,
+    storageProbeEvidenceStore = null,
     now = () => new Date().toISOString()
   } = {}) {
     this.env = env;
@@ -156,6 +157,7 @@ export class SystemReadinessCentre {
     this.mediaAssetStore = mediaAssetStore;
     this.eventBus = eventBus;
     this.storageConfigured = Boolean(storageConfigured);
+    this.storageProbeEvidenceStore = storageProbeEvidenceStore;
     this.now = now;
   }
 
@@ -167,6 +169,9 @@ export class SystemReadinessCentre {
     const at = this.now();
     const production = environment === "production" || Boolean(this.env.VERCEL);
     const storageProvider = String(this.env.ADE_STORAGE_PROVIDER || "local").trim();
+    const storageEvidenceSection = safe(() => this.storageProbeEvidenceStore?.readSection?.("storageProbeEvidence"), {});
+    const storageEvidence = storageEvidenceSection?.[tenantScope] || null;
+    const storageProbeVerified = Boolean(storageEvidence?.writeReadVerified && storageEvidence?.survivedDeployment && storageEvidence?.deleteVerified);
     const pinConfigured = Boolean(
       this.env.ADE_ADMIN_PIN_HASH ||
       this.env.ADE_ADMIN_CREDENTIAL_HASH ||
@@ -206,20 +211,22 @@ export class SystemReadinessCentre {
         whatItIs: "Canonical storage provider for operational state.",
         whyItMatters: "Local ephemeral storage loses configuration and evidence on restart.",
         configured: this.storageConfigured,
-        validated: false,
+        validated: this.storageConfigured && storageProbeVerified,
         mandatory: production,
         optional: !production,
         automaticallyConfigurable: false,
-        externalActionRequired: !this.storageConfigured,
-        ownerAction: this.storageConfigured
-          ? "Provider is configured, but live write/read/delete and persistence-after-redeployment evidence are still required."
-          : "Set a durable storage provider, then verify write/read/delete and persistence after redeployment.",
-        status: this.storageConfigured
-          ? READINESS_STATUS.VERIFICATION_REQUIRED
-          : production
-            ? READINESS_STATUS.WAITING_OWNER
-            : READINESS_STATUS.OPTIONAL,
-        evidence: { provider: storageProvider, configured: this.storageConfigured, liveCrudVerified: false, redeploymentPersistenceVerified: false },
+        externalActionRequired: !this.storageConfigured || !storageProbeVerified,
+        ownerAction: !this.storageConfigured
+          ? "Configure the durable storage provider, then use Admin → Settings → Durable storage proof."
+          : storageProbeVerified
+            ? null
+            : storageEvidence?.writeReadVerified
+              ? "Redeploy ADE, then use Admin → Settings → Verify & delete the pending durability probe."
+              : "Use Admin → Settings → Start durability probe, redeploy ADE, then verify and delete the probe.",
+        status: !this.storageConfigured
+          ? production ? READINESS_STATUS.WAITING_OWNER : READINESS_STATUS.OPTIONAL
+          : storageProbeVerified ? READINESS_STATUS.READY : READINESS_STATUS.VERIFICATION_REQUIRED,
+        evidence: { provider: storageProvider, configured: this.storageConfigured, liveCrudVerified: Boolean(storageEvidence?.writeReadVerified), redeploymentPersistenceVerified: Boolean(storageEvidence?.survivedDeployment), deleteVerified: Boolean(storageEvidence?.deleteVerified), probe: storageEvidence },
         lastCheckedAt: at
       }),
       baseEntry({
