@@ -9,38 +9,45 @@ class MemoryStore {
  async set(key,value){this.data.set(key,structuredClone(value));return value;}
  async delete(key){this.data.delete(key);return true;}
 }
-test("encrypted recovery snapshot verifies and restores into isolated target without touching source",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore();
+test("encrypted recovery snapshot restores exact keys into a separate empty target and leaves production unchanged",async()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
  await source.set("tenant:a:record",{id:"a",value:42});
  await source.set("tenant:b:record",{id:"b",value:99});
- const manager=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000000});
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000000});
  const snap=await manager.createSnapshot({reason:"TEST",actor:"FOUNDER"});
  assert.equal(snap.encrypted,true);assert.equal(snap.entryCount,2);
- const envelope=await recovery.get("ade:recovery:snapshots:"+snap.id);
- assert.equal(JSON.stringify(envelope).includes("tenant:a:record"),false);
+ const manifest=await recovery.get("ade:recovery:snapshots:"+snap.id);
+ assert.equal(JSON.stringify(manifest).includes("tenant:a:record"),false);
  const result=await manager.verifyAndRestoreDrill(snap.id);
  assert.equal(result.success,true);assert.equal(result.restoredEntries,2);assert.equal(result.isolated,true);
- assert.equal(await recovery.list("ade:recovery:restore-test:"+snap.id+":").then(x=>x.length),0);
+ assert.equal((await restoreTarget.list("")).length,0);
  assert.deepEqual(await source.get("tenant:a:record"),{id:"a",value:42});
 });
 test("recovery refuses missing encryption, oversize and tampered snapshots",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore();
- const missing=new DurableRecoveryManager({source,recovery,encryptionKey:"short"});
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const missing=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"short"});
  await assert.rejects(()=>missing.createSnapshot(),/RECOVERY_NOT_CONFIGURED/);
- const manager=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef",maxBytes:5});
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",maxBytes:5});
  await source.set("key",{value:"long"});
  await assert.rejects(()=>manager.createSnapshot(),/RECOVERY_SNAPSHOT_SIZE_LIMIT_EXCEEDED/);
- const normal=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000001});
+ const normal=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000001});
  const snap=await normal.createSnapshot();
  const chunkKey="ade:recovery:chunks:"+snap.id+":0000";const chunk=await recovery.get(chunkKey);await recovery.set(chunkKey,chunk.slice(0,-4)+"AAAA");
  await assert.rejects(()=>normal.verifyAndRestoreDrill(snap.id));
 });
-
-test("recovery readiness checks the actual destination table, not just environment values",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore();
- const manager=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef"});
- const ready=await manager.check();assert.equal(ready.configured,true);assert.equal(ready.recoveryReachable,true);
+test("recovery refuses to overwrite a non-empty isolated restore target",async()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ await source.set("tenant:record",{value:1});await restoreTarget.set("existing",{value:"preserve"});
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const snap=await manager.createSnapshot();
+ await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_RESTORE_TARGET_NOT_EMPTY/);
+ assert.deepEqual(await restoreTarget.get("existing"),{value:"preserve"});
+});
+test("recovery readiness checks the actual backup and restore tables",async()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const ready=await manager.check();assert.equal(ready.configured,true);assert.equal(ready.recoveryReachable,true);assert.equal(ready.restoreTargetReachable,true);
  const unavailable={isConfigured:()=>true,list:async()=>{throw new Error("TABLE_MISSING")}};
- const broken=new DurableRecoveryManager({source,recovery:unavailable,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const broken=new DurableRecoveryManager({source,recovery:unavailable,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const state=await broken.check();assert.equal(state.configured,false);assert.equal(state.recoveryReachable,false);assert.equal(state.error,"RECOVERY_STORE_UNREACHABLE");
 });

@@ -370,15 +370,21 @@ if (registry && kernel?.subsystems && typeof registry.register === "function") {
 // safely instead of degrading silently.
 const storageProvider = createStorageProvider();
 const recoveryStorageProvider = new SupabaseStorageAdapter({
-  // Empty strings intentionally prevent adapter fallback to the live
-  // production Supabase URL/key/table when recovery settings are absent.
+  // Empty strings intentionally prevent adapter fallback to live production.
   url: String(process.env.ADE_RECOVERY_SUPABASE_URL || ""),
   key: String(process.env.ADE_RECOVERY_SUPABASE_SECRET_KEY || ""),
   table: String(process.env.ADE_RECOVERY_STORAGE_TABLE || "")
 });
+const recoveryRestoreProvider = new SupabaseStorageAdapter({
+  // Separate empty restore table in the recovery project; never fall back.
+  url: String(process.env.ADE_RECOVERY_SUPABASE_URL || ""),
+  key: String(process.env.ADE_RECOVERY_SUPABASE_SECRET_KEY || ""),
+  table: String(process.env.ADE_RECOVERY_RESTORE_TABLE || "")
+});
 const durableRecoveryManager = new DurableRecoveryManager({
   source: storageProvider,
   recovery: recoveryStorageProvider,
+  restoreTarget: recoveryRestoreProvider,
   encryptionKey: process.env.ADE_TENANT_SECRET_VAULT_KEY
 });
 console.log(`[STORAGE] Storage provider active: ${storageProvider.constructor.name || "LocalStorageAdapter"}`);
@@ -6578,5 +6584,5 @@ app.get("*", (req, res) => {
   res.send(`<!DOCTYPE html><html><head><title>ADE-APEX EOS</title></head><body><h1>ADE-APEX ENTERPRISE OS OPERATIONAL</h1></body></html>`);
 });
 
-export { app, kernel, kernelReady, storageProvider, recoveryStorageProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
+export { app, kernel, kernelReady, storageProvider, recoveryStorageProvider, recoveryRestoreProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
 export default app;

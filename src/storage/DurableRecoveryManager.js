@@ -12,9 +12,10 @@ function equalJson(a,b) { return canonical(a) === canonical(b); }
 function chunkKey(id,index) { return CHUNK_PREFIX + id + ":" + String(index).padStart(4,"0"); }
 
 export class DurableRecoveryManager {
-  constructor({ source, recovery, encryptionKey = process.env.ADE_TENANT_SECRET_VAULT_KEY, clock = () => Date.now(), maxEntries = MAX_ENTRIES, maxBytes = MAX_BYTES } = {}) {
+  constructor({ source, recovery, restoreTarget, encryptionKey = process.env.ADE_TENANT_SECRET_VAULT_KEY, clock = () => Date.now(), maxEntries = MAX_ENTRIES, maxBytes = MAX_BYTES } = {}) {
     this.source = source;
     this.recovery = recovery;
+    this.restoreTarget = restoreTarget;
     this.encryptionKey = String(encryptionKey || "");
     this.clock = clock;
     this.maxEntries = maxEntries;
@@ -24,9 +25,10 @@ export class DurableRecoveryManager {
   status() {
     const sourceConfigured = this.source?.isConfigured?.() === true;
     const recoveryConfigured = this.recovery?.isConfigured?.() === true;
+    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && this.restoreTarget !== this.recovery;
     return {
-      configured: sourceConfigured && recoveryConfigured && this.encryptionKey.length >= 32,
-      sourceConfigured, recoveryConfigured, encryptionConfigured:this.encryptionKey.length>=32,
+      configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured && this.encryptionKey.length >= 32,
+      sourceConfigured, recoveryConfigured, restoreTargetConfigured, encryptionConfigured:this.encryptionKey.length>=32,
       encryption:"AES-256-GCM", destination:"SEPARATE_SUPABASE_PROJECT",
       maxEntries:this.maxEntries, maxBytes:this.maxBytes, chunkBytes:CHUNK_CHARS/4*3,
       note:"Encrypted logical snapshots and isolated restore drills; not a substitute for Supabase platform backups or off-site exports of non-key/value resources."
@@ -40,7 +42,7 @@ export class DurableRecoveryManager {
       const rows = await this.recovery.list(SNAPSHOT_PREFIX);
       return { ...base, recoveryReachable:true, snapshotCount:Array.isArray(rows)?rows.length:0 };
     } catch {
-      return { ...base, configured:false, recoveryReachable:false, error:"RECOVERY_STORE_UNREACHABLE" };
+      return { ...base, configured:false, recoveryReachable:false, restoreTargetReachable:false, error:"RECOVERY_STORE_UNREACHABLE" };
     }
   }
 
@@ -112,12 +114,14 @@ export class DurableRecoveryManager {
     if(crypto.createHash("sha256").update(plaintext).digest("hex")!==manifest.checksum)throw new Error("RECOVERY_SNAPSHOT_CHECKSUM_MISMATCH");
     const entries=JSON.parse(plaintext);
     if(!Array.isArray(entries)||entries.length!==manifest.entryCount||entries.length>this.maxEntries)throw new Error("RECOVERY_SNAPSHOT_MANIFEST_INVALID");
-    const prefix=RESTORE_PREFIX+id+":";const written=[];
+    const existingTargetRows = await this.restoreTarget.list("");
+    if (!Array.isArray(existingTargetRows) || existingTargetRows.length !== 0) throw new Error("RECOVERY_RESTORE_TARGET_NOT_EMPTY");
+    const written=[];
     try{
-      for(const entry of entries){if(!entry||typeof entry.key!=="string"||!entry.key)throw new Error("RECOVERY_ENTRY_INVALID");const targetKey=prefix+encodeURIComponent(entry.key);await this.recovery.set(targetKey,entry.value);written.push({targetKey,value:entry.value});}
-      for(const item of written){const actual=await this.recovery.get(item.targetKey,undefined);if(!equalJson(actual,item.value))throw new Error("RECOVERY_RESTORE_READBACK_MISMATCH");}
-      return {success:true,id,checksum:manifest.checksum,restoredEntries:written.length,isolated:true,target:"SEPARATE_SUPABASE_PROJECT_TEMPORARY_NAMESPACE",productionSourceModified:false};
-    }finally{for(const item of written.reverse()){try{await this.recovery.delete(item.targetKey);}catch{}}}
+      for(const entry of entries){if(!entry||typeof entry.key!=="string"||!entry.key)throw new Error("RECOVERY_ENTRY_INVALID");await this.restoreTarget.set(entry.key,entry.value);written.push({key:entry.key,value:entry.value});}
+      for(const item of written){const actual=await this.restoreTarget.get(item.key,undefined);if(!equalJson(actual,item.value))throw new Error("RECOVERY_RESTORE_READBACK_MISMATCH");}
+      return {success:true,id,checksum:manifest.checksum,restoredEntries:written.length,isolated:true,target:"SEPARATE_SUPABASE_PROJECT_DEDICATED_RESTORE_TABLE",productionSourceModified:false};
+    }finally{for(const item of written.reverse()){try{await this.restoreTarget.delete(item.key);}catch{}}}
   }
 
   async deleteSnapshot(id) {
