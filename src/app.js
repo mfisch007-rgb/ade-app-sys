@@ -3050,7 +3050,7 @@ app.post('/api/v1/injection/ingest', security.requireLevel(1), hybridRateLimit, 
 app.get('/api/v1/admin/procarta/pricing', security.requireLevel(2), requireDurableStorage, async (req, res) => {
   try {
     const saved = await runtimeConfig.readSectionStrictAsync("procartaPricing") || {};
-    res.json({ success: true, pricing: saved.pricing || {}, multipliers: saved.multipliers || {}, version: saved.version || "DEFAULTS" });
+    res.json({ success: true, pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(saved.pricing?.[service] || {}) }])), multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(saved.multipliers || {}) }, version: saved.version || "DEFAULTS" });
   } catch (error) { res.status(500).json({ success: false, error: "PROCARTA_PRICING_READ_FAILED" }); }
 });
 app.patch('/api/v1/admin/procarta/pricing', security.requireLevel(3), requireDurableStorage, async (req, res) => {
@@ -3098,7 +3098,7 @@ app.get('/api/v1/procarta/quote', (req, res) => {
       staffCount: String(req.query.staffCount || ""),
       industry: String(req.query.industry || ""),
       taxable: req.query.taxable !== "false",
-      pricing: { ...PROCARTA_PRICING_DEFAULTS, ...(saved.pricing || {}) },
+      pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(saved.pricing?.[service] || {}) }])),
       multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(saved.multipliers || {}) }
     });
     res.json({ success: true, quote });
@@ -3209,7 +3209,7 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
           staffCount: boundedText(body.staffCount, 80),
           industry: evidence.industry || boundedText(body.industry, 120),
           taxable: true,
-          pricing: { ...PROCARTA_PRICING_DEFAULTS, ...(runtimeConfig.readSection("procartaPricing")?.pricing || {}) },
+          pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(runtimeConfig.readSection("procartaPricing")?.pricing?.[service] || {}) }])),
           multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(runtimeConfig.readSection("procartaPricing")?.multipliers || {}) }
         })
       : null;
