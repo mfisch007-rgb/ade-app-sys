@@ -5733,6 +5733,10 @@ app.get('/api/v1/media/render/:jobId', security.requireLevel(1), requireDurableS
   try {
     const job = await nativePromoProvider.get({ tenantId: req.tenantId, jobId: req.params.jobId }) || await mediaRenderProvider.get({ tenantId: req.tenantId, jobId: req.params.jobId });
     if (!job) return res.status(404).json({ success: false, error: "MEDIA_RENDER_JOB_NOT_FOUND" });
+    if (job.asset?.assetId) {
+      job.previewPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/preview";
+      job.downloadPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/download";
+    }
     res.json({ success: true, job });
   } catch (error) {
     res.status(503).json({ success: false, error: error.code || "MEDIA_RENDER_POLL_FAILED", message: error.message });
