@@ -115,6 +115,21 @@ export class PaystackProvider extends PaymentProvider {
     return { provider: "PAYSTACK", environment: this.environment, live: this.environment === "LIVE", reference: String(result.data.reference), checkoutUrl: String(result.data.authorization_url), accessCode: result.data.access_code ? String(result.data.access_code) : null, providerContacted: true, status: "INITIALIZED" };
   }
 
+  /** Authenticated credential check; does not require a customer transaction. */
+  async verifyCredentialsRemote() {
+    if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    if (!PaystackProvider.keyMatchesEnvironment(this._secretKey, this.environment)) throw fail("PAYSTACK_KEY_ENVIRONMENT_MISMATCH");
+    const response = await this.fetch("https://api.paystack.co/bank?country=nigeria&perPage=1", {
+      method: "GET",
+      headers: { Authorization: "Bearer " + this._secretKey, Accept: "application/json" }
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== true || !Array.isArray(result?.data)) {
+      throw fail("PAYSTACK_CREDENTIAL_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0,180));
+    }
+    return { verified: true, provider: "PAYSTACK", environment: this.environment, checkedAt: new Date().toISOString() };
+  }
+
   async verifyTransactionRemote({ reference = "" } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
     if (!reference) throw fail("PAYSTACK_REFERENCE_REQUIRED");
