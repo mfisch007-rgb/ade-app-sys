@@ -664,7 +664,7 @@ export class SystemReadinessCentre {
         validated: false,
         optional: true,
         externalActionRequired: true,
-        ownerAction: "Connect an external uptime monitor, verify its probe against the production URL, and confirm one test alert reaches the owner. Internal event-bus presence is not external monitoring.",
+        ownerAction: "Use ADE Admin → Providers → Production monitoring to save the UptimeRobot key and monitor ID, verify the exact production health URL, then confirm one genuine test alert reaches the owner. Internal event-bus presence is not external monitoring.",
         status: READINESS_STATUS.VERIFICATION_REQUIRED,
         evidence: { internalTelemetry: Boolean(this.eventBus), externalMonitorVerified: false, alertDeliveryVerified: false },
         lastCheckedAt: at
