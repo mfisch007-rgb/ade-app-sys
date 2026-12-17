@@ -33,6 +33,17 @@ export class DurableRecoveryManager {
     };
   }
 
+  async check() {
+    const base = this.status();
+    if (!base.configured) return { ...base, recoveryReachable:false };
+    try {
+      await this.recovery.list(SNAPSHOT_PREFIX);
+      return { ...base, recoveryReachable:true };
+    } catch {
+      return { ...base, configured:false, recoveryReachable:false, error:"RECOVERY_STORE_UNREACHABLE" };
+    }
+  }
+
   #key() {
     if (this.encryptionKey.length < 32) { const e=new Error("RECOVERY_ENCRYPTION_KEY_REQUIRED");e.code=e.message;throw e; }
     return crypto.createHash("sha256").update(this.encryptionKey,"utf8").digest();

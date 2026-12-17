@@ -6297,7 +6297,8 @@ const ADE_VERIFY_PROBE_KEY = "__ade_verify_probe__";
 // separate Free recovery project active and never returns credentials/data.
 app.get('/api/v1/recovery/health', async (req, res) => {
   try {
-    if (!durableRecoveryManager.status().configured) return res.status(503).json({status:"CONFIGURATION_REQUIRED",service:"ADE_RECOVERY_STORE"});
+    const recoveryStatus = await durableRecoveryManager.check();
+    if (!recoveryStatus.configured) return res.status(503).json({status:recoveryStatus.error||"CONFIGURATION_REQUIRED",service:"ADE_RECOVERY_STORE"});
     const snapshots = await recoveryStorageProvider.list("ade:recovery:snapshots:");
     res.json({status:"OK",service:"ADE_RECOVERY_STORE",available:true,snapshotCount:Array.isArray(snapshots)?snapshots.length:0});
   } catch {
@@ -6307,7 +6308,7 @@ app.get('/api/v1/recovery/health', async (req, res) => {
 
 app.get('/api/v1/admin/recovery/status', security.requireLevel(2), async (req, res) => {
   try {
-    const status = durableRecoveryManager.status();
+    const status = await durableRecoveryManager.check();
     const snapshots = status.configured ? await durableRecoveryManager.listSnapshots() : [];
     res.json({ success:true, status, snapshots });
   } catch (error) { res.status(503).json({success:false,error:error.code||"RECOVERY_STATUS_UNAVAILABLE"}); }
