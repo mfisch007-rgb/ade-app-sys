@@ -199,3 +199,46 @@ Owner actions still required before any live deployment:
 - Owner-reported production Supabase self-cleaning probe: `SupabaseStorageAdapter`, read OK, write OK, read-back OK, delete OK. This proves the isolated write/read/delete operation and cleanup for that probe.
 - Distinct acceptance still required before marking Supabase durable persistence complete: the Admin Settings durability marker must survive a different deployment and then be verified/deleted. This is not a repeat of the self-cleaning probe; it tests persistence across deployment boundaries.
 - The owner-reported probe result is recorded as supplied evidence, not represented as an independently retrieved server log.
+
+## Mandatory closure findings — pricing recovery and protected shutdown
+
+### PROCARTA historical pricing recovered; implementation closure remains open
+
+The canonical PROCARTA component currently contains the historical base-price schedule below. Preserve these values; do not replace them with the unrelated AWBULI Micro/Pro/SME subscription prices.
+
+All amounts are NGN:
+
+| Service | Micro | Startup | Small | Medium | Large | Enterprise |
+|---|---:|---:|---:|---:|---:|---:|
+| Diagnostic | 15,000 | 35,000 | 75,000 | 150,000 | 350,000 | 700,000 |
+| Process maps | 25,000 | 65,000 | 150,000 | 350,000 | 800,000 | 2,000,000 |
+| Flaw analysis | 20,000 | 50,000 | 100,000 | 250,000 | 600,000 | 1,500,000 |
+| Automation | 30,000 | 85,000 | 200,000 | 500,000 | 1,200,000 | 3,000,000 |
+| Monthly retainer | 20,000 | 45,000 | 100,000 | 220,000 | 500,000 | 1,200,000 |
+
+Business-size mapping: Micro (1–5), Startup (6–20), Small (21–100), Medium (101–500), Large (501–2,000), Enterprise (2,000+).
+
+Historical industry multipliers:
+- Technology / Software 1.30; Finance / Banking / Fintech 1.40; Healthcare / Pharma 1.35.
+- Government / Public Sector 1.50; Manufacturing / Industrial 1.25; Oil & Gas 1.45.
+- Logistics / Supply Chain 1.20; Legal / Law Firm 1.30; Insurance 1.30; Energy / Utilities 1.35.
+- The existing formula multiplies the selected base by the industry factor and rounds to the nearest NGN 1,000.
+
+Current defects confirmed in source:
+- Pricing is calculated in the browser, not by a canonical server-side pricing authority.
+- Unknown business-size labels silently fall back to Small; unknown industries silently use 1.00.
+- The assessment route accepts a client-supplied quote total instead of independently recalculating and binding an immutable quote breakdown.
+- No VAT calculation is present. Nigeria Tax Act 2025 section 147 sets the standard VAT rate at 7.5% for taxable supplies; statutory exemptions/zero-rating and the actual supplier/customer tax treatment must be respected, not guessed. Source: https://nass.gov.ng/documents/download/11249
+- The browser currency table contains hard-coded FX rates. Do not use those stale rates for a binding quote; keep authoritative quotes in NGN until a live, timestamped and auditable FX source is configured.
+- Acceptance requires server-side calculation, explicit tier/service validation, versioned immutable quote breakdown, tax line-item treatment, tamper/replay tests, Founder-controlled pricing-rule changes, and a golden test for every historical tier/multiplier.
+
+### SYSTEM_SHUTDOWN and protected recovery — deliberately fail-closed, not closed
+
+- `CapabilityExecutor` blocks the catalogue placeholder `SYSTEM_SHUTDOWN` with `SHUTDOWN_RECOVERY_NOT_CONFIGURED`; the L4 claim cannot invoke its placeholder handler.
+- The normal kernel `shutdown()` lifecycle used for host SIGTERM/SIGINT is separate and must remain intact.
+- `SnapshotManager` currently records timestamp, reason, version, subsystem names and active-plugin names, then verifies a SHA-256 checksum. It does not capture/restore the complete durable ADE operational state.
+- Existing local backup/restore tests do not prove a production isolated restore drill or a complete kernel recovery path.
+- Do not remove the execution guard or expose a Founder shutdown action until the protected workflow includes durable pre-shutdown checkpointing, checksum/manifest verification, explicit Founder step-up and confirmation, controlled drain/stop, tested restore/restart, rollback/failure handling, and audit evidence. In serverless hosting, platform lifecycle remains host-controlled; ADE must not pretend it can power off the Vercel platform.
+- Acceptance: injected failures at every shutdown phase, corrupted/missing checkpoint denial, unauthorized and cross-tenant denial, interrupted shutdown recovery, verified restore into an isolated target, and a successful controlled restart. Keep the capability unavailable until all applicable tests pass.
+
+These findings are mandatory repository-side work and must remain on the single completion register. Recovering the historical prices is not the same as completing the pricing engine; a checksum-valid metadata snapshot is not the same as a recoverable production backup.
