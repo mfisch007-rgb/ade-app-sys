@@ -242,3 +242,32 @@ Current defects confirmed in source:
 - Acceptance: injected failures at every shutdown phase, corrupted/missing checkpoint denial, unauthorized and cross-tenant denial, interrupted shutdown recovery, verified restore into an isolated target, and a successful controlled restart. Keep the capability unavailable until all applicable tests pass.
 
 These findings are mandatory repository-side work and must remain on the single completion register. Recovering the historical prices is not the same as completing the pricing engine; a checksum-valid metadata snapshot is not the same as a recoverable production backup.
+
+## December 17, 2026 — PROCARTA pricing authority and deployment evidence
+
+Canonical branch `main`, deployed commit `dda9ddccd20cd958e2eddcb876a6a8360666affd`.
+
+### Completed repository-side pricing safeguards
+- Historical PROCARTA NGN base-price tiers and industry multipliers were recovered and retained in `src/procarta/ProcartaPricing.js`.
+- Server-side quote preview and assessment-time recalculation are now authoritative. A client-submitted amount is ignored; the case stores the server-calculated breakdown and pricing version.
+- Quote presentation shows base fee, multiplier, subtotal, estimated VAT, and total. VAT is shown at 7.5% as an estimate and its legal tax treatment must be confirmed before invoicing.
+- Unknown tier/service/industry values are rejected. Known legacy input labels (e.g. `Logistics`, `Small (21-100)`) are normalized explicitly.
+- Hard-coded foreign-exchange rates were removed from the PROCARTA browser surfaces. Binding quotes remain NGN until a timestamped, auditable FX provider is configured.
+- Founder/Admin pricing configuration APIs now support elevated reads, validated durable updates, and reset-to-canonical-default operations. Mutations require L3 and durable storage; Operators do not receive unrestricted pricing-write authority. API routes are present; a dedicated dashboard editor and end-to-end authorization tests remain to be completed before calling the operator-facing management experience finished.
+- Browser-side duplicate pricing tables/calculation were removed from both canonical and public mirror components.
+
+### Verification
+- Regression suite: 1,052 tests passed, 0 failed.
+- Level-3 behavioral validator: FULL GREEN, 13/13.
+- Release verification: 3/3 passed.
+- Dependency audit: 0 vulnerabilities.
+- Vercel deployment and affected-project deployment checks: success for exact commit `dda9ddccd20cd958e2eddcb876a6a8360666affd`.
+- The earlier transient assessment regression from unsupported legacy industry/tier labels was fixed and rerun successfully before the final deployed commit.
+
+### Still mandatory — do not mark complete
+- Add and verify the Founder/Admin dashboard editor for PROCARTA pricing, including safe per-value reset/delete, role-specific controls, and authorization tests. The server API is available; the management UI is not yet accepted.
+- Validate VAT treatment with ADE's actual taxable supply classification and invoicing rules; the 7.5% line is an estimate, not a tax opinion or exemption determination.
+- Implement and test a real timestamped FX provider before enabling foreign-currency binding quotes.
+- Protected shutdown/recovery remains fail-closed. The canonical kernel has graceful SIGTERM/SIGINT shutdown and restart tests, but `SnapshotManager` still stores only subsystem/plugin metadata and checksum, not a restorable operational-state image. On Vercel, process lifecycle is platform-managed and a command cannot power off the platform or all serverless instances. Do not remove the `SYSTEM_SHUTDOWN` guard. A production-grade recovery design needs a durable recovery target, checkpoint/manifest, controlled drain, isolated restore, verification, restart/rollback and evidence; the chosen hosting topology must support the lifecycle being controlled.
+- Production cross-deployment storage persistence remains distinct from the successful self-cleaning write/read/delete probe. Use the existing Admin → Settings → Supabase durable storage proof to start a marker, redeploy, then verify and delete it. Do not rerun the self-cleaning probe.
+- External Paystack TEST transaction, genuine Resend delivery/webhook, UptimeRobot alert, Meta subscription/messaging, and isolated backup restore evidence remain external acceptance items.
