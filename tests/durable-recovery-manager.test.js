@@ -35,3 +35,12 @@ test("recovery refuses missing encryption, oversize and tampered snapshots",asyn
  const chunkKey="ade:recovery:chunks:"+snap.id+":0000";const chunk=await recovery.get(chunkKey);await recovery.set(chunkKey,chunk.slice(0,-4)+"AAAA");
  await assert.rejects(()=>normal.verifyAndRestoreDrill(snap.id));
 });
+
+test("recovery readiness checks the actual destination table, not just environment values",async()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore();
+ const manager=new DurableRecoveryManager({source,recovery,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const ready=await manager.check();assert.equal(ready.configured,true);assert.equal(ready.recoveryReachable,true);
+ const unavailable={isConfigured:()=>true,list:async()=>{throw new Error("TABLE_MISSING")}};
+ const broken=new DurableRecoveryManager({source,recovery:unavailable,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const state=await broken.check();assert.equal(state.configured,false);assert.equal(state.recoveryReachable,false);assert.equal(state.error,"RECOVERY_STORE_UNREACHABLE");
+});
