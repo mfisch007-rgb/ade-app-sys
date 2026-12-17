@@ -238,7 +238,7 @@ async function mediaRenderDisplay(job){
  result.innerHTML=html;
  if(job.asset&&job.previewPath){
    try{
-     const response=await fetch(A+job.previewPath,{headers:{Authorization:'Bearer '+authState.token}});
+     const response=await fetch(job.previewPath,{headers:{Authorization:'Bearer '+authState.token}});
      if(!response.ok)throw new Error('Preview HTTP '+response.status);
      const blob=await response.blob();
      if(window.__adeMediaPreviewUrl)URL.revokeObjectURL(window.__adeMediaPreviewUrl);
@@ -257,7 +257,7 @@ async function mediaDownloadCurrent(){
  const status=await api('/media/render/'+encodeURIComponent(id));
  const job=status&&status.job;
  if(!status||status.success===false||!job?.downloadPath){alert('No completed downloadable file is available yet.');return;}
- const response=await fetch(A+job.downloadPath,{headers:{Authorization:'Bearer '+authState.token}});
+ const response=await fetch(job.downloadPath,{headers:{Authorization:'Bearer '+authState.token}});
  if(!response.ok){alert('Download failed: HTTP '+response.status);return;}
  const blob=await response.blob();
  const url=URL.createObjectURL(blob);
