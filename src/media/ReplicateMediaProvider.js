@@ -87,13 +87,14 @@ export class ReplicateMediaProvider {
         verifiedAt: config.verifiedAt || null, account: config.account || null,
         imageModelConfigured: Boolean(config.models?.image || (!this.configStore && this.models.image) || (tenant === "default" && this.models.image)),
         videoModelConfigured: Boolean(config.models?.video || (!this.configStore && this.models.video) || (tenant === "default" && this.models.video)),
+        models: { image: config.models?.image || (tenant === "default" ? this.models.image : null) || null, video: config.models?.video || (tenant === "default" ? this.models.video : null) || null },
         optionalExternal: true, cost: "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY",
         outputStorage: "PRIVATE_TENANT_SCOPED"
       };
     } catch (error) {
       return {
         id: "REPLICATE", configured: false, verified: false, verifiedAt: config.verifiedAt || null,
-        imageModelConfigured: Boolean(config.models?.image), videoModelConfigured: Boolean(config.models?.video),
+        imageModelConfigured: Boolean(config.models?.image), videoModelConfigured: Boolean(config.models?.video), models: { image: config.models?.image || null, video: config.models?.video || null },
         optionalExternal: true, cost: "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY",
         state: error.code || "CONFIGURATION_REQUIRED", outputStorage: "PRIVATE_TENANT_SCOPED"
       };
