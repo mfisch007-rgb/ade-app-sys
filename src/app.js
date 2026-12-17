@@ -3152,9 +3152,18 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
       techGaps: boundedText(body.techGaps, 2000),
       timeline: boundedText(body.timeline, 120)
     };
-    const quoteTotal = body.quoteTotal === null || body.quoteTotal === undefined || body.quoteTotal === ""
-      ? null
-      : Number(body.quoteTotal);
+    // A browser-supplied total is never authoritative. Recalculate the
+    // accepted quote from canonical historical rules on the server.
+    const quoteRequested = body.quoteTotal !== null && body.quoteTotal !== undefined && body.quoteTotal !== "";
+    const authoritativeQuote = quoteRequested
+      ? calculateProcartaQuote({
+          service: "maps",
+          staffCount: boundedText(body.staffCount, 80),
+          industry: evidence.industry || boundedText(body.industry, 120),
+          taxable: true
+        })
+      : null;
+    const quoteTotal = authoritativeQuote ? authoritativeQuote.totalNgn : null;
     const intakeContext = {
       industry: evidence.industry || (typeof body.industry === "string" ? body.industry.slice(0, 120) : null),
       businessType: evidence.businessType || null,
@@ -3175,7 +3184,9 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
       commercial: {
         quoteTotalNgn: Number.isFinite(quoteTotal) && quoteTotal >= 0 ? quoteTotal : null,
         quoteCurrency: "NGN",
-        claimedOnly: true,
+        quoteAuthority: authoritativeQuote ? "SERVER_CALCULATED" : "NOT_REQUESTED",
+        quoteBreakdown: authoritativeQuote,
+        clientSubmittedTotalIgnored: quoteRequested,
         verified: false
       },
       authorization,
