@@ -145,3 +145,27 @@ test("configuration flags never substitute for production verification evidence"
   assert.equal(byId["backups.recovery"].evidence.restoreDrillVerified, false);
   assert.equal(byId["monitoring.incident"].evidence.alertDeliveryVerified, false);
 });
+
+
+test("durable storage readiness becomes READY only after read-after-redeployment and delete evidence", async () => {
+  const evidence = {
+    writeReadVerified: true,
+    survivedDeployment: true,
+    deleteVerified: true,
+    createdBuildCommit: "commit-a",
+    verifiedBuildCommit: "commit-b",
+    createdDeploymentId: "deployment-a",
+    verifiedDeploymentId: "deployment-b"
+  };
+  const readiness = await new SystemReadinessCentre({
+    env: env(),
+    ...fakes(),
+    storageProbeEvidenceStore: { readSection: (name) => name === "storageProbeEvidence" ? { "tenant-a": evidence } : null }
+  }).build({ tenantScope: "tenant-a" });
+  const storage = readiness.entries.find((entry) => entry.id === "platform.storage");
+  assert.equal(storage.validated, true);
+  assert.equal(storage.status, READINESS_STATUS.READY);
+  assert.equal(storage.evidence.liveCrudVerified, true);
+  assert.equal(storage.evidence.redeploymentPersistenceVerified, true);
+  assert.equal(storage.evidence.deleteVerified, true);
+});
