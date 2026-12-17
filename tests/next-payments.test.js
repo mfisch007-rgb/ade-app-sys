@@ -24,7 +24,7 @@ function svcWithSecret(secret) {
 }
 
 // PAY-01 disabled by default: no UI, no start
-test("PAY-01 payments DISABLED by default; start blocked; availability honest", async () => {
+test("PAY-01 payments DISABLED by default; start blocked; availability honest", async async () => {
   const { svc } = svcWithSecret(null);
   const st = svc.status({});
   assert.equal(st.state, "DISABLED");
@@ -36,7 +36,7 @@ test("PAY-01 payments DISABLED by default; start blocked; availability honest", 
 });
 
 // PAY-02 test mode: configure -> verify -> TEST -> customer ON
-test("PAY-02 test activation requires verification; customer-facing gated", () => {
+test("PAY-02 test activation requires verification; customer-facing gated", async () => {
   const { svc } = svcWithSecret(null);
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "test setup" });
   assert.throws(() => svc.setState({ to: "TEST", actor: "admin", reason: "go" }), /REQUIRES_VERIFICATION/);
@@ -56,19 +56,19 @@ test("PAY-02 test activation requires verification; customer-facing gated", () =
 });
 
 // PAY-03 live requires verified LIVE config (prefix match)
-test("PAY-03 LIVE blocked without live-key verification", () => {
+test("PAY-03 LIVE blocked without live-key verification", async () => {
   const { svc } = svcWithSecret(null);
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "t" });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   assert.throws(() => svc.setState({ to: "LIVE", actor: "admin", reason: "premature" }), /LIVE_REQUIRES_VERIFICATION/);
   svc.configure({ environment: "LIVE", secretKey: "sk_test_abc", actor: "admin", reason: "wrong key" });
-  const v = svc.verify({ actor: "admin" });
+  const v = await svc.verifyAsync({ actor: "admin" });
   assert.equal(v.verified, false);
   assert.equal(v.lastError, "KEY_ENVIRONMENT_MISMATCH");
 });
 
 // PAY-04 client redirect alone grants nothing
-test("PAY-04 no entitlement path except verified webhook", () => {
+test("PAY-04 no entitlement path except verified webhook", async () => {
   const { svc } = svcWithSecret(null);
   assert.equal(svc.entitlementFor({}).plan, "COMMUNITY");
   assert.throws(() => svc.handleWebhook({ rawBody: "{}", signature: "deadbeef" }), /NOT_CONFIGURED|SIGNATURE_INVALID/);
@@ -76,11 +76,11 @@ test("PAY-04 no entitlement path except verified webhook", () => {
 });
 
 // PAY-05 verified charge.success grants; PAY-06 failure grants nothing
-test("PAY-05/06 verified success grants, failure does not", () => {
+test("PAY-05/06 verified success grants, failure does not", async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_webhook";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t", planMappings: { PLN_gold: "PROFESSIONAL" } });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   svc.setState({ to: "TEST", actor: "admin", reason: "t" });
   const intent = svc.startPayment({
     amountKobo: 250000,
@@ -113,11 +113,11 @@ test("PAY-05/06 verified success grants, failure does not", () => {
   assert.equal(svc.entitlementFor({}).plan, "COMMUNITY");
 });
 
-test("PAY-16 verified settlement raises the runtime tier; revocation restores it", async () => {
+test("PAY-16 verified settlement raises the runtime tier; revocation restores it", async async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_runtime_tier";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t", planMappings: { PLN_gold: "PROFESSIONAL" } });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   svc.setState({ to: "TEST", actor: "admin", reason: "t" });
   const entitlement = new CommercialEntitlement({ paymentService: svc });
   const before = await entitlement.resolveRuntimeTier({ tenantScope: "default" });
@@ -153,7 +153,7 @@ test("PAY-16 verified settlement raises the runtime tier; revocation restores it
   assert.equal(blockedAgain.allowed, false);
 });
 
-test("PAY-17 only provider-derived payment entitlements can raise runtime access", async () => {
+test("PAY-17 only provider-derived payment entitlements can raise runtime access", async async () => {
   const { svc } = svcWithSecret(null);
   svc.entitlements.set("default", { plan: "PROFESSIONAL", via: "ADMIN_CLAIM", reference: null, at: new Date().toISOString() });
   const entitlement = new CommercialEntitlement({ paymentService: svc });
@@ -162,20 +162,20 @@ test("PAY-17 only provider-derived payment entitlements can raise runtime access
   assert.equal(resolved.source, "EDITION_POLICY");
 });
 
-test("PAY-14 unreadable payment state cannot be overwritten", () => {
+test("PAY-14 unreadable payment state cannot be overwritten", async () => {
   const store = stubStore();
-  store.readSection = () => { throw new Error("PAYMENT_STORE_READ_FAILED"); };
+  store.readSection = async () => { throw new Error("PAYMENT_STORE_READ_FAILED"); };
   const svc = new PaymentService({ store, secrets: null, eventBus: stubBus() });
   assert.throws(() => svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "t" }), /PAYMENT_STATE_UNAVAILABLE/);
   assert.throws(() => svc.startPayment({ amountKobo: 1000, email: "a@b.co", metadata: { adminInitiated: true } }), /PAYMENT_STATE_UNAVAILABLE/);
   assert.equal(Object.keys(store._sections).length, 0);
 });
 
-test("PAY-13 verified webhook cannot grant without a prepared intent or matching amount", () => {
+test("PAY-13 verified webhook cannot grant without a prepared intent or matching amount", async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_intent";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t" });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   svc.setState({ to: "TEST", actor: "admin", reason: "t" });
   const unknown = JSON.stringify({ event: "charge.success", data: { reference: "ref-unknown", amount: 1000 } });
   const unknownSig = crypto.createHmac("sha512", secret).update(unknown).digest("hex");
@@ -188,16 +188,16 @@ test("PAY-13 verified webhook cannot grant without a prepared intent or matching
 });
 
 // PAY-07 disable removes customer-facing option
-test("PAY-15 async webhook persistence failure rolls back entitlement and intent", async () => {
+test("PAY-15 async webhook persistence failure rolls back entitlement and intent", async async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_async";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t" });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   svc.setState({ to: "TEST", actor: "admin", reason: "t" });
   const intent = svc.startPayment({ amountKobo: 250000, email: "buyer@example.com", metadata: { adminInitiated: true } });
   const body = JSON.stringify({ event: "charge.success", data: { reference: intent.reference, amount: 250000 } });
   const signature = crypto.createHmac("sha512", secret).update(body).digest("hex");
-  svc.store.writeSectionAsync = async () => { throw new Error("ASYNC_WRITE_FAILED"); };
+  svc.store.writeSectionAsync = async async () => { throw new Error("ASYNC_WRITE_FAILED"); };
   await assert.rejects(
     svc.handleWebhookAsync({ rawBody: body, signature }),
     /ASYNC_WRITE_FAILED/
@@ -206,10 +206,10 @@ test("PAY-15 async webhook persistence failure rolls back entitlement and intent
   assert.equal(svc._pending.get(intent.reference).status, "PREPARED");
 });
 
-test("PAY-07 disable forces customer-facing OFF + hides UI", () => {
+test("PAY-07 disable forces customer-facing OFF + hides UI", async () => {
   const { svc } = svcWithSecret(null);
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "t" });
-  svc.verify({ actor: "admin" });
+  await svc.verifyAsync({ actor: "admin" });
   svc.setState({ to: "TEST", actor: "admin", reason: "t" });
   svc.setCustomerFacing({ on: true, actor: "admin", reason: "t" });
   svc.setState({ to: "DISABLED", actor: "admin", reason: "halt" });
@@ -219,7 +219,7 @@ test("PAY-07 disable forces customer-facing OFF + hides UI", () => {
 });
 
 // PAY-11 secrets never reach client (status is masked, no secret field)
-test("PAY-11 status snapshot carries no secret material", () => {
+test("PAY-11 status snapshot carries no secret material", async () => {
   const { svc } = svcWithSecret(null);
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc123", actor: "admin", reason: "t" });
   const st = JSON.stringify(svc.status({}));
@@ -227,12 +227,12 @@ test("PAY-11 status snapshot carries no secret material", () => {
 });
 
 // PAY-12 audit records transitions; PAY-08/09/10 actor attribution + founder-independence
-test("PAY-08/09/10/12 transitions audited with actor; no founder dependency", () => {
+test("PAY-08/09/10/12 transitions audited with actor; no founder dependency", async () => {
   const bus = stubBus();
   const secrets = { _m: new Map(), setSecret(k, v) { this._m.set(k, v); }, getSecret(k) { return this._m.get(k) || null; } };
   const svc = new PaymentService({ store: stubStore(), secrets, eventBus: bus });
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "some-admin", reason: "setup" });
-  svc.verify({ actor: "some-admin" });
+  await svc.verifyAsync({ actor: "some-admin" });
   svc.setState({ to: "TEST", actor: "some-admin", reason: "enable" });
   const actions = bus.published.map((p) => p.payload?.action);
   for (const a of ["PAYMENT_CONFIGURED", "PAYMENT_VERIFIED", "PAYMENT_ENABLED"]) {
@@ -243,7 +243,7 @@ test("PAY-08/09/10/12 transitions audited with actor; no founder dependency", ()
 });
 
 // Signature primitive: wrong secret fails, timing-safe path used
-test("paystack HMAC verify primitive is strict", () => {
+test("paystack HMAC verify primitive is strict", async () => {
   const body = JSON.stringify({ event: "charge.success", data: {} });
   const good = crypto.createHmac("sha512", "s3cret").update(body).digest("hex");
   assert.equal(verifyPaystackSignature(body, good, "s3cret"), true);
@@ -254,7 +254,7 @@ test("paystack HMAC verify primitive is strict", () => {
   assert.ok(!JSON.stringify(provider.maskedConfig()).includes("sk_test_x"));
 });
 
-test("PAY-18 production webhook re-verifies the transaction with Paystack before granting", async () => {
+test("PAY-18 production webhook re-verifies the transaction with Paystack before granting", async async () => {
   const secret = "sk_test_remote_reconcile";
   const secrets = { setSecret() {}, getSecret() { return secret; } };
   const store = stubStore();
@@ -288,7 +288,7 @@ test("PAY-18 production webhook re-verifies the transaction with Paystack before
   assert.equal(svc.entitlementFor("default").plan, "PROFESSIONAL");
 });
 
-test("PAY-19 production webhook rejects provider amount mismatch before entitlement mutation", async () => {
+test("PAY-19 production webhook rejects provider amount mismatch before entitlement mutation", async async () => {
   const secret = "sk_test_remote_mismatch";
   const secrets = { setSecret() {}, getSecret() { return secret; } };
   let intentRef = "";
@@ -310,7 +310,7 @@ test("PAY-19 production webhook rejects provider amount mismatch before entitlem
   assert.equal(svc.entitlementFor("default").plan, "COMMUNITY");
 });
 
-test("PAY-20 platform Paystack key never falls through to another tenant", () => {
+test("PAY-20 platform Paystack key never falls through to another tenant", async () => {
   const prior = process.env.PAYSTACK_SECRET_KEY;
   process.env.PAYSTACK_SECRET_KEY = "sk_test_platform_default";
   try {
@@ -324,11 +324,11 @@ test("PAY-20 platform Paystack key never falls through to another tenant", () =>
   }
 });
 
-test("PAY-21 delayed duplicate payment cannot overwrite a newer tenant entitlement", () => {
+test("PAY-21 delayed duplicate payment cannot overwrite a newer tenant entitlement", async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_stale_replay";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "tenant-admin", reason: "test" });
-  svc.verify({ actor: "tenant-admin" });
+  await svc.verifyAsync({ actor: "tenant-admin" });
   svc.setState({ to: "TEST", actor: "tenant-admin", reason: "enable" });
   const first = svc.startPayment({ amountKobo: 1000, email: "buyer@example.com", metadata: { adminInitiated: true } });
   const firstBody = JSON.stringify({ event: "charge.success", data: { reference: first.reference, amount: 1000, currency: "NGN" } });
