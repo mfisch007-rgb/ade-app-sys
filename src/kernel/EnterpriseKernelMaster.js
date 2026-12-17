@@ -394,15 +394,15 @@ export class EnterpriseKernelMaster {
   async dispatchIntent(intentName, payload = {}, userLevel = 1) {
     try {
       if (!intentName) throw new Error("Intent name is required.");
-      // Defense in depth: direct kernel dispatch must not bypass the canonical
-      // CapabilityExecutor shutdown guard, including L4/elevated callers.
-      if (String(intentName).toUpperCase() === "SYSTEM_SHUTDOWN") {
-        throw new Error("SHUTDOWN_RECOVERY_NOT_CONFIGURED");
-      }
       const capability = this.capabilityRegistry.getCapability(intentName);
       if (!capability) throw new Error(`Capability '${intentName}' is not registered or has been revoked.`);
       if (Number(userLevel) < Number(capability.rbacLevel || 0)) {
         throw new Error(`Capability '${intentName}' requires RBAC level ${capability.rbacLevel}.`);
+      }
+      // Defense in depth: after ordinary RBAC is enforced, direct kernel
+      // dispatch must still not bypass the canonical shutdown recovery guard.
+      if (String(intentName).toUpperCase() === "SYSTEM_SHUTDOWN") {
+        throw new Error("SHUTDOWN_RECOVERY_NOT_CONFIGURED");
       }
       this.guard?.assertCapabilityAllowed?.(intentName, Number(userLevel));
 
