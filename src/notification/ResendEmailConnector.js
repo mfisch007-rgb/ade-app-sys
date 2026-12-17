@@ -39,26 +39,41 @@ function extractAddress(sender) {
 }
 
 export class ResendEmailConnector {
-  constructor({ apiKey = process.env.RESEND_API_KEY, sender = resolveSender(), fetchImpl = globalThis.fetch } = {}) {
+  constructor({ apiKey = process.env.RESEND_API_KEY, sender = resolveSender(), fetchImpl = globalThis.fetch, secrets = null } = {}) {
     this.apiKey = apiKey || null;
     this.sender = sender;
-    this.fetchImpl = fetchImpl;
+    this.fetchImpl = fetchImpl;\n    this.secrets = secrets;
   }
 
-  isConfigured() {
-    return Boolean(this.apiKey && this.sender);
+  #tenant(tenantId) {
+    const value = String(tenantId || "default").trim().slice(0, 80) || "default";
+    return value === "default_tenant" ? "default" : value;
   }
 
-  configurationError() {
-    if (this.isConfigured()) return null;
+  #apiKeyFor(tenantId = "default") {
+    const tenant = this.#tenant(tenantId);
+    if (this.secrets && typeof this.secrets.getSecret === "function") {
+      const scoped = this.secrets.getSecret("ADE_RESEND_" + tenant);
+      return scoped || (tenant === "default" ? this.apiKey : null);
+    }
+    return this.apiKey;
+  }
+
+  isConfigured({ tenantId = "default" } = {}) {
+    return Boolean(this.#apiKeyFor(tenantId) && this.sender);
+  }
+
+  configurationError({ tenantId = "default" } = {}) {
+    if (this.isConfigured({ tenantId })) return null;
     const missing = [];
-    if (!this.apiKey) missing.push("RESEND_API_KEY");
+    if (!this.#apiKeyFor(tenantId)) missing.push("RESEND_API_KEY_FOR_TENANT");
     if (!this.sender) missing.push("EMAIL_SENDER");
     return new Error(`EMAIL_NOT_CONFIGURED: missing ${missing.join(", ")}`);
   }
 
-  status() {
-    if (!this.apiKey) {
+  status({ tenantId = "default" } = {}) {
+    const apiKey = this.#apiKeyFor(tenantId);
+    if (!apiKey) {
       return {
         provider: "RESEND",
         configured: false,
@@ -108,8 +123,8 @@ export class ResendEmailConnector {
   }
 
   async send({ to, subject, html, text, profile, from, tenantId } = {}) {
-    this.#assertConfigured();
-    const sender = from || (profile ? ResendEmailConnector.resolveProfile(profile) : this.sender);
+    this.#assertConfigured(tenantId);
+    const apiKey = this.#apiKeyFor(tenantId);\n    const sender = from || (profile ? ResendEmailConnector.resolveProfile(profile) : this.sender);
     ResendEmailConnector.assertVerifiedSender(sender);
     if (!ResendEmailConnector.isValidEmail(to)) {
       throw new Error("EMAIL_INVALID_RECIPIENT: a valid `to` email address is required.");
@@ -125,7 +140,7 @@ export class ResendEmailConnector {
       res = await this.fetchImpl(RESEND_ENDPOINT, {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${this.apiKey}`,
+          Authorization: `Bearer ${apiKey}`,
           "Content-Type": "application/json"
         },
         body: JSON.stringify({
