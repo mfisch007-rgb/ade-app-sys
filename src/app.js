@@ -4678,12 +4678,28 @@ app.post('/api/v1/integrations/uptimerobot/verify', security.requireLevel(2), as
 // Keep both response aliases during migration: existing Founder/Admin consumers
 // read either status.status or email.status. This is not Founder-only;
 // the existing level-2 authorization policy remains the enforcement boundary.
-app.get('/api/v1/email/status', security.requireLevel(2), (req, res) => {
+async function resendDashboardConfig(tenantScope) {
+  const raw = (() => { try { return runtimeConfig.readSection?.("resend") || runtimeConfig.read()?.resend || {}; } catch { return {}; } })();
+  const section = raw && typeof raw === "object" ? { ...raw } : {};
+  // Migrate the historical flat dashboard credential into the encrypted vault.
+  if (section.apiKey || section.apiKeyMasked || section.sender || section.lastVerified) {
+    const legacy = { apiKeyMasked: section.apiKeyMasked || null, sender: section.sender || null, configuredAt: section.configuredAt || null };
+    if (section.apiKey) {
+      const legacyKey = String(section.apiKey);
+      secrets.setSecret("ADE_RESEND_default", legacyKey);
+      legacy.apiKeyMasked = legacy.apiKeyMasked || (legacyKey.slice(0,4) + "…" + legacyKey.slice(-4));
+    }
+    delete section.apiKey; delete section.apiKeyMasked; delete section.sender; delete section.lastVerified; delete section.configuredAt;
+    section.default = { ...(section.default || {}), ...legacy };
+    await runtimeConfig.writeSectionAsync("resend", section);
+    await runtimeConfig.flush();
+  }
+  return section[tenantScope] || null;
+}
+app.get('/api/v1/email/status', security.requireLevel(2), async (req, res) => {
   try {
-    const stored = (() => {
-      try { return runtimeConfig.readSection?.("resend") || runtimeConfig.read()?.resend || null; }
-      catch { return null; }
-    })();
+    const tenantScope = runtimeCommercialScope(req);
+    const stored = await resendDashboardConfig(tenantScope);
     const base = emailConnector.status();
     const payload = stored?.apiKeyMasked
       ? {
@@ -4691,33 +4707,43 @@ app.get('/api/v1/email/status', security.requireLevel(2), (req, res) => {
           dashboardConfigured: true,
           dashboardMasked: stored.apiKeyMasked,
           note: base.configured
-            ? "Resend is configured from the server environment; dashboard credential presence is masked."
-            : "A dashboard credential is stored; the active sender still requires server environment configuration."
+            ? "The platform Resend sender is configured from the server environment. A separate encrypted tenant dashboard credential is stored but is not used for sending."
+            : "A tenant dashboard credential is stored encrypted; the active sender still requires the already-provisioned server environment configuration."
         }
       : base;
     res.json({ success: true, status: payload, email: payload });
   } catch (error) {
-    res.status(500).json({ success: false, error: "EMAIL_STATUS_FAILED", message: error.message });
+    res.status(503).json({ success: false, error: error.code || "EMAIL_STATUS_FAILED", message: error.message });
   }
 });
-app.post('/api/v1/email/configure', security.requireLevel(2), requireDurableStorage, (req,res)=>{
+app.post('/api/v1/email/configure', security.requireLevel(2), requireDurableStorage, async (req,res)=>{
   try{
+    const tenantScope = runtimeCommercialScope(req);
     const { apiKey, sender } = req.body||{};
-    const cur = (()=>{ try{ return runtimeConfig.readSection?.("resend") || {}; }catch{ return {}; }})();
+    const section = (() => { try { return runtimeConfig.readSection?.("resend") || {}; } catch { return {}; } })();
+    const next = section && typeof section === "object" ? { ...section } : {};
+    const cur = { ...(next[tenantScope] || {}) };
     if (apiKey!==undefined) {
       const k=String(apiKey||"").trim();
-      if (!k) { delete cur.apiKey; delete cur.apiKeyMasked; } else {
+      if (!k) {
+        secrets.deleteSecret("ADE_RESEND_" + tenantScope);
+        delete cur.apiKeyMasked;
+      } else {
         if (k.length<8) return res.status(400).json({ success:false, error:"API_KEY_REQUIRED" });
-        cur.apiKey = k;
+        secrets.setSecret("ADE_RESEND_" + tenantScope, k);
         cur.apiKeyMasked = k.slice(0,4)+"…"+k.slice(-4);
       }
     }
     if (sender!==undefined) cur.sender = String(sender).trim()||undefined;
-    cur.lastVerified = new Date().toISOString();
-    runtimeConfig.writeSection("resend", cur);
-    try{ kernel?.eventBus?.publish("email.configured", { masked: cur.apiKeyMasked||null }); }catch{}
-    res.json({ success:true, masked: cur.apiKeyMasked||null, sender: cur.sender||null });
-  } catch(e){ res.status(500).json({ success:false, error:"EMAIL_CONFIGURE_FAILED", message:e.message}); }
+    cur.configuredAt = new Date().toISOString();
+    delete cur.apiKey;
+    delete cur.lastVerified;
+    next[tenantScope] = cur;
+    await runtimeConfig.writeSectionAsync("resend", next);
+    await runtimeConfig.flush();
+    try{ kernel?.eventBus?.publish("email.configured", { tenantScope, masked: cur.apiKeyMasked||null }); }catch{}
+    res.json({ success:true, masked: cur.apiKeyMasked||null, sender: cur.sender||null, credentialStorage:"ENCRYPTED_TENANT_VAULT", verified:false, note:"Credential stored securely. Active delivery still uses the platform Resend sender configured on the server." });
+  } catch(e){ res.status(503).json({ success:false, error:e.code||"EMAIL_CONFIGURE_FAILED", message:e.message}); }
 });
 
 // === CONNECTIVITY FABRIC + SIDEWAYS ACTIVATION (expansion batch) ==========
