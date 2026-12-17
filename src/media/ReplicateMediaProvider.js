@@ -10,12 +10,12 @@ function fail(code, detail) {
 }
 
 export class ReplicateMediaProvider {
-  constructor({ store, assetStore, fetchImpl = globalThis.fetch, token = process.env.REPLICATE_API_TOKEN, imageModel = process.env.ADE_REPLICATE_IMAGE_MODEL, videoModel = process.env.ADE_REPLICATE_VIDEO_MODEL } = {}) {
+  constructor({ store, assetStore, fetchImpl = globalThis.fetch, token = process.env.REPLICATE_API_TOKEN, imageModel = process.env.ADE_REPLICATE_IMAGE_MODEL, videoModel = process.env.ADE_REPLICATE_VIDEO_MODEL, secrets = null, configStore = null } = {}) {
     this.store = store;
     this.assetStore = assetStore;
     this.fetch = fetchImpl;
     this.token = token || null;
-    this.models = { image: imageModel || null, video: videoModel || null };
+    this.models = { image: imageModel || null, video: videoModel || null };\n    this.secrets = secrets;\n    this.configStore = configStore;
   }
 
   #tenant(value) {
@@ -24,13 +24,78 @@ export class ReplicateMediaProvider {
     return tenant;
   }
 
-  #model(type) {
-    if (!this.token) throw fail("MEDIA_PROVIDER_CREDENTIALS_REQUIRED");
-    const model = String(this.models[type] || "");
-    if (!/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(model)) {
-      throw fail("MEDIA_PROVIDER_MODEL_NOT_CONFIGURED", "Configure ADE_REPLICATE_" + type.toUpperCase() + "_MODEL as owner/model.");
+  async #config(tenant, type = null, requireModel = true) {
+    let token = null;
+    if (this.secrets && typeof this.secrets.getSecret === "function") {
+      try { token = this.secrets.getSecret("ADE_REPLICATE_" + tenant); }
+      catch (error) { throw fail("MEDIA_PROVIDER_SECRET_UNAVAILABLE", error?.code || error?.message || "tenant secret could not be read"); }
+      if (!token && tenant === "default") token = this.token;
+    } else {
+      // Explicit constructor injection is retained for isolated tests/embedded use.
+      // Production injects the tenant vault and never shares a platform key across named tenants.
+      token = this.token;
     }
-    return model;
+    if (!token) throw fail("MEDIA_PROVIDER_CREDENTIALS_REQUIRED");
+    let providerConfig = {};
+    if (this.configStore) {
+      try {
+        const section = typeof this.configStore.readSectionAsync === "function"
+          ? await this.configStore.readSectionAsync("mediaProviderConfig")
+          : this.configStore.readSection?.("mediaProviderConfig");
+        providerConfig = section?.[tenant]?.REPLICATE || {};
+      } catch (error) {
+        throw fail("MEDIA_PROVIDER_CONFIG_UNAVAILABLE", error?.code || error?.message || "tenant provider configuration could not be read");
+      }
+    }
+    const model = type ? (providerConfig.models?.[type] || (!this.configStore || tenant === "default" ? this.models[type] : null)) : null;
+    if (requireModel && type && !/^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9._-]*$/i.test(String(model || ""))) {
+      throw fail("MEDIA_PROVIDER_MODEL_NOT_CONFIGURED", "Select a valid tenant-owned Replicate " + type + " model in ADE provider settings.");
+    }
+    return { token, model: model || null, providerConfig };
+  }
+
+  async verifyCredentials({ tenantId, token: suppliedToken = null } = {}) {
+    const tenant = this.#tenant(tenantId);
+    const resolved = suppliedToken ? { token: String(suppliedToken) } : await this.#config(tenant, null, false);
+    if (!resolved.token) throw fail("MEDIA_PROVIDER_CREDENTIALS_REQUIRED");
+    const response = await this.fetch("https://api.replicate.com/v1/account", {
+      method: "GET",
+      headers: { Authorization: "Bearer " + resolved.token, Accept: "application/json" }
+    });
+    const account = await response.json().catch(() => null);
+    if (!response.ok || !account?.username || !account?.type) {
+      throw fail("MEDIA_PROVIDER_CREDENTIAL_VERIFICATION_FAILED", String(account?.detail || account?.error || ("HTTP " + response.status)).slice(0,180));
+    }
+    return { verified: true, provider: "REPLICATE", account: { username: String(account.username).slice(0,120), type: String(account.type).slice(0,40) }, checkedAt: new Date().toISOString() };
+  }
+
+  async status({ tenantId } = {}) {
+    const tenant = this.#tenant(tenantId);
+    let config = {};
+    try {
+      if (this.configStore) {
+        const section = typeof this.configStore.readSectionAsync === "function"
+          ? await this.configStore.readSectionAsync("mediaProviderConfig")
+          : this.configStore.readSection?.("mediaProviderConfig");
+        config = section?.[tenant]?.REPLICATE || {};
+      }
+      await this.#config(tenant, null, false);
+      return {
+        id: "REPLICATE", configured: true, verified: Boolean(config.verifiedAt),
+        verifiedAt: config.verifiedAt || null, account: config.account || null,
+        imageModelConfigured: Boolean(config.models?.image || (!this.configStore && this.models.image) || (tenant === "default" && this.models.image)),
+        videoModelConfigured: Boolean(config.models?.video || (!this.configStore && this.models.video) || (tenant === "default" && this.models.video)),
+        optionalExternal: true, cost: "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY",
+        outputStorage: "PRIVATE_TENANT_SCOPED"
+      };
+    } catch (error) {
+      return {
+        id: "REPLICATE", configured: false, verified: false, verifiedAt: config.verifiedAt || null,
+        imageModelConfigured: Boolean(config.models?.image), videoModelConfigured: Boolean(config.models?.video),
+        optionalExternal: true, cost: "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY",
+        state: error.code || "CONFIGURATION_REQUIRED", outputStorage: "PRIVATE_TENANT_SCOPED"
+      };
+    }
   }
 
   #jobKey(tenant, id) {
@@ -43,14 +108,14 @@ export class ReplicateMediaProvider {
     if (!["image", "video"].includes(kind)) throw fail("MEDIA_TYPE_UNSUPPORTED");
     const text = String(prompt || "").trim().slice(0, 4000);
     if (!text) throw fail("MEDIA_PROMPT_REQUIRED");
-    const model = this.#model(kind);
+    const credentials = await this.#config(tenant, kind, true);\n    const model = credentials.model;
     const safeOptions = options && typeof options === "object" && !Array.isArray(options) ? { ...options } : {};
     for (const key of Object.keys(safeOptions)) {
       if (/token|secret|password|authorization|api.?key|callback|webhook|url/i.test(key)) delete safeOptions[key];
     }
     const response = await this.fetch("https://api.replicate.com/v1/models/" + model + "/predictions", {
       method: "POST",
-      headers: { Authorization: "Bearer " + this.token, "Content-Type": "application/json", Prefer: "wait=1" },
+      headers: { Authorization: "Bearer " + credentials.token, "Content-Type": "application/json", Prefer: "wait=1" },
       body: JSON.stringify({ input: { ...safeOptions, prompt: text } })
     });
     const prediction = await response.json().catch(() => null);
@@ -78,7 +143,7 @@ export class ReplicateMediaProvider {
     if (!job.providerUrl || !/^https:\/\/api\.replicate\.com\/v1\/predictions\/[a-zA-Z0-9_-]+$/.test(job.providerUrl)) {
       throw fail("MEDIA_PROVIDER_POLL_URL_INVALID");
     }
-    const response = await this.fetch(job.providerUrl, { headers: { Authorization: "Bearer " + this.token } });
+    const credentials = await this.#config(tenant, job.type, false);\n    const response = await this.fetch(job.providerUrl, { headers: { Authorization: "Bearer " + credentials.token } });
     const prediction = await response.json().catch(() => null);
     if (!response.ok || !prediction?.status) throw fail("MEDIA_PROVIDER_POLL_FAILED", "HTTP " + response.status);
     job.status = String(prediction.status).toUpperCase();
