@@ -105,13 +105,14 @@ export class ReplicateMediaProvider {
     return "media:render-job:v1:" + encodeURIComponent(tenant) + ":" + id;
   }
 
-  async create({ tenantId, type, prompt, options = {}, createdBy = null } = {}) {
+  async create({ tenantId, providerTenantId = tenantId, type, prompt, options = {}, createdBy = null } = {}) {
     const tenant = this.#tenant(tenantId);
+    const credentialTenant = this.#tenant(providerTenantId);
     const kind = String(type || "").toLowerCase();
     if (!["image", "video"].includes(kind)) throw fail("MEDIA_TYPE_UNSUPPORTED");
     const text = String(prompt || "").trim().slice(0, 4000);
     if (!text) throw fail("MEDIA_PROMPT_REQUIRED");
-    const credentials = await this.#config(tenant, kind, true);
+    const credentials = await this.#config(credentialTenant, kind, true);
     const model = credentials.model;
     const safeOptions = options && typeof options === "object" && !Array.isArray(options) ? { ...options } : {};
     for (const key of Object.keys(safeOptions)) {
@@ -127,7 +128,7 @@ export class ReplicateMediaProvider {
       throw fail("MEDIA_PROVIDER_SUBMISSION_FAILED", String(prediction?.detail || prediction?.error || ("HTTP " + response.status)).slice(0, 180));
     }
     const job = {
-      id: String(prediction.id), tenantId: tenant, type: kind, model,
+      id: String(prediction.id), tenantId: tenant, credentialTenantId: credentialTenant, type: kind, model,
       prompt: text, status: String(prediction.status).toUpperCase(),
       provider: "REPLICATE", providerUrl: prediction.urls?.get || null,
       createdAt: new Date().toISOString(), createdBy: createdBy ? String(createdBy).slice(0, 120) : null,
@@ -147,7 +148,7 @@ export class ReplicateMediaProvider {
     if (!job.providerUrl || !/^https:\/\/api\.replicate\.com\/v1\/predictions\/[a-zA-Z0-9_-]+$/.test(job.providerUrl)) {
       throw fail("MEDIA_PROVIDER_POLL_URL_INVALID");
     }
-    const credentials = await this.#config(tenant, job.type, false);
+    const credentials = await this.#config(job.credentialTenantId || tenant, job.type, false);
     const response = await this.fetch(job.providerUrl, { headers: { Authorization: "Bearer " + credentials.token } });
     const prediction = await response.json().catch(() => null);
     if (!response.ok || !prediction?.status) throw fail("MEDIA_PROVIDER_POLL_FAILED", "HTTP " + response.status);
@@ -186,7 +187,7 @@ export class ReplicateMediaProvider {
   }
 
   #public(job) {
-    const { tenantId, providerUrl, prompt, ...safe } = job;
+    const { tenantId, credentialTenantId, providerUrl, prompt, ...safe } = job;
     return { ...safe, prompt, outputAvailable: Boolean(job.asset), asset: job.asset || null };
   }
 }
