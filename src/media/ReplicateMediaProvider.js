@@ -175,8 +175,10 @@ export class ReplicateMediaProvider {
       }
       const bytes = Buffer.from(await fileResponse.arrayBuffer());
       if (!bytes.length || bytes.length > MAX_OUTPUT_BYTES) throw fail("MEDIA_OUTPUT_SIZE_INVALID");
+      const extension = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "video/mp4": "mp4", "video/webm": "webm" })[mimeType];
+      if (!extension) throw fail("MEDIA_OUTPUT_MIME_REJECTED");
       const asset = await this.assetStore.create({
-        tenantId: tenant, name: "ade-" + job.type + "-" + id + (job.type === "video" ? ".mp4" : "." + mimeType.split("/")[1]),
+        tenantId: tenant, name: "ade-" + job.type + "-" + id + "." + extension,
         mimeType, bytes, createdBy: job.createdBy, description: "Provider-generated ADE media output"
       });
       job.asset = asset;
