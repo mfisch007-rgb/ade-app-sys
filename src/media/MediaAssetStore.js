@@ -57,6 +57,19 @@ export class MediaAssetStore {
     return value || "upload.bin";
   }
 
+  #assertSafeGeneratedSvg(buffer) {
+    const svg = buffer.toString("utf8").trim();
+    if (buffer.length > 2097152 || !svg.startsWith('<svg xmlns="http://www.w3.org/2000/svg"') || !svg.endsWith("</svg>")) throw new Error("MEDIA_GENERATED_SVG_INVALID");
+    const lower = svg.toLowerCase();
+    for (const blocked of ["<script","<foreignobject","<iframe","<image","<use","<style","href=","url(","<!doctype","<!entity"]) {
+      if (lower.includes(blocked)) throw new Error("MEDIA_GENERATED_SVG_UNSAFE");
+    }
+    const allowed = new Set(["svg","rect","circle","ellipse","path","line","polyline","polygon","text","tspan","g","defs","linearGradient","stop"]);
+    for (const match of svg.matchAll(/<\/?([A-Za-z][\w:-]*)\b/g)) {
+      if (!allowed.has(match[1])) throw new Error("MEDIA_GENERATED_SVG_TAG_REJECTED");
+    }
+  }
+
   async #putObject(path, bytes, mime) {
     await this.#ensureBucket();
     const { url, key } = this.#config();
@@ -114,13 +127,18 @@ export class MediaAssetStore {
     }
   }
 
-  async create({ tenantId, name, mimeType, bytes, createdBy = null, description = "" } = {}) {
+  async create({ tenantId, name, mimeType, bytes, createdBy = null, description = "", trustedGeneratedSvg = false } = {}) {
     const tenant = this.#tenant(tenantId);
     const buffer = Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes || []);
     if (!buffer.length) throw new Error("MEDIA_FILE_EMPTY");
     if (buffer.length > this.maxBytes) throw new Error("MEDIA_FILE_TOO_LARGE");
     const mime = String(mimeType || "application/octet-stream").toLowerCase().slice(0, 120);
-    if (/^(text\/html|image\/svg\+xml|application\/x-msdownload)/.test(mime)) throw new Error("MEDIA_MIME_NOT_ALLOWED");
+    if (mime === "image/svg+xml") {
+      if (trustedGeneratedSvg !== true) throw new Error("MEDIA_MIME_NOT_ALLOWED");
+      this.#assertSafeGeneratedSvg(buffer);
+    } else if (trustedGeneratedSvg === true || /^(text\/html|application\/x-msdownload)/.test(mime)) {
+      throw new Error("MEDIA_MIME_NOT_ALLOWED");
+    }
     const id = `MAS-${crypto.randomUUID()}`;
     const versionId = crypto.randomUUID();
     const safeName = this.#safeName(name);
