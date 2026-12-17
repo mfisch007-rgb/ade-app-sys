@@ -740,7 +740,7 @@ export default function ADEProcarta() {
       setFormError("ADE could not obtain an authoritative server quote. No price has been accepted. " + String(error?.message || error).slice(0, 100));
     }
   };
-  const handleQuoteConfirm = (quote) => { setActiveQuote(quote); setScreen("sigs"); };
+  const handleQuoteConfirm = () => { if (!activeQuote?.version || !activeQuote?.totalNgn) return; setScreen("sigs"); };
   const handleSigsComplete = () => setScreen("consent");
   
   const handleConsentComplete = async () => {
@@ -934,7 +934,7 @@ export default function ADEProcarta() {
                 <small style={{ color: BRAND.sub }}>{activeQuote.taxNote} Quote version {activeQuote.version} · NGN only.</small>
               </div>
             ) : <p style={{ color: BRAND.warn }}>Server quote is not available. Return and retry; no quote can be accepted.</p>}
-            <button className="btn-g" style={{ width: "100%" }} disabled={!activeQuote} onClick={() => handleQuoteConfirm({ total: activeQuote.totalNgn, breakdown: activeQuote })}>ACCEPT QUOTE & PROCEED →</button>
+            <button className="btn-g" style={{ width: "100%" }} disabled={!activeQuote} onClick={handleQuoteConfirm}>ACCEPT QUOTE & PROCEED →</button>
           </div>
         </div>
       )}
