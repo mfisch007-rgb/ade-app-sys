@@ -48,6 +48,6 @@ test("direct canonical-kernel dispatch cannot bypass the protected shutdown guar
   const result = await EnterpriseKernelMaster.prototype.dispatchIntent.call(fakeKernel, "system_shutdown", { confirmation:"CONFIRM" }, 99);
   assert.equal(result.success, false);
   assert.equal(result.reason, "SHUTDOWN_RECOVERY_NOT_CONFIGURED");
-  assert.equal(registryConsulted, false);
+  assert.equal(registryConsulted, true, "kernel reads capability RBAC before applying shutdown recovery guard");
   assert.equal(handlerInvoked, false);
 });
