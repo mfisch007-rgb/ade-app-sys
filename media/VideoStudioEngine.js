@@ -1,4 +1,4 @@
-class VideoStudioEngine {
+export class VideoStudioEngine {
   renderAsset(assetType) {
     const error = new Error("MEDIA_RENDER_PIPELINE_NOT_CONFIGURED: no video/audio/image file was produced.");
     error.code = "MEDIA_RENDER_PIPELINE_NOT_CONFIGURED";
@@ -6,4 +6,4 @@ class VideoStudioEngine {
     throw error;
   }
 }
-module.exports = VideoStudioEngine;
+export default VideoStudioEngine;
