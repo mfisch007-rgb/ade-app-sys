@@ -45,32 +45,6 @@ const NODE_COLORS = {
   event: { bg: "#1B5E20", bd: "#66BB6A" }
 };
 
-/* ─── PRICING ENGINE ─────────────────────────────────────────── */
-const PRICING_DEFAULTS = {
-  diagnostic:   { micro: 15000, startup: 35000, small: 75000, medium: 150000, large: 350000, enterprise: 700000 },
-  maps:         { micro: 25000, startup: 65000, small: 150000, medium: 350000, large: 800000, enterprise: 2000000 },
-  flawAnalysis: { micro: 20000, startup: 50000, small: 100000, medium: 250000, large: 600000, enterprise: 1500000 },
-  automation:   { micro: 30000, startup: 85000, small: 200000, medium: 500000, large: 1200000, enterprise: 3000000 },
-  retainerMo:   { micro: 20000, startup: 45000, small: 100000, medium: 220000, large: 500000, enterprise: 1200000 },
-};
-
-const SCALE_MAP = {
-  "Micro (1–5)": "micro", "Startup (6–20)": "startup", "Small (21–100)": "small",
-  "Medium (101–500)": "medium", "Large (501–2,000)": "large", "Enterprise (2,000+)": "enterprise"
-};
-
-const CMULT = {
-  "Technology / Software": 1.3, "Finance / Banking / Fintech": 1.4, "Healthcare / Pharma": 1.35,
-  "Government / Public Sector": 1.5, "Manufacturing / Industrial": 1.25, "Oil & Gas": 1.45,
-  "Logistics / Supply Chain": 1.2, "Legal / Law Firm": 1.3, "Insurance": 1.3, "Energy / Utilities": 1.35
-};
-
-const calcPrice = (stage, staffCount, industry, px = PRICING_DEFAULTS) => {
-  const tier = SCALE_MAP[staffCount] || "small";
-  const base = (px[stage] || {})[tier] || (px[stage] || {}).small || 50000;
-  return Math.round(base * (CMULT[industry] || 1.0) / 1000) * 1000;
-};
-
 /* ─── SYSTEM NOTIFICATIONS ───────────────────────────────────── */
 const NOTIFY_CONFIG = { webhookUrl: "", telegramBot: "", telegramChatId: "", whatsappApiUrl: "" };
 async function fireNotification(event, payload) {
