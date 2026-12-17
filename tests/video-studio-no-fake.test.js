@@ -1,8 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-const require = createRequire(import.meta.url);
-const VideoStudioEngine = require("../media/VideoStudioEngine.js");
+import VideoStudioEngine from "../media/VideoStudioEngine.js";
 
 test("legacy VideoStudioEngine never reports RENDERED without producing a file", () => {
   const engine = new VideoStudioEngine();
