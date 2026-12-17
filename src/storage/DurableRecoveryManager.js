@@ -37,8 +37,8 @@ export class DurableRecoveryManager {
     const base = this.status();
     if (!base.configured) return { ...base, recoveryReachable:false };
     try {
-      await this.recovery.list(SNAPSHOT_PREFIX);
-      return { ...base, recoveryReachable:true };
+      const rows = await this.recovery.list(SNAPSHOT_PREFIX);
+      return { ...base, recoveryReachable:true, snapshotCount:Array.isArray(rows)?rows.length:0 };
     } catch {
       return { ...base, configured:false, recoveryReachable:false, error:"RECOVERY_STORE_UNREACHABLE" };
     }

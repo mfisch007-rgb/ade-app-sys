@@ -6299,8 +6299,7 @@ app.get('/api/v1/recovery/health', async (req, res) => {
   try {
     const recoveryStatus = await durableRecoveryManager.check();
     if (!recoveryStatus.configured) return res.status(503).json({status:recoveryStatus.error||"CONFIGURATION_REQUIRED",service:"ADE_RECOVERY_STORE"});
-    const snapshots = await recoveryStorageProvider.list("ade:recovery:snapshots:");
-    res.json({status:"OK",service:"ADE_RECOVERY_STORE",available:true,snapshotCount:Array.isArray(snapshots)?snapshots.length:0});
+    res.json({status:"OK",service:"ADE_RECOVERY_STORE",available:true,snapshotCount:Number(recoveryStatus.snapshotCount||0)});
   } catch {
     res.status(503).json({status:"UNAVAILABLE",service:"ADE_RECOVERY_STORE"});
   }
