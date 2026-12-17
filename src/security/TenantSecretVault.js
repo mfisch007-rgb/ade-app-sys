@@ -69,6 +69,23 @@ export class TenantSecretVault {
     }
   }
 
+  deleteSecret(name) {
+    const id = String(name || "").trim().slice(0, 180);
+    if (!id) return false;
+    this.ephemeral.delete(id);
+    if (!this.store || typeof this.store.readSection !== "function" || typeof this.store.writeSection !== "function") {
+      const error = new Error("TENANT_SECRET_VAULT_STORAGE_UNAVAILABLE");
+      error.code = "TENANT_SECRET_VAULT_STORAGE_UNAVAILABLE";
+      throw error;
+    }
+    const section = this.store.readSection(SECTION);
+    const records = section && typeof section === "object" && !Array.isArray(section) ? { ...section } : {};
+    const existed = Object.prototype.hasOwnProperty.call(records, id);
+    delete records[id];
+    this.store.writeSection(SECTION, records);
+    return existed;
+  }
+
   hasSecret(name) {
     try { return Boolean(this.getSecret(name)); } catch { return false; }
   }
