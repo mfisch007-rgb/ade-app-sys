@@ -55,3 +55,29 @@ test("Replicate fails closed when provider credentials or model selection are ab
   const provider = new ReplicateMediaProvider({ store: memoryStore(), assetStore: { create: async () => ({}) }, token: null, imageModel: null });
   await assert.rejects(provider.create({tenantId:"tenant-a",type:"image",prompt:"test"}), /MEDIA_PROVIDER_CREDENTIALS_REQUIRED/);
 });
+
+test("Replicate account credential verification is authenticated and never returns the token", async () => {
+  let authorization = "";
+  const provider = new ReplicateMediaProvider({
+    store: memoryStore(), assetStore: { create: async () => ({}) },
+    fetchImpl: async (url, options = {}) => {
+      assert.equal(url, "https://api.replicate.com/v1/account");
+      authorization = options.headers.Authorization;
+      return response({ username: "ade-org", type: "organization" });
+    }
+  });
+  const result = await provider.verifyCredentials({ tenantId: "tenant-a", token: "r8_test_secret" });
+  assert.equal(authorization, "Bearer r8_test_secret");
+  assert.equal(result.verified, true);
+  assert.equal(result.account.username, "ade-org");
+  assert.equal(JSON.stringify(result).includes("r8_test_secret"), false);
+});
+
+test("tenant vault prevents platform Replicate token fallback for named tenants", async () => {
+  const provider = new ReplicateMediaProvider({
+    store: memoryStore(), assetStore: { create: async () => ({}) },
+    token: "r8_platform_token", secrets: { getSecret: () => null },
+    configStore: { async readSectionAsync() { return { "tenant-a": { REPLICATE: { models: { image: "owner/image-model" } } } }; } }
+  });
+  await assert.rejects(provider.create({ tenantId: "tenant-a", type: "image", prompt: "private tenant output" }), /MEDIA_PROVIDER_CREDENTIALS_REQUIRED/);
+});
