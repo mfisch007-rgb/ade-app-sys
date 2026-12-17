@@ -19,12 +19,12 @@ function stubBus() {
 }
 function svcWithSecret(secret) {
   const secrets = { _m: new Map(), setSecret(k, v) { this._m.set(k, v); }, getSecret(k) { return this._m.get(k) || null; } };
-  const svc = new PaymentService({ store: stubStore(), secrets, eventBus: stubBus() });
+  const svc = new PaymentService({ store: stubStore(), secrets, eventBus: stubBus(), fetchImpl: async () => ({ ok: true, status: 200, async json() { return { status: true, data: [{ name: "Test Bank" }] }; } }) });
   return { svc, secrets };
 }
 
 // PAY-01 disabled by default: no UI, no start
-test("PAY-01 payments DISABLED by default; start blocked; availability honest", () => {
+test("PAY-01 payments DISABLED by default; start blocked; availability honest", async () => {
   const { svc } = svcWithSecret(null);
   const st = svc.status({});
   assert.equal(st.state, "DISABLED");
@@ -40,7 +40,7 @@ test("PAY-02 test activation requires verification; customer-facing gated", () =
   const { svc } = svcWithSecret(null);
   svc.configure({ environment: "TEST", secretKey: "sk_test_abc", actor: "admin", reason: "test setup" });
   assert.throws(() => svc.setState({ to: "TEST", actor: "admin", reason: "go" }), /REQUIRES_VERIFICATION/);
-  const v = svc.verify({ actor: "admin" });
+  const v = await svc.verifyAsync({ actor: "admin" });
   assert.equal(v.verified, true);
   const on = svc.setState({ to: "TEST", actor: "admin", reason: "enable test" });
   assert.equal(on.state, "TEST");
