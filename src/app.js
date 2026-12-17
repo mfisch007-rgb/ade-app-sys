@@ -5746,6 +5746,9 @@ app.post('/api/v1/admin/media/providers/replicate/configure', security.requireLe
 app.post('/api/v1/media/render', security.requireLevel(1), hybridRateLimit, requireDurableStorage, async (req, res) => {
   try {
     const providerId = String(req.body?.provider || (String(req.body?.type || "").toLowerCase() === "image" ? "ADE_NATIVE" : "")).toUpperCase();
+    if (providerId === "REPLICATE" && req.body?.confirmProviderCharges !== true) {
+      return res.status(409).json({ success: false, error: "MEDIA_PROVIDER_COST_CONFIRMATION_REQUIRED", provider: "REPLICATE", cost: "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY", message: "Confirm the provider's usage charges before starting this render." });
+    }
     const renderer = providerId === "ADE_NATIVE" ? nativePromoProvider : providerId === "REPLICATE" ? mediaRenderProvider : null;
     if (!renderer) {
       const error = new Error(providerId ? "MEDIA_PROVIDER_NOT_AVAILABLE" : "MEDIA_PROVIDER_SELECTION_REQUIRED");
