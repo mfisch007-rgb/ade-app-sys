@@ -21,7 +21,7 @@ test("durable storage probe proves write/read, survival across a deployment, and
   assert.equal(started.immediateReadVerified, true);
   await assert.rejects(
     probe.verify({ tenantScope: "tenant-a", probeId: started.id, buildCommit: "commit-a", deploymentId: "deployment-a" }),
-    /STORAGE_PROBE_REDEPLOYMENT_NOT_PROVEN/
+    (error) => error.code === "STORAGE_PROBE_REDEPLOYMENT_NOT_PROVEN"
   );
   const evidence = await probe.verify({ tenantScope: "tenant-a", probeId: started.id, buildCommit: "commit-b", deploymentId: "deployment-b" });
   assert.equal(evidence.writeReadVerified, true);
