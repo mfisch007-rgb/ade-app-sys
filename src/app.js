@@ -85,6 +85,7 @@ import { FounderSignalEngine } from "./trading/FounderSignalEngine.js";
 import { MediaRegistry } from "./media/MediaRegistry.js";
 import { MediaAssetStore } from "./media/MediaAssetStore.js";
 import { NativePromoProvider } from "./media/NativePromoProvider.js";
+import DurableStorageProbe from "./storage/DurableStorageProbe.js";
 import { verifyUptimeRobotMonitor } from "./monitoring/UptimeRobotClient.js";
 import { CommunityProgression } from "./community/CommunityProgression.js";
 import { PilotGate } from "./community/PilotGate.js";
@@ -469,6 +470,7 @@ const mediaEngine = new MediaEngine({ eventBus: kernel?.eventBus, mediaRegistry 
 const mediaAssetStore = new MediaAssetStore({ store: storageProvider });
 const mediaRenderProvider = new ReplicateMediaProvider({ store: storageProvider, assetStore: mediaAssetStore, secrets, configStore: runtimeConfig });
 const nativePromoProvider = new NativePromoProvider({ assetStore: mediaAssetStore, store: storageProvider });
+const durableStorageProbe = new DurableStorageProbe({ store: storageProvider });
 const communityProgression = new CommunityProgression({ eventBus: kernel?.eventBus, store: runtimeConfig });
 const signalEngine = new FounderSignalEngine({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const pilotGate = new PilotGate({ eventBus: kernel?.eventBus, progression: communityProgression });
@@ -5832,6 +5834,55 @@ app.get('/api/v1/media/render/:jobId', security.requireLevel(1), requireDurableS
     res.json({ success: true, job });
   } catch (error) {
     res.status(503).json({ success: false, error: error.code || "MEDIA_RENDER_POLL_FAILED", message: error.message });
+  }
+});
+
+// Durable storage proof: start before a deployment, verify after the next deployment.
+app.get('/api/v1/admin/storage/probe', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const probe = await durableStorageProbe.status({ tenantScope });
+    const evidenceSection = runtimeConfig.readSection?.("storageProbeEvidence") || {};
+    res.json({
+      success: true, tenantScope,
+      currentBuildCommit: process.env.VERCEL_GIT_COMMIT_SHA || null,
+      currentDeploymentId: process.env.VERCEL_DEPLOYMENT_ID || null,
+      pending: probe.pending[0] || null,
+      evidence: evidenceSection?.[tenantScope] || null
+    });
+  } catch (error) { res.status(503).json({ success: false, error: error.code || "STORAGE_PROBE_STATUS_FAILED", message: error.message }); }
+});
+app.post('/api/v1/admin/storage/probe/start', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const probe = await durableStorageProbe.start({
+      tenantScope,
+      buildCommit: process.env.VERCEL_GIT_COMMIT_SHA,
+      deploymentId: process.env.VERCEL_DEPLOYMENT_ID
+    });
+    res.status(201).json({ success: true, probe, next: "Redeploy ADE, then verify and delete this pending probe." });
+  } catch (error) {
+    const status = error.code === "STORAGE_PROBE_ALREADY_PENDING" ? 409 : error.code === "STORAGE_PROBE_DEPLOYMENT_METADATA_REQUIRED" ? 503 : 400;
+    res.status(status).json({ success: false, error: error.code || "STORAGE_PROBE_START_FAILED", message: error.message });
+  }
+});
+app.post('/api/v1/admin/storage/probe/verify', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const evidence = await durableStorageProbe.verify({
+      tenantScope,
+      probeId: req.body?.probeId,
+      buildCommit: process.env.VERCEL_GIT_COMMIT_SHA,
+      deploymentId: process.env.VERCEL_DEPLOYMENT_ID
+    });
+    const section = await runtimeConfig.readSectionStrictAsync("storageProbeEvidence") || {};
+    const next = { ...(section && typeof section === "object" ? section : {}), [tenantScope]: evidence };
+    await runtimeConfig.writeSectionAsync("storageProbeEvidence", next);
+    await runtimeConfig.flush();
+    res.json({ success: true, evidence, message: "Durable write, read-after-redeployment and deletion have all been verified." });
+  } catch (error) {
+    const status = error.code === "STORAGE_PROBE_NOT_FOUND" ? 404 : error.code === "STORAGE_PROBE_REDEPLOYMENT_NOT_PROVEN" ? 409 : 503;
+    res.status(status).json({ success: false, error: error.code || "STORAGE_PROBE_VERIFY_FAILED", message: error.message });
   }
 });
 
