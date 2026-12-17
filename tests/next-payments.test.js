@@ -24,7 +24,7 @@ function svcWithSecret(secret) {
 }
 
 // PAY-01 disabled by default: no UI, no start
-test("PAY-01 payments DISABLED by default; start blocked; availability honest", async async () => {
+test("PAY-01 payments DISABLED by default; start blocked; availability honest", async () => {
   const { svc } = svcWithSecret(null);
   const st = svc.status({});
   assert.equal(st.state, "DISABLED");
@@ -113,7 +113,7 @@ test("PAY-05/06 verified success grants, failure does not", async () => {
   assert.equal(svc.entitlementFor({}).plan, "COMMUNITY");
 });
 
-test("PAY-16 verified settlement raises the runtime tier; revocation restores it", async async () => {
+test("PAY-16 verified settlement raises the runtime tier; revocation restores it", async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_runtime_tier";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t", planMappings: { PLN_gold: "PROFESSIONAL" } });
@@ -153,7 +153,7 @@ test("PAY-16 verified settlement raises the runtime tier; revocation restores it
   assert.equal(blockedAgain.allowed, false);
 });
 
-test("PAY-17 only provider-derived payment entitlements can raise runtime access", async async () => {
+test("PAY-17 only provider-derived payment entitlements can raise runtime access", async () => {
   const { svc } = svcWithSecret(null);
   svc.entitlements.set("default", { plan: "PROFESSIONAL", via: "ADMIN_CLAIM", reference: null, at: new Date().toISOString() });
   const entitlement = new CommercialEntitlement({ paymentService: svc });
@@ -188,7 +188,7 @@ test("PAY-13 verified webhook cannot grant without a prepared intent or matching
 });
 
 // PAY-07 disable removes customer-facing option
-test("PAY-15 async webhook persistence failure rolls back entitlement and intent", async async () => {
+test("PAY-15 async webhook persistence failure rolls back entitlement and intent", async () => {
   const { svc } = svcWithSecret(null);
   const secret = "sk_test_async";
   svc.configure({ environment: "TEST", secretKey: secret, actor: "admin", reason: "t" });
@@ -197,7 +197,7 @@ test("PAY-15 async webhook persistence failure rolls back entitlement and intent
   const intent = svc.startPayment({ amountKobo: 250000, email: "buyer@example.com", metadata: { adminInitiated: true } });
   const body = JSON.stringify({ event: "charge.success", data: { reference: intent.reference, amount: 250000 } });
   const signature = crypto.createHmac("sha512", secret).update(body).digest("hex");
-  svc.store.writeSectionAsync = async async () => { throw new Error("ASYNC_WRITE_FAILED"); };
+  svc.store.writeSectionAsync = async () => { throw new Error("ASYNC_WRITE_FAILED"); };
   await assert.rejects(
     svc.handleWebhookAsync({ rawBody: body, signature }),
     /ASYNC_WRITE_FAILED/
@@ -254,7 +254,7 @@ test("paystack HMAC verify primitive is strict", async () => {
   assert.ok(!JSON.stringify(provider.maskedConfig()).includes("sk_test_x"));
 });
 
-test("PAY-18 production webhook re-verifies the transaction with Paystack before granting", async async () => {
+test("PAY-18 production webhook re-verifies the transaction with Paystack before granting", async () => {
   const secret = "sk_test_remote_reconcile";
   const secrets = { setSecret() {}, getSecret() { return secret; } };
   const store = stubStore();
@@ -288,7 +288,7 @@ test("PAY-18 production webhook re-verifies the transaction with Paystack before
   assert.equal(svc.entitlementFor("default").plan, "PROFESSIONAL");
 });
 
-test("PAY-19 production webhook rejects provider amount mismatch before entitlement mutation", async async () => {
+test("PAY-19 production webhook rejects provider amount mismatch before entitlement mutation", async () => {
   const secret = "sk_test_remote_mismatch";
   const secrets = { setSecret() {}, getSecret() { return secret; } };
   let intentRef = "";
