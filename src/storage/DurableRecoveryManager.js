@@ -23,18 +23,59 @@ export class DurableRecoveryManager {
   }
 
   status() {
-    const sourceConfigured = this.source?.isConfigured?.() === true;
-    const recoveryConfigured = this.recovery?.isConfigured?.() === true;
-    const restoreTablesDiffer = this.restoreTarget !== this.recovery && (!this.recovery?.config?.table || !this.restoreTarget?.config?.table || this.recovery.config.table !== this.restoreTarget.config.table);
-    const restoreProjectMatches = !this.recovery?.config?.url || !this.restoreTarget?.config?.url || this.recovery.config.url === this.restoreTarget.config.url;
-    const recoveryProjectDistinct = !this.source?.config?.url || !this.recovery?.config?.url || this.source.config.url !== this.recovery.config.url;
-    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true && restoreTablesDiffer && restoreProjectMatches;
+    // Recovery readiness is fail-closed: a configured adapter is not enough.
+    // We must positively identify all three Supabase project/table targets.
+    const identity = (store) => {
+      const rawUrl = String(store?.config?.url || "").trim();
+      const table = String(store?.config?.table || "").trim();
+      if (!/^[a-z][a-z0-9_]{0,62}$/i.test(table)) return null;
+      try {
+        const parsed = new URL(rawUrl);
+        if (parsed.protocol !== "https:" || parsed.username || parsed.password ||
+            parsed.search || parsed.hash || (parsed.pathname && parsed.pathname !== "/")) return null;
+        return { project: parsed.origin.toLowerCase(), table };
+      } catch {
+        return null;
+      }
+    };
+
+    const sourceIdentity = identity(this.source);
+    const recoveryIdentity = identity(this.recovery);
+    const restoreIdentity = identity(this.restoreTarget);
+    const sourceConfigured = this.source?.isConfigured?.() === true && Boolean(sourceIdentity);
+    const recoveryConfigured = this.recovery?.isConfigured?.() === true && Boolean(recoveryIdentity);
+    const restoreProjectMatches = Boolean(
+      recoveryIdentity && restoreIdentity &&
+      recoveryIdentity.project === restoreIdentity.project
+    );
+    const recoveryProjectDistinct = Boolean(
+      sourceIdentity && recoveryIdentity &&
+      sourceIdentity.project !== recoveryIdentity.project
+    );
+    const restoreTablesDiffer = Boolean(
+      recoveryIdentity && restoreIdentity &&
+      recoveryIdentity.table !== restoreIdentity.table
+    );
+    const restoreTargetConfigured = this.restoreTarget?.isConfigured?.() === true &&
+      Boolean(restoreIdentity) && restoreProjectMatches && restoreTablesDiffer;
+
     return {
-      configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured && recoveryProjectDistinct && this.encryptionKey.length >= 32,
-      sourceConfigured, recoveryConfigured, restoreTargetConfigured, recoveryProjectDistinct, encryptionConfigured:this.encryptionKey.length>=32,
-      encryption:"AES-256-GCM", destination:"SEPARATE_SUPABASE_PROJECT",
-      maxEntries:this.maxEntries, maxBytes:this.maxBytes, chunkBytes:CHUNK_CHARS/4*3,
-      note:"Encrypted logical snapshots and isolated restore drills; not a substitute for Supabase platform backups or off-site exports of non-key/value resources."
+      configured: sourceConfigured && recoveryConfigured && restoreTargetConfigured &&
+        recoveryProjectDistinct && this.encryptionKey.length >= 32,
+      sourceConfigured,
+      recoveryConfigured,
+      restoreTargetConfigured,
+      sourceProjectIdentified: Boolean(sourceIdentity),
+      recoveryProjectDistinct,
+      restoreProjectMatches,
+      restoreTablesDiffer,
+      encryptionConfigured: this.encryptionKey.length >= 32,
+      encryption: "AES-256-GCM",
+      destination: "SEPARATE_SUPABASE_PROJECT",
+      maxEntries: this.maxEntries,
+      maxBytes: this.maxBytes,
+      chunkBytes: CHUNK_CHARS / 4 * 3,
+      note: "Encrypted logical snapshots and isolated restore drills; project and table separation must be explicitly identified. This is not a substitute for Supabase platform backups or off-site exports of non-key/value resources."
     };
   }
 

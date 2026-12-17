@@ -2,15 +2,22 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { DurableRecoveryManager } from "../src/storage/DurableRecoveryManager.js";
 class MemoryStore {
- constructor(){this.data=new Map();}
+ constructor(config = {}){this.data=new Map();this.config=config;}
  isConfigured(){return true;}
  async list(prefix=""){return [...this.data.entries()].filter(([k])=>k.startsWith(prefix)).map(([key,value])=>({key,value}));}
  async get(key,d=null){return this.data.has(key)?this.data.get(key):d;}
  async set(key,value){this.data.set(key,structuredClone(value));return value;}
  async delete(key){this.data.delete(key);return true;}
 }
+function stores() {
+ return {
+  source:new MemoryStore({url:"https://production.supabase.co",table:"ade_kv_store"}),
+  recovery:new MemoryStore({url:"https://recovery.supabase.co",table:"ade_recovery_kv"}),
+  restoreTarget:new MemoryStore({url:"https://recovery.supabase.co",table:"ade_recovery_restore_kv"})
+ };
+}
 test("encrypted recovery snapshot restores exact keys into a separate empty target and leaves production unchanged",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  await source.set("tenant:a:record",{id:"a",value:42});
  await source.set("tenant:b:record",{id:"b",value:99});
  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000000});
@@ -24,7 +31,7 @@ test("encrypted recovery snapshot restores exact keys into a separate empty targ
  assert.deepEqual(await source.get("tenant:a:record"),{id:"a",value:42});
 });
 test("recovery refuses missing encryption, oversize and tampered snapshots",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  const missing=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"short"});
  await assert.rejects(()=>missing.createSnapshot(),/RECOVERY_NOT_CONFIGURED/);
  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",maxBytes:5});
@@ -36,7 +43,7 @@ test("recovery refuses missing encryption, oversize and tampered snapshots",asyn
  await assert.rejects(()=>normal.verifyAndRestoreDrill(snap.id));
 });
 test("recovery refuses to overwrite a non-empty isolated restore target",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  await source.set("tenant:record",{value:1});await restoreTarget.set("existing",{value:"preserve"});
  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const snap=await manager.createSnapshot();
@@ -44,16 +51,16 @@ test("recovery refuses to overwrite a non-empty isolated restore target",async()
  assert.deepEqual(await restoreTarget.get("existing"),{value:"preserve"});
 });
 test("recovery readiness checks the actual backup and restore tables",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const ready=await manager.check();assert.equal(ready.configured,true);assert.equal(ready.recoveryReachable,true);assert.equal(ready.restoreTargetReachable,true);
- const unavailable={isConfigured:()=>true,list:async()=>{throw new Error("TABLE_MISSING")}};
+ const unavailable={config:{url:"https://recovery.supabase.co",table:"ade_recovery_kv"},isConfigured:()=>true,list:async()=>{throw new Error("TABLE_MISSING")}};
  const broken=new DurableRecoveryManager({source,recovery:unavailable,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const state=await broken.check();assert.equal(state.configured,false);assert.equal(state.recoveryReachable,false);assert.equal(state.error,"RECOVERY_STORE_UNREACHABLE");
 });
 
 test("restore drill fails if temporary restored records cannot be fully deleted",async()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  await source.set("tenant:record",{value:1});
  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const snap=await manager.createSnapshot();
@@ -65,7 +72,7 @@ test("restore drill fails if temporary restored records cannot be fully deleted"
 });
 
 test("recovery destination must be a different Supabase project with a distinct restore table",()=>{
- const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ const {source,recovery,restoreTarget}=stores();
  source.config={url:"https://prod.supabase.co",table:"ade_kv"};
  recovery.config={url:"https://prod.supabase.co",table:"ade_recovery_kv"};
  restoreTarget.config={url:"https://prod.supabase.co",table:"ade_recovery_restore_kv"};
@@ -75,4 +82,15 @@ test("recovery destination must be a different Supabase project with a distinct 
  restoreTarget.config.table="ade_recovery_kv";
  const sameTable=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  assert.equal(sameTable.status().configured,false);
+});
+
+test("recovery readiness fails closed when project URLs or table identities are missing", () => {
+ const source=new MemoryStore({table:"ade_kv_store"});
+ const recovery=new MemoryStore({url:"https://recovery.supabase.co"});
+ const restoreTarget=new MemoryStore({url:"https://recovery.supabase.co",table:"ade_recovery_restore_kv"});
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const state=manager.status();
+ assert.equal(state.configured,false);
+ assert.equal(state.sourceProjectIdentified,false);
+ assert.equal(state.restoreTablesDiffer,false);
 });
