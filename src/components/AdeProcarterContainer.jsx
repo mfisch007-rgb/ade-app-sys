@@ -66,10 +66,12 @@ const EMPTY_FORM = {
   companyName: "", regNo: "", industry: "", country: "", address: "", website: "", companyEmail: "", phone: "",
   founded: "", companyType: "", description: "", services: "", clientBase: "", geography: "", revenueStage: "",
   uvp: "", departments: "", hierarchy: "", staffCount: "", reporting: "", commTools: "", software: "",
-  processes: "", painPoints: "", automationGoals: "", techGaps: "", timeline: "", package: "professional",
+  processes: "", processRegister: "", processMetrics: "", painPoints: "", automationGoals: "", techGaps: "", timeline: "", package: "professional",
   manualWork: "", processDelays: "", operationalRisks: "",
-  publicAnalysisConsent: false, connectedSystemsConsent: false,
-  officers: [{ name: "", role: "", email: "", phone: "" }]
+  operatingUnits: "", sitesLocations: "", shiftsHours: "", operatingCalendar: "", dailyVolume: "", peakVolume: "",
+  serviceTargets: "", exceptionHandling: "", controlPoints: "", systemOwners: "", customerChannels: "",
+  publicAnalysisConsent: false, recordRetentionConsent: false, serviceContactConsent: false, connectedSystemsConsent: false,
+  officers: [{ name: "", role: "", email: "", phone: "", department: "", office: "", authorityBasis: "" }]
 };
 
 function formReducer(state, action) {
@@ -80,7 +82,7 @@ function formReducer(state, action) {
       o[action.idx] = { ...o[action.idx], [action.field]: action.value };
       return { ...state, officers: o };
     }
-    case "ADD_O": return { ...state, officers: [...state.officers, { name: "", role: "", email: "", phone: "" }] };
+    case "ADD_O": return { ...state, officers: [...state.officers, { name: "", role: "", email: "", phone: "", department: "", office: "", authorityBasis: "" }] };
     case "REM_O": return { ...state, officers: state.officers.filter((_, i) => i !== action.idx) };
     case "RESET": return EMPTY_FORM;
     default: return state;
@@ -279,10 +281,13 @@ const AnimatedSwimLaneMap = memo(function AnimatedSwimLaneMap({ mapData, width, 
 });
 
 /* ─── RETINA SIGNATURE PAD ────────────────────────────────────── */
-function SignaturePad({ label, role, onSave, saved }) {
+function SignaturePad({ label, role, department, office, onSave, saved }) {
   const canRef = useRef(null);
   const drawing = useRef(false);
   const last = useRef(null);
+  const [typedName, setTypedName] = useState("");
+  const [declared, setDeclared] = useState(false);
+  const [padError, setPadError] = useState("");
 
   const getXY = (e) => {
     const c = canRef.current;
@@ -315,18 +320,22 @@ function SignaturePad({ label, role, onSave, saved }) {
   const clear = () => { const c = canRef.current; if (c) { const ctx = c.getContext("2d"); ctx.clearRect(0, 0, c.width, c.height); } };
   const confirm = () => {
     const c = canRef.current; if (!c) return;
+    const norm = value => String(value || "").trim().replace(/\s+/g, " ").toLowerCase();
+    if (norm(typedName) !== norm(label)) { setPadError("Type the signatory's full name exactly as shown above."); return; }
+    if (!declared) { setPadError("Confirm the signing declaration before recording this signature."); return; }
     const ctx = c.getContext("2d");
     const imgData = ctx.getImageData(0, 0, c.width, c.height);
     const hasData = imgData.data.some((v, i) => i % 4 === 3 && v > 0);
     if (!hasData) return;
-    onSave(c.toDataURL());
+    onSave(c.toDataURL("image/png"), { typedName: typedName.trim(), declaration: true, clientSignedAt: new Date().toISOString() });
+    setPadError("");
   };
 
   if (saved) return (
     <div style={{ border: `1.5px solid ${BRAND.success}`, borderRadius: 8, overflow: "hidden", background: hexToRgba(BRAND.success, 0.05) }}>
       <div style={{ padding: "6px 12px", display: "flex", alignItems: "center", gap: 10 }}>
         <span style={{ color: BRAND.success, fontSize: 16 }}>✓</span>
-        <div><div style={{ fontSize: 10, color: BRAND.success, fontFamily: "Cinzel", letterSpacing: "0.1em" }}>{label?.toUpperCase()}</div><div style={{ fontSize: 11, color: hexToRgba(BRAND.sub, 0.7), fontFamily: "Rajdhani" }}>{role}</div></div>
+        <div><div style={{ fontSize: 10, color: BRAND.success, fontFamily: "Cinzel", letterSpacing: "0.1em" }}>{label?.toUpperCase()}</div><div style={{ fontSize: 11, color: hexToRgba(BRAND.sub, 0.7), fontFamily: "Rajdhani" }}>{role} · {department || "Department not stated"} · {office || "Office not stated"}</div></div>
         <button onClick={() => onSave(null)} style={{ marginLeft: "auto", background: "transparent", border: `1px solid ${hexToRgba(BRAND.sub, 0.25)}`, borderRadius: 4, color: BRAND.sub, fontSize: 9, cursor: "pointer", padding: "3px 8px", fontFamily: "Cinzel" }}>RE-SIGN</button>
       </div>
       <img src={saved} alt="sig" style={{ display: "block", width: "100%", height: 55, objectFit: "contain", background: "#f5f0e8", padding: "0 10px" }} />
@@ -337,12 +346,22 @@ function SignaturePad({ label, role, onSave, saved }) {
     <div style={{ border: `1px solid ${hexToRgba(BRAND.gold, 0.3)}`, borderRadius: 8, overflow: "hidden" }}>
       <div style={{ padding: "6px 12px", background: hexToRgba(BRAND.blue, 0.12), display: "flex", justifyContent: "space-between" }}>
         <span style={{ fontSize: 9.5, color: BRAND.blueL, fontFamily: "Cinzel", fontWeight: 700, letterSpacing: "0.1em" }}>{label?.toUpperCase()}</span>
-        <span style={{ fontSize: 11, color: hexToRgba(BRAND.sub, 0.7), fontFamily: "Rajdhani" }}>{role}</span>
+        <span style={{ fontSize: 11, color: hexToRgba(BRAND.sub, 0.7), fontFamily: "Rajdhani" }}>{role} · {department || "Department not stated"} · {office || "Office not stated"}</span>
       </div>
       <div style={{ position: "relative", background: "#f7f4ec" }}>
         <canvas ref={canRef} style={{ display: "block", width: "100%", touchAction: "none", cursor: "crosshair" }}
           onMouseDown={down} onMouseMove={move} onMouseUp={up} onMouseLeave={up}
           onTouchStart={down} onTouchMove={move} onTouchEnd={up} />
+      </div>
+      <div style={{ display: "grid", gap: 6, padding: "8px 10px", background: hexToRgba(BRAND.blue, 0.06) }}>
+        <label style={{display:"block",padding:"9px 12px",background:hexToRgba(BRAND.blue,.06),color:BRAND.sub,fontSize:10}}>TYPE FULL NAME TO CONFIRM
+          <input className="inp" value={typedName} onChange={e=>setTypedName(e.target.value)} placeholder={label} style={{marginTop:5}} />
+        </label>
+        <label style={{display:"flex",gap:8,alignItems:"flex-start",padding:"8px 12px",color:BRAND.text,fontSize:10,lineHeight:1.5}}>
+          <input type="checkbox" checked={declared} onChange={e=>setDeclared(e.target.checked)} style={{accentColor:BRAND.gold}} />
+          I confirm this is my signature and intend to sign in the stated organisational capacity.
+        </label>
+        {padError && <div role="alert" style={{color:BRAND.coralL,fontSize:10,padding:"0 12px"}}>{padError}</div>}
       </div>
       <div style={{ display: "flex", gap: 8, padding: "6px 10px", background: hexToRgba(BRAND.blue, 0.06) }}>
         <button onClick={clear} style={{ flex: 1, padding: "6px", background: "transparent", border: `1px solid ${hexToRgba(BRAND.sub, 0.25)}`, borderRadius: 4, color: BRAND.sub, fontSize: 9.5, cursor: "pointer", fontFamily: "Cinzel" }}>↺ CLEAR</button>
@@ -446,6 +465,18 @@ function mapLabel(value, limit = 22) {
   const s = String(value || "").replace(/\s+/g, " ").trim();
   return s.length > limit ? s.slice(0, limit - 1) + "…" : (s || "NOT SUPPLIED");
 }
+function parseProcartaProcessRegister(raw) {
+  const keys=["step","department","owner","trigger","input","output","system","sla","cycleTime","waitTime","status","exception","control","kpi"];
+  return String(raw||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^step\s*\|/i.test(line)).slice(0,18).map((line,index)=>{
+    const cells=line.split("|").map(v=>v.trim()),row=Object.fromEntries(keys.map((key,i)=>[key,cells[i]||""]));
+    row.index=index+1;row.department=row.department||"Department not assigned";row.owner=row.owner||"Owner not assigned";row.status=row.status||"Not measured";return row;
+  }).filter(row=>row.step);
+}
+function parseProcartaMetrics(raw) {
+  return String(raw||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^metric\s*\|/i.test(line)).slice(0,12).map((line,index)=>{
+    const [metric="",value="",unit="",period="",source=""]=line.split("|").map(v=>v.trim());return{id:"metric-"+index,metric,value,unit,period,source:source||"Source not stated"};
+  }).filter(row=>row.metric&&row.value);
+}
 function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
   const procarta = serverResult?.procarta || null;
   const assessment = procarta?.assessment || null;
@@ -453,7 +484,9 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
   const actions = Array.isArray(procarta?.recommendedNextActions) ? procarta.recommendedNextActions : [];
   const areaSignals = Array.isArray(assessment?.areas) ? assessment.areas : [];
   const evidence = Array.isArray(assessment?.evidence) ? assessment.evidence : [];
-  const processSteps = splitFormItems(fd.processes, 6);
+  const processRows = parseProcartaProcessRegister(fd.processRegister);
+  const metricRows = parseProcartaMetrics(fd.processMetrics);
+  const processSteps = processRows.length ? processRows.map(row=>row.step) : splitFormItems(fd.processes,18);
   const painItems = splitFormItems(fd.painPoints, 3);
   const manualItems = splitFormItems(fd.manualWork, 2);
   const delayItems = splitFormItems(fd.processDelays, 2);
@@ -467,6 +500,7 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
   const tools = systems.length ? systems : (Array.isArray(procarta?.structure?.systems) && procarta.structure.systems.length ? procarta.structure.systems : ["Systems not listed"]);
   const outcomes = goals.length ? goals : ["Target outcome not supplied"];
   const hasProcess = processSteps.length > 0;
+  const departmentCount = new Set(processRows.map(row=>row.department)).size;
   const hasPain = painSignals.length > 0;
   const decision = procarta?.decision?.decision || "NOT RETURNED";
   const confidence = assessment?.signalConfidence != null ? Math.round(Number(assessment.signalConfidence) * 100) + "%" : (procarta?.confidence != null ? Math.round(Number(procarta.confidence) * 100) + "%" : "NOT RETURNED");
@@ -477,6 +511,10 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
   const reportSections = [
     { title: "BUSINESS PROFILE", content: [fd.companyName, fd.industry, fd.staffCount, fd.country, fd.companyType].filter(Boolean).join(" · ") || "Business profile incomplete." },
     { title: "PROCESS STEPS SUBMITTED", content: hasProcess ? processSteps.join(" → ") : "No ordered process steps supplied. Discovery is required." },
+    { title: "CROSS-FUNCTIONAL REGISTER", content: processRows.length ? processRows.map(r=>[r.index+". "+r.step,r.department,r.owner,r.sla,r.system,r.status,r.exception,r.control,r.kpi].filter(Boolean).join(" · ")).join(" | ") : "No structured process register supplied; high-level discovery draft only." },
+    { title: "OPERATING MODEL", content: [fd.operatingUnits,fd.sitesLocations,fd.shiftsHours,fd.operatingCalendar,fd.dailyVolume,fd.peakVolume].filter(Boolean).join(" · ") || "Operating footprint and workload not supplied." },
+    { title: "SERVICE LEVELS & CONTROLS", content: [fd.serviceTargets,fd.exceptionHandling,fd.controlPoints,fd.systemOwners].filter(Boolean).join(" · ") || "Service targets, exceptions and controls not supplied." },
+    { title: "CLIENT-REPORTED PERFORMANCE", content: metricRows.length ? metricRows.map(m=>[m.metric,m.value,m.unit,m.period,m.source].filter(Boolean).join(" · ")).join(" | ") : "No performance baseline supplied; no efficiency score or savings is inferred." },
     { title: "REPORTED BOTTLENECKS", content: hasPain ? painItems.join("; ") : "No explicit bottleneck detail supplied. No bottleneck is asserted." },
     { title: "MANUAL WORK / DELAYS / RISKS", content: [manualItems.join("; "), delayItems.join("; "), riskItems.join("; ")].filter(Boolean).join(" | ") || "No separate manual-work, delay or risk details supplied." },
     { title: "SYSTEMS & DEPARTMENTS", content: [tools.join("; "), fd.departments, fd.hierarchy, fd.reporting].filter(Boolean).join(" | ") || "Systems and departments not supplied." },
@@ -487,34 +525,26 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
     { title: "AUTHORISATION RECORD", content: "Signatories: " + officerText + ". Signature evidence: " + signatureStatus + ". Public analysis consent: " + (fd.publicAnalysisConsent ? "affirmed by client" : "not affirmed") + ". System integration review: " + (fd.connectedSystemsConsent ? "requested for later review only" : "not authorised") + "." },
     { title: "EVIDENCE BOUNDARY", content: "These maps are deterministic, evidence-informed projections from submitted information. They are not measured BPMN, a verified root-cause finding, a compliance certification or proof of savings. No external system was connected and no workflow was executed by this intake." }
   ];
-  const processLane = [
-    { id: "flow", name: "PROCESS FLOW", color: "#42A5F5", icon: "↗" },
-    { id: "friction", name: "REPORTED FRICTION", color: "#E53935", icon: "!" },
-    { id: "systems", name: "SYSTEMS / DATA", color: "#00ACC1", icon: "▦" },
-    { id: "target", name: "TARGET OUTCOME", color: "#FFD700", icon: "◎" }
-  ];
-  const flowNodes = [{ id: "start", label: "START / TRIGGER", type: "start", lane_id: "flow", x: 0.06, sublabel: hasProcess ? "CLIENT INPUT" : "DISCOVERY GAP" }];
-  const processNodeIds = [];
-  steps.forEach((step, i) => {
-    const id = "process-" + i;
+  const departments=processRows.length?[...new Set(processRows.map(r=>r.department))].slice(0,18):["PROCESS SEQUENCE — DEPARTMENT DISCOVERY REQUIRED"];
+  const laneColors=["#42A5F5","#00ACC1","#8E7CFF","#00BFA5","#FFB74D","#EC6AA8","#7CB342","#90A4AE"];
+  const processLane=departments.map((name,i)=>({id:"department-"+i,name:name.toUpperCase(),color:laneColors[i%laneColors.length],icon:"▦"}));
+  const laneByDepartment=Object.fromEntries(departments.map((name,i)=>[name,"department-"+i]));
+  const flowNodes=[{id:"start",label:"PROCESS TRIGGER",type:"start",lane_id:processLane[0].id,x:.035,sublabel:mapLabel(fd.customerChannels||"Trigger to validate",22)}];
+  const processNodeIds=[];
+  steps.forEach((step,i)=>{const row=processRows[i]||{},id="process-"+i,status=String(row.status||"NOT MEASURED").toUpperCase(),stalled=/BLOCK|STALL|STAGNANT|WAIT|OVERDUE|REWORK|HOLD|PENDING|IDLE|BACKLOG|QUEUED/.test(status);
     processNodeIds.push(id);
-    flowNodes.push({ id, label: mapLabel(step, 20), type: "process", lane_id: "flow", x: steps.length === 1 ? 0.52 : 0.17 + (i * 0.66 / Math.max(1, steps.length - 1)), sublabel: hasProcess ? "SUBMITTED STEP" : "NOT PROVIDED" });
+    flowNodes.push({id,label:mapLabel(step,20),type:/REWORK/.test(status)?"subprocess":stalled?"decision":"process",lane_id:laneByDepartment[row.department]||processLane[0].id,
+      x:steps.length === 1 ? 0.52 : 0.09+i*.82/Math.max(1,steps.length-1),sublabel:mapLabel(processRows.length?[row.owner,row.sla?"SLA "+row.sla:"",status].filter(Boolean).join(" · "):"HIGH-LEVEL CLIENT INPUT",22),is_critical:stalled||Boolean(row.exception)});
   });
-  flowNodes.push({ id: "end", label: "BUSINESS OUTPUT", type: "end", lane_id: "flow", x: 0.94, sublabel: "TO BE VALIDATED" });
-  painSignalsForMap.slice(0, 2).forEach((pain, i) => flowNodes.push({ id: "pain-" + i, label: hasPain ? "FRICTION SIGNAL" : "PAIN POINT GAP", type: "decision", lane_id: "friction", x: i === 0 ? 0.35 : 0.72, is_critical: hasPain, sublabel: mapLabel(pain, 22) }));
-  if (manualItems.length) flowNodes.push({ id: "manual-work", label: "MANUAL WORK", type: "process", lane_id: "friction", x: 0.88, is_critical: true, sublabel: mapLabel(manualItems[0], 22) });
-  flowNodes.push({ id: "systems", label: hasSystems ? "SYSTEMS / TOOLS" : "SYSTEMS NOT LISTED", type: "data", lane_id: "systems", x: 0.52, sublabel: mapLabel(tools.join(", "), 22) });
-  flowNodes.push({ id: "target", label: goals.length ? "TARGET OUTCOME" : "TARGET NOT SET", type: "subprocess", lane_id: "target", x: 0.52, sublabel: mapLabel(outcomes[0], 22) });
-  const flowConnections = [];
-  flowConnections.push({ from: "start", to: processNodeIds[0], label: "submitted" });
-  processNodeIds.forEach((id, i) => flowConnections.push({ from: id, to: processNodeIds[i + 1] || "end", label: i === processNodeIds.length - 1 ? "output" : "handoff" }));
-  painSignalsForMap.slice(0, 2).forEach((_, i) => flowConnections.push({ from: "pain-" + i, to: processNodeIds[Math.min(processNodeIds.length - 1, Math.floor((i + 1) * processNodeIds.length / 2))], label: "reported — verify", type: "reject", weight: "thick" }));
-  flowConnections.push({ from: "systems", to: processNodeIds[0], label: "listed context", weight: "thin" });
-  flowConnections.push({ from: "target", to: "end", label: "desired outcome", weight: "thin" });
-  const mapOne = {
-    id: 1, name: "Business Workflow — Submitted Process", variant: "operational",
-    tagline: "Process sequence from client input; friction links are hypotheses to verify, not measured BPMN.",
-    recommended: true, lanes: processLane, nodes: flowNodes, connections: flowConnections, report_sections: reportSections
+  flowNodes.push({id:"end",label:"OUTPUT / SERVICE",type:"end",lane_id:processLane[processLane.length-1].id,x:.965,sublabel:"CLIENT OUTPUT — VALIDATE"});
+  const flowConnections=[];
+  if(processNodeIds.length){flowConnections.push({from:"start",to:processNodeIds[0],label:"trigger / intake"});
+    processNodeIds.forEach((id,i)=>{const row=processRows[i],next=processRows[i+1],handoff=row&&next&&row.department!==next.department;
+      flowConnections.push({from:id,to:processNodeIds[i+1]||"end",label:row?.exception?"reported exception":handoff?"cross-team handoff":i===processNodeIds.length-1?"output":"sequence",type:row?.exception?"reject":undefined,weight:row?.exception||handoff?"thick":"thin"});});
+  }else flowConnections.push({from:"start",to:"end",label:"discovery required"});
+  const mapOne={id:1,name:"Current-State Cross-Functional Process",variant:"operational",evidenceGrade:processRows.length?"STRUCTURED CLIENT-SUBMITTED REGISTER":"HIGH-LEVEL DISCOVERY DRAFT",
+    tagline:processRows.length?processRows.length+" submitted steps across "+departmentCount+" departments. Owners, SLAs, exceptions and statuses remain client-reported until validated.":"High-level sequence only. Add the structured register to map department lanes, accountability, hand-offs, SLAs and exceptions.",
+    recommended:true,lanes:processLane,nodes:flowNodes,connections:flowConnections,report_sections:reportSections
   };
   const signalLanes = [
     { id: "input", name: "SUBMITTED INPUT", color: "#42A5F5", icon: "✎" },
@@ -562,7 +592,33 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
     tagline: "Business, signatories, systems and authorisation — no automation is executed by intake.",
     recommended: false, lanes: governanceLanes, nodes: governanceNodes, connections: governanceConnections, report_sections: reportSections
   };
-  const maps = [mapOne, mapTwo, mapThree];
+  const maps=[mapOne,mapTwo,mapThree];
+  const correctionLanes=[
+    {id:"issue",name:"REPORTED / STAGNANT WORK",color:"#E53935",icon:"!"},
+    {id:"evidence",name:"EVIDENCE VALIDATION",color:"#42A5F5",icon:"▦"},
+    {id:"action",name:"CORRECTION PROPOSAL",color:"#8E7CFF",icon:"↗"},
+    {id:"control",name:"APPROVAL & RE-MEASURE",color:"#00BFA5",icon:"◎"}
+  ];
+  const correctionNodes=[
+    {id:"correction-issue",label:hasPain?"REPORTED FRICTION":"NO ISSUE REPORTED",type:"decision",lane_id:"issue",x:.5,is_critical:hasPain,sublabel:mapLabel(painSignalsForMap.join(" · "),22)},
+    {id:"correction-evidence",label:evidence.length?"EVIDENCE RETURNED":"EVIDENCE REQUIRED",type:"data",lane_id:"evidence",x:.5,sublabel:mapLabel(evidence[0]||"Validate against operating records",22)},
+    {id:"correction-action",label:actions.length?"SERVER RECOMMENDATION":"HUMAN DISCOVERY",type:"subprocess",lane_id:"action",x:.5,sublabel:mapLabel(actions[0]?.action||"No correction proposed before discovery",22)},
+    {id:"correction-control",label:"APPROVAL / RE-MEASURE",type:"event",lane_id:"control",x:.5,sublabel:mapLabel(metricRows[0]?.metric||"Baseline required",22)}
+  ];
+  maps.push({id:4,name:"Correction & Continuous Improvement Route",variant:"correction",evidenceGrade:actions.length?"SERVER RECOMMENDATIONS RETURNED":"DISCOVERY REQUIRED",
+    tagline:"A governed proposal path: reported issue → evidence check → recommended action → approval and re-measurement. No change is executed by this onboarding.",
+    lanes:correctionLanes,nodes:correctionNodes,connections:[
+      {from:"correction-issue",to:"correction-evidence",label:"verify against records",type:"reject"},
+      {from:"correction-evidence",to:"correction-action",label:"assess / propose"},
+      {from:"correction-action",to:"correction-control",label:"human approval required"}
+    ],report_sections:reportSections});
+  if(metricRows.length){
+    const lanes=[{id:"baseline",name:"CLIENT-REPORTED BASELINE",color:"#42A5F5",icon:"▦"},{id:"evidence",name:"EVIDENCE / PERIOD",color:"#00ACC1",icon:"◎"}],nodes=[];
+    metricRows.slice(0,8).forEach((m,i)=>{const x=metricRows.length === 1 ? 0.5 : 0.08+i*.84/Math.max(1,Math.min(metricRows.length,8)-1);
+      nodes.push({id:m.id,label:mapLabel(m.metric,18),type:"data",lane_id:"baseline",x,sublabel:mapLabel(m.value+" "+m.unit,22)});
+      nodes.push({id:m.id+"-evidence",label:"SOURCE / PERIOD",type:"document",lane_id:"evidence",x,sublabel:mapLabel([m.period,m.source].filter(Boolean).join(" · "),22)});});
+    maps.push({id:5,name:"Performance & Service-Level Evidence",variant:"performance",evidenceGrade:"CLIENT-REPORTED — NOT INDEPENDENTLY MEASURED",tagline:"Submitted values only. No performance score or savings is inferred from missing baselines.",lanes,nodes,connections:metricRows.slice(0,8).map(m=>({from:m.id,to:m.id+"-evidence",label:"reported evidence"})),report_sections:reportSections});
+  }
   if (caseTopology && Array.isArray(caseTopology.nodes) && caseTopology.nodes.length) {
     const stageIds = {};
     const caseNodes = caseTopology.nodes.map((node, i) => {
@@ -572,7 +628,7 @@ function generateEvidenceMaps(fd, serverResult = null, caseTopology = null) {
     });
     const caseConnections = (caseTopology.edges || []).map(edge => ({ from: stageIds[edge.from], to: stageIds[edge.to], label: "case flow" })).filter(edge => edge.from && edge.to);
     maps.push({
-      id: 4, name: "Canonical ADE Case Journey", variant: "case",
+      id: 6, name: "Canonical ADE Case Journey", variant: "case",
       tagline: "Server-derived case lifecycle status; this is not the client's business workflow.",
       recommended: false, lanes: [{ id: "case", name: "CASE LIFECYCLE", color: "#42A5F5", icon: "●" }],
       nodes: caseNodes, connections: caseConnections,
@@ -688,10 +744,10 @@ export default function ADEProcarta() {
     const validOfficers = officers.length > 0 && officers.every(o => {
       const officerEmail = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim());
       const officerPhone = String(o.phone || "").replace(/\D/g, "").length >= 7;
-      return Boolean(o.name.trim() && o.role.trim() && (officerEmail || officerPhone));
+      return Boolean(o.name.trim() && o.role.trim() && o.department.trim() && o.authorityBasis.trim() && (officerEmail || officerPhone));
     });
     if (!formData.companyName.trim() || !formData.industry.trim() || !formData.staffCount.trim() || !formData.processes.trim() || !validEmail || !validOfficers) {
-      setFormError("Complete the company name, industry, staff scale, primary process, valid company email and at least one authorised signatory (full name, role and email or phone).");
+      setFormError("Complete organisation identity, staff scale, process summary, company email and each signatory's name, role, department, authority basis and contact method.");
       return;
     }
     if (officers.length !== formData.officers.length) dispatchForm({ type: "SET", key: "officers", value: officers });
@@ -715,15 +771,15 @@ export default function ADEProcarta() {
     }
   };
   const handleQuoteConfirm = () => { if (!activeQuote?.version || !activeQuote?.totalNgn) return; setScreen("sigs"); };
-  const handleSigsComplete = () => setScreen("consent");
+  const handleSigsComplete=()=>{const valid=signatures.length>0&&signatures.every((s,i)=>s.sig&&s.declared&&s.typedName&&s.typedName.trim().replace(/\s+/g," ").toLowerCase()===String(formData.officers[i]?.name||"").trim().replace(/\s+/g," ").toLowerCase());if(!valid){setConsentError("Each signatory must draw a signature, type their full name exactly and affirm the declaration.");return;}setConsentError("");setScreen("consent");};
   
   const handleConsentComplete = async () => {
-    if (!formData.publicAnalysisConsent) {
-      setConsentError("Please authorise ADE to process the information submitted for this business assessment.");
+    if (!formData.publicAnalysisConsent || !formData.recordRetentionConsent || !formData.serviceContactConsent) {
+      setConsentError("Please affirm the required assessment processing, case-record retention and service-contact permissions.");
       return;
     }
-    if (!signatures.length || !signatures.every(s => !!s.sig)) {
-      setConsentError("Every authorised signatory must complete and confirm their signature before submission.");
+    if (!signatures.length || !signatures.every((s,i)=>s.sig&&s.declared&&s.typedName&&s.typedName.trim().replace(/\s+/g," ").toLowerCase()===String(formData.officers[i]?.name||"").trim().replace(/\s+/g," ").toLowerCase())) {
+      setConsentError("Every signatory must complete the signature, typed-name match and declaration.");
       return;
     }
     setConsentError("");
@@ -750,7 +806,11 @@ export default function ADEProcarta() {
           revenueStage: formData.revenueStage, uvp: formData.uvp, departments: formData.departments,
           hierarchy: formData.hierarchy, staffCount: formData.staffCount, reporting: formData.reporting,
           commTools: formData.commTools, software: formData.software, systems,
-          processes: formData.processes, painPoints: formData.painPoints,
+          processes: formData.processes, processRegister: formData.processRegister, processMetrics: formData.processMetrics,
+          operatingUnits: formData.operatingUnits, sitesLocations: formData.sitesLocations, shiftsHours: formData.shiftsHours,
+          operatingCalendar: formData.operatingCalendar, dailyVolume: formData.dailyVolume, peakVolume: formData.peakVolume,
+          serviceTargets: formData.serviceTargets, exceptionHandling: formData.exceptionHandling, controlPoints: formData.controlPoints,
+          systemOwners: formData.systemOwners, customerChannels: formData.customerChannels, painPoints: formData.painPoints,
           manualWork: formData.manualWork, processDelays: formData.processDelays,
           operationalRisks: formData.operationalRisks, automationGoals: formData.automationGoals,
           techGaps: formData.techGaps, timeline: formData.timeline,
@@ -758,13 +818,15 @@ export default function ADEProcarta() {
           contactName: formData.officers[0]?.name || null,
           contactPhone: formData.officers[0]?.phone || formData.phone || null,
           officers: formData.officers.map((o, i) => ({
-            name: o.name, role: o.role, email: o.email, phone: o.phone,
-            signatureDataUrl: signatures[i]?.sig || null
+            name: o.name, role: o.role, email: o.email, phone: o.phone, department: o.department, office: o.office, authorityBasis: o.authorityBasis,
+            signatureDataUrl: signatures[i]?.sig || null, signatureTypedName: signatures[i]?.typedName || null,
+            signatureDeclaration: Boolean(signatures[i]?.declared), signatureClientSignedAt: signatures[i]?.clientSignedAt || null
           })),
           authorization: { publicAnalysis: true, connectedSystems: Boolean(formData.connectedSystemsConsent) },
           quoteTotal: activeQuote?.totalNgn || null, quoteCurrency: "NGN", quoteVersion: activeQuote?.version || null,
-          signatureConfirmed: signatures.length > 0 && signatures.every(s => !!s.sig),
-          consent: { accepted: true, at: new Date().toISOString(), termsVersion: "PROCARTA-ONBOARDING-V5" }
+          signatureConfirmed: signatures.length>0&&signatures.every((s,i)=>Boolean(s.sig&&s.declared&&s.typedName&&s.typedName.trim().replace(/\s+/g," ").toLowerCase()===String(formData.officers[i]?.name||"").trim().replace(/\s+/g," ").toLowerCase())),
+          consent: { accepted: true, at: new Date().toISOString(), termsVersion: "PROCARTA-ONBOARDING-V6", noticeVersion: "ADE-PRIVACY-NOTICE-V1",
+            purposes: { businessAssessment: Boolean(formData.publicAnalysisConsent), caseRecordRetention: Boolean(formData.recordRetentionConsent), serviceRelatedContact: Boolean(formData.serviceContactConsent), connectedSystemsReview: Boolean(formData.connectedSystemsConsent) } }
         })
       });
       const j = await r.json().catch(() => null);
@@ -805,13 +867,19 @@ export default function ADEProcarta() {
     );
     setScreen("maps");
   };
-  useEffect(() => {
-    setSignatures(formData.officers.map(o => ({ name: o.name, role: o.role, sig: null })));
-  }, [formData.officers]);
+  useEffect(()=>{setSignatures(previous=>formData.officers.map((o,i)=>{const old=previous[i],same=old&&old.name===o.name&&old.role===o.role&&old.department===o.department&&old.authorityBasis===o.authorityBasis;return same?{...old}:{name:o.name,role:o.role,department:o.department,authorityBasis:o.authorityBasis,sig:null,typedName:"",declared:false,clientSignedAt:null};}));},[formData.officers]);
 
   return (
     <div style={{ minHeight: "100vh", background: BRAND.bg, color: BRAND.text }}>
       <style>{GLOBAL_STYLES}</style>
+      {!["splash","processing"].includes(screen) && (
+        <div style={{display:"flex",justifyContent:"center",gap:5,padding:"10px 12px",background:BRAND.surface,borderBottom:"1px solid "+BRAND.border,flexWrap:"wrap"}}>
+          {[["form","01 · ORGANISATION"],["quote","02 · SCOPE & FEE"],["sigs","03 · SIGNATORIES"],["consent","04 · AUTHORISATION"],["maps","05 · INTELLIGENCE"]].map(([id,label])=>{
+            const order=["form","quote","sigs","consent","maps","detail"],active=order.indexOf(screen)>=order.indexOf(id);
+            return <span key={id} style={{padding:"5px 8px",borderRadius:18,fontSize:9,color:active?BRAND.gold:BRAND.sub,border:"1px solid "+(active?hexToRgba(BRAND.gold,.45):BRAND.border),background:active?hexToRgba(BRAND.gold,.06):"transparent"}}>{label}</span>;
+          })}
+        </div>
+      )}
 
       {screen === "splash" && (
         <div style={{ minHeight: "100vh", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 20, textAlign: "center" }}>
@@ -875,6 +943,38 @@ export default function ADEProcarta() {
               <FormField label="TARGET IMPLEMENTATION TIMELINE"><input className="inp" value={formData.timeline} placeholder="e.g. 30 days, next quarter" onChange={e => dispatchForm({ type: "SET", key: "timeline", value: e.target.value })} /></FormField>
             </div>
           </details>
+          <details style={{marginTop:12,padding:14,border:"1px solid "+hexToRgba(BRAND.teal,.3),borderRadius:10,background:hexToRgba(BRAND.teal,.045)}}>
+            <summary style={{cursor:"pointer",color:BRAND.teal,fontFamily:"Cinzel",fontSize:11,fontWeight:700}}>OPERATING FOOTPRINT, SITES, SHIFTS & WORKLOAD</summary>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:14,marginTop:14}}>
+              <FormField label="BUSINESS UNITS / DIVISIONS"><textarea className="inp" value={formData.operatingUnits} onChange={e=>dispatchForm({type:"SET",key:"operatingUnits",value:e.target.value})} placeholder="Procurement, Production, Finance, Distribution..." /></FormField>
+              <FormField label="SITES / BRANCHES / PLANTS"><textarea className="inp" value={formData.sitesLocations} onChange={e=>dispatchForm({type:"SET",key:"sitesLocations",value:e.target.value})} /></FormField>
+              <FormField label="SHIFTS / WORKING HOURS"><textarea className="inp" value={formData.shiftsHours} onChange={e=>dispatchForm({type:"SET",key:"shiftsHours",value:e.target.value})} /></FormField>
+              <FormField label="OPERATING CALENDAR"><input className="inp" value={formData.operatingCalendar} onChange={e=>dispatchForm({type:"SET",key:"operatingCalendar",value:e.target.value})} /></FormField>
+              <FormField label="NORMAL DAILY WORK VOLUME"><input className="inp" value={formData.dailyVolume} onChange={e=>dispatchForm({type:"SET",key:"dailyVolume",value:e.target.value})} placeholder="Value + unit + period" /></FormField>
+              <FormField label="PEAK / SEASONAL WORK VOLUME"><input className="inp" value={formData.peakVolume} onChange={e=>dispatchForm({type:"SET",key:"peakVolume",value:e.target.value})} /></FormField>
+              <FormField label="CUSTOMER / SUPPLIER CHANNELS"><textarea className="inp" value={formData.customerChannels} onChange={e=>dispatchForm({type:"SET",key:"customerChannels",value:e.target.value})} placeholder="Walk-in, email, WhatsApp, portal..." /></FormField>
+            </div>
+          </details>
+          <details style={{marginTop:12,padding:14,border:"1px solid "+hexToRgba(BRAND.blueL,.3),borderRadius:10,background:hexToRgba(BRAND.blue,.045)}}>
+            <summary style={{cursor:"pointer",color:BRAND.blueL,fontFamily:"Cinzel",fontSize:11,fontWeight:700}}>CROSS-FUNCTIONAL PROCESS REGISTER & PERFORMANCE BASELINE</summary>
+            <p style={{color:BRAND.sub,fontSize:11,lineHeight:1.6,marginTop:12}}>Enter one actual process step per line. Use real department and accountable-role names. Leave unknown values blank rather than estimating.</p>
+            <FormField label="PROCESS REGISTER — ONE STEP PER LINE" hint="Fields separated by |" col="1/-1">
+              <textarea className="inp" style={{minHeight:170,marginTop:8,fontFamily:"Share Tech Mono",fontSize:11}} value={formData.processRegister} onChange={e=>dispatchForm({type:"SET",key:"processRegister",value:e.target.value})} placeholder={"Step | Department | Accountable role | Trigger | Input | Output | System | SLA | Cycle time | Wait time | Status | Exception | Control / approval | KPI\nReceive purchase request | Procurement | Procurement Officer | Approved requisition | Request | Purchase order | ERP | 4 hours | 2 hours | 1 hour | Active | Budget code missing | Budget owner approval | PO turnaround"} />
+            </FormField>
+            <p style={{color:BRAND.sub,fontSize:10,marginTop:7}}>Status examples: Active, Waiting, Blocked, Rework, Complete, Not measured. The sample demonstrates format only.</p>
+            <FormField label="PERFORMANCE / SERVICE METRICS" hint="Metric | Value | Unit | Period | Evidence source" col="1/-1">
+              <textarea className="inp" style={{minHeight:100,marginTop:8,fontFamily:"Share Tech Mono",fontSize:11}} value={formData.processMetrics} onChange={e=>dispatchForm({type:"SET",key:"processMetrics",value:e.target.value})} placeholder={"Metric | Value | Unit | Period | Evidence source\nAverage order cycle | 3.5 | days | Last 30 days | ERP export"} />
+            </FormField>
+          </details>
+          <details style={{marginTop:12,padding:14,border:"1px solid "+hexToRgba(BRAND.coral,.3),borderRadius:10,background:hexToRgba(BRAND.coral,.04)}}>
+            <summary style={{cursor:"pointer",color:BRAND.coralL,fontFamily:"Cinzel",fontSize:11,fontWeight:700}}>SERVICE LEVELS, EXCEPTIONS, CONTROLS & SYSTEM OWNERSHIP</summary>
+            <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(230px,1fr))",gap:14,marginTop:14}}>
+              <FormField label="SERVICE TARGETS / SLAs"><textarea className="inp" value={formData.serviceTargets} onChange={e=>dispatchForm({type:"SET",key:"serviceTargets",value:e.target.value})} /></FormField>
+              <FormField label="EXCEPTION / FAILURE HANDLING"><textarea className="inp" value={formData.exceptionHandling} onChange={e=>dispatchForm({type:"SET",key:"exceptionHandling",value:e.target.value})} /></FormField>
+              <FormField label="APPROVALS / CONTROL POINTS"><textarea className="inp" value={formData.controlPoints} onChange={e=>dispatchForm({type:"SET",key:"controlPoints",value:e.target.value})} /></FormField>
+              <FormField label="SYSTEM / DATA OWNERS"><textarea className="inp" value={formData.systemOwners} onChange={e=>dispatchForm({type:"SET",key:"systemOwners",value:e.target.value})} /></FormField>
+            </div>
+          </details>
           <div style={{ marginTop: 16, padding: 14, border: "1px solid " + BRAND.border, borderRadius: 10, background: BRAND.surface }}>
             <SectionHeader content="Authorised Company Signatories" />
             <p style={{ color: BRAND.sub, fontSize: 11, lineHeight: 1.5, marginBottom: 12 }}>Add each person authorised to approve this assessment or engagement. A signatory must provide a full name, role and at least one contact method before signing.</p>
@@ -883,11 +983,14 @@ export default function ADEProcarta() {
                 <FormField label={"SIGNATORY " + (i + 1) + " — FULL NAME"} req><input className="inp" value={o.name} onChange={e => dispatchForm({ type: "SET_O", idx: i, field: "name", value: e.target.value })} /></FormField>
                 <FormField label="POSITION / AUTHORITY" req><input className="inp" value={o.role} onChange={e => dispatchForm({ type: "SET_O", idx: i, field: "role", value: e.target.value })} /></FormField>
                 <FormField label="SIGNATORY EMAIL"><input className="inp" type="email" value={o.email} onChange={e => dispatchForm({ type: "SET_O", idx: i, field: "email", value: e.target.value })} /></FormField>
+                <FormField label="DEPARTMENT / BUSINESS UNIT" req><input className="inp" value={o.department} onChange={e=>dispatchForm({type:"SET_O",idx:i,field:"department",value:e.target.value})} /></FormField>
+                <FormField label="OFFICE / SITE"><input className="inp" value={o.office} onChange={e=>dispatchForm({type:"SET_O",idx:i,field:"office",value:e.target.value})} /></FormField>
+                <FormField label="BASIS OF AUTHORITY" req><input className="inp" value={o.authorityBasis} onChange={e=>dispatchForm({type:"SET_O",idx:i,field:"authorityBasis",value:e.target.value})} placeholder="Director, owner, board resolution, delegated authority" /></FormField>
                 <FormField label="SIGNATORY PHONE"><input className="inp" type="tel" value={o.phone} onChange={e => dispatchForm({ type: "SET_O", idx: i, field: "phone", value: e.target.value })} /></FormField>
                 {formData.officers.length > 1 && <button className="btn-o" style={{ gridColumn: "1/-1", padding: 8 }} onClick={() => dispatchForm({ type: "REM_O", idx: i })}>REMOVE SIGNATORY</button>}
               </div>
             ))}
-            <button className="btn-o" style={{ padding: "8px 12px" }} disabled={formData.officers.length >= 5} onClick={() => dispatchForm({ type: "ADD_O" })}>+ ADD AUTHORISED SIGNATORY (MAX 5)</button>
+            <button className="btn-o" style={{ padding: "8px 12px" }} disabled={formData.officers.length>=8} onClick={()=>dispatchForm({type:"ADD_O"})}>+ ADD AUTHORISED SIGNATORY (MAX 8)</button>
           </div>
           {formError && <div style={{ color: BRAND.err, fontSize: 12, marginTop: 16 }}>{formError}</div>}
           <button className="btn-g" style={{ width: "100%", marginTop: 24 }} onClick={handleFormNext}>PROCEED TO QUOTE & SIGNATURES →</button>
@@ -895,7 +998,7 @@ export default function ADEProcarta() {
       )}
       {screen === "quote" && (
         <div style={{ maxWidth: 700, margin: "0 auto", padding: 24 }}>
-          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>SERVICE QUOTATION</div>} />
+          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>SERVICE QUOTATION</div>} R={<button className="btn-o" style={{padding:"6px 10px"}} onClick={()=>setScreen("form")}>EDIT INTAKE</button>} />
           <div style={{ padding: 20, background: BRAND.surface, border: `1px solid ${BRAND.border}`, borderRadius: 8, marginTop: 20 }}>
             <h3 style={{ fontFamily: "Cinzel", color: BRAND.gold }}>ESTIMATED ENGAGEMENT FEE</h3>
             {activeQuote ? (
@@ -903,7 +1006,7 @@ export default function ADEProcarta() {
                 <div>Base fee: {fmt(activeQuote.baseNgn, "NGN")}</div>
                 <div>Industry multiplier: ×{Number(activeQuote.multiplier).toFixed(2)}</div>
                 <div>Service subtotal: {fmt(activeQuote.subtotalNgn, "NGN")}</div>
-                <div>Estimated VAT (7.5%): {fmt(activeQuote.vatNgn, "NGN")}</div>
+                <div>Estimated tax: {fmt(activeQuote.vatNgn ?? activeQuote.taxNgn ?? 0, "NGN")}</div>
                 <p style={{ fontSize: 28, fontFamily: "Cinzel", color: BRAND.goldL, margin: "12px 0" }}>{fmt(activeQuote.totalNgn, "NGN")}</p>
                 <small style={{ color: BRAND.sub }}>{activeQuote.taxNote} Quote version {activeQuote.version} · NGN only.</small>
               </div>
@@ -915,13 +1018,11 @@ export default function ADEProcarta() {
 
       {screen === "sigs" && (
         <div style={{ maxWidth: 650, margin: "0 auto", padding: 24 }}>
-          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>DIGITAL SIGNATURES</div>} />
+          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>DIGITAL SIGNATURES</div>} R={<button className="btn-o" style={{padding:"6px 10px"}} onClick={()=>setScreen("quote")}>BACK TO QUOTE</button>} />
           <p style={{ color: BRAND.sub, fontSize: 11, lineHeight: 1.55, marginTop: 16 }}>Each listed authorised officer must sign. The captured PNG is submitted with your consent and retained on the canonical case record if server storage succeeds; it is client-submitted evidence, not independent identity verification.</p>
           <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 20 }}>
             {signatures.map((s, i) => (
-              <SignaturePad key={i} label={s.name || `Officer ${i + 1}`} role={s.role || "Authorized Signatory"} saved={s.sig} onSave={(sig) => {
-                const copy = [...signatures]; copy[i].sig = sig; setSignatures(copy);
-              }} />
+              <SignaturePad key={i} label={s.name || `Officer ${i + 1}`} role={s.role || "Authorised Signatory"} department={formData.officers[i]?.department} office={formData.officers[i]?.office} saved={s.sig} onSave={(sig,proof={})=>setSignatures(previous=>previous.map((item,index)=>index===i?{...item,sig,typedName:proof.typedName||"",declared:Boolean(proof.declaration),clientSignedAt:proof.clientSignedAt||null}:item))} />
             ))}
             <button className="btn-g" onClick={handleSigsComplete} disabled={!signatures.every(s => s.sig)}>CONFIRM SIGNATURES →</button>
           </div>
@@ -930,18 +1031,19 @@ export default function ADEProcarta() {
 
       {screen === "consent" && (
         <div style={{ maxWidth: 760, margin: "0 auto", padding: 24 }}>
-          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>TERMS, AUTHORISATION & CONSENT</div>} />
+          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>TERMS, AUTHORISATION & CONSENT</div>} R={<button className="btn-o" style={{padding:"6px 10px"}} onClick={()=>setScreen("sigs")}>BACK TO SIGNATURES</button>} />
           <div style={{ padding: 20, background: BRAND.surface, border: "1px solid " + BRAND.border, borderRadius: 8, marginTop: 20, fontSize: 12, lineHeight: 1.7 }}>
-            <p style={{ marginBottom: 12 }}>You confirm that you are authorised to submit this organisation's information and that the details are accurate to the best of your knowledge. ADE will retain the submitted business context and captured signature images with the canonical case record for authorised review.</p>
-            <p style={{ marginBottom: 16, color: BRAND.warn }}>Signature evidence is client-submitted and hashed for record integrity, but is not independently identity-verified or a substitute for any legally required witnessed or qualified electronic signature process. This intake does not connect external systems, execute workflows or verify measured savings.</p>
-            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 14, cursor: "pointer" }}>
-              <input type="checkbox" checked={formData.publicAnalysisConsent} onChange={e => dispatchForm({ type: "SET", key: "publicAnalysisConsent", value: e.target.checked })} style={{ marginTop: 3, accentColor: BRAND.gold }} />
-              <span>I authorise ADE to process the business information and signature evidence submitted here for this PROCARTA assessment. <strong style={{ color: BRAND.gold }}>Required</strong></span>
-            </label>
-            <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 14, cursor: "pointer" }}>
-              <input type="checkbox" checked={formData.connectedSystemsConsent} onChange={e => dispatchForm({ type: "SET", key: "connectedSystemsConsent", value: e.target.checked })} style={{ marginTop: 3, accentColor: BRAND.gold }} />
-              <span>I request ADE to review the systems I listed for a possible future integration proposal. This is not permission to log in, connect or change any external system.</span>
-            </label>
+            <div style={{padding:14,borderRadius:10,border:"1px solid "+BRAND.border,background:hexToRgba(BRAND.blue,.05),marginBottom:16}}>
+              <div style={{color:BRAND.gold,fontFamily:"Cinzel",fontSize:12,marginBottom:7}}>ORGANISATION DECLARATION</div>
+              <p>You confirm that you have authority to submit this information. Signatory roles and authority basis remain client assertions until independently checked.</p>
+              <p style={{color:BRAND.warn,marginTop:8}}>The server timestamps and hashes received signature images. These are client-submitted assertions—not independent identity verification, a qualified trust-service signature, a witnessed signature or proof of corporate authority.</p>
+            </div>
+            <div style={{display:"grid",gap:12}}>
+              <label style={{display:"flex",gap:10,padding:12,border:"1px solid "+BRAND.border,borderRadius:8}}><input type="checkbox" checked={formData.publicAnalysisConsent} onChange={e=>dispatchForm({type:"SET",key:"publicAnalysisConsent",value:e.target.checked})} style={{marginTop:3,accentColor:BRAND.gold}}/><span><strong>Business assessment processing — required</strong><br/>I authorise ADE to process the information supplied for this PROCARTA assessment and generate its case analysis.</span></label>
+              <label style={{display:"flex",gap:10,padding:12,border:"1px solid "+BRAND.border,borderRadius:8}}><input type="checkbox" checked={formData.recordRetentionConsent} onChange={e=>dispatchForm({type:"SET",key:"recordRetentionConsent",value:e.target.checked})} style={{marginTop:3,accentColor:BRAND.gold}}/><span><strong>Case-record retention — required for this service</strong><br/>I understand ADE retains assessment and signature receipt evidence for service administration and audit under applicable retention controls.</span></label>
+              <label style={{display:"flex",gap:10,padding:12,border:"1px solid "+BRAND.border,borderRadius:8}}><input type="checkbox" checked={formData.serviceContactConsent} onChange={e=>dispatchForm({type:"SET",key:"serviceContactConsent",value:e.target.checked})} style={{marginTop:3,accentColor:BRAND.gold}}/><span><strong>Service-related contact — required</strong><br/>I authorise ADE to contact named organisational contacts about this assessment, clarification, quotation and service delivery. This is not marketing consent.</span></label>
+              <label style={{display:"flex",gap:10,padding:12,border:"1px dashed "+BRAND.border,borderRadius:8}}><input type="checkbox" checked={formData.connectedSystemsConsent} onChange={e=>dispatchForm({type:"SET",key:"connectedSystemsConsent",value:e.target.checked})} style={{marginTop:3,accentColor:BRAND.gold}}/><span><strong>Future systems review — optional</strong><br/>This does not authorise login, credential collection, data access, integration, automation or external-system changes.</span></label>
+            </div>
             {consentError && <div style={{ color: BRAND.err, fontSize: 12, marginBottom: 12 }}>{consentError}</div>}
             <button className="btn-g" style={{ width: "100%" }} onClick={handleConsentComplete}>SUBMIT AUTHORISED ASSESSMENT & GENERATE WORKFLOW MAPS →</button>
           </div>
@@ -956,8 +1058,16 @@ export default function ADEProcarta() {
 
       {screen === "maps" && (
         <div style={{ maxWidth: 1100, margin: "0 auto", padding: 24 }}>
-          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>ADE BUSINESS DIAGNOSTIC & WORKFLOW MAPS</div>} R={paymentAvailable ? <button className="btn-g" style={{ padding: "6px 16px" }} onClick={() => setShowPayment(true)}>PAYMENT OPTIONS</button> : null} />
+          <TopBar L={<CrownLogo size={32} />} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>PROCARTA PROCESS INTELLIGENCE WORKSPACE</div>} R={paymentAvailable ? <button className="btn-g" style={{ padding: "6px 16px" }} onClick={() => setShowPayment(true)}>PAYMENT OPTIONS</button> : null} />
           <p style={{ margin: "16px 0", color: BRAND.sub, fontFamily: "Rajdhani" }}>{analysisText}</p>
+          <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(145px,1fr))",gap:10,marginBottom:16}}>
+            {[["PROCESS STEPS",parseProcartaProcessRegister(formData.processRegister).length],["DEPARTMENTS",new Set(parseProcartaProcessRegister(formData.processRegister).map(r=>r.department)).size],["REPORTED EXCEPTIONS",parseProcartaProcessRegister(formData.processRegister).filter(r=>r.exception).length],["PERFORMANCE METRICS",parseProcartaMetrics(formData.processMetrics).length]].map(([label,value])=><div key={label} style={{padding:12,borderRadius:10,border:"1px solid "+BRAND.border,background:"linear-gradient(145deg,"+hexToRgba(BRAND.blue,.17)+","+hexToRgba(BRAND.purple,.1)+")"}}><div style={{fontSize:9,color:BRAND.sub}}>{label}</div><div style={{fontSize:25,color:BRAND.text,fontFamily:"Rajdhani",fontWeight:700}}>{value}</div></div>)}
+          </div>
+          <div style={{overflowX:"auto",border:"1px solid "+BRAND.border,borderRadius:10,marginBottom:18}}><table style={{width:"100%",minWidth:650,borderCollapse:"collapse",fontSize:10}}>
+            <thead><tr>{["STEP","DEPARTMENT","ACCOUNTABLE ROLE","SLA","SYSTEM","STATUS","EXCEPTION"].map(v=><th key={v} style={{textAlign:"left",padding:9,color:BRAND.blueL,borderBottom:"1px solid "+BRAND.border}}>{v}</th>)}</tr></thead>
+            <tbody>{parseProcartaProcessRegister(formData.processRegister).map(r=><tr key={r.index}>{[r.step,r.department,r.owner,r.sla||"—",r.system||"—",r.status,r.exception||"—"].map((v,i)=><td key={i} style={{padding:9,color:i===5&&/BLOCK|WAIT|STALL|STAGNANT|OVERDUE|REWORK|IDLE|BACKLOG/i.test(v)?BRAND.coralL:BRAND.text,borderBottom:"1px solid "+BRAND.border}}>{v}</td>)}</tr>)}
+            {!parseProcartaProcessRegister(formData.processRegister).length&&<tr><td colSpan={7} style={{padding:12,color:BRAND.sub}}>No structured register supplied; this remains a high-level discovery draft.</td></tr>}</tbody>
+          </table></div>
           {(caseId || projectionNotice) && (
             <div style={{ margin: "0 0 16px 0", padding: 12, background: hexToRgba(BRAND.blue, 0.08), border: `1px solid ${hexToRgba(BRAND.blue, 0.3)}`, borderRadius: 8, fontFamily: "Share Tech Mono", fontSize: 11, color: BRAND.text }}>
               {caseId && <div>CASE ID: <strong style={{ color: BRAND.gold }}>{caseId}</strong> (canonical — retrieve via GET /api/v1/cases/{caseId})</div>}
@@ -967,9 +1077,9 @@ export default function ADEProcarta() {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,420px),1fr))", gap: 20 }}>
             {mapsData.map(map => (
               <div key={map.id} style={{ minWidth: 0, background: BRAND.surface, border: `1px solid ${BRAND.border}`, borderRadius: 8, padding: 16, cursor: "pointer" }} onClick={() => { setSelectedMap(map); setScreen("detail"); }}>
-                <div style={{ maxWidth: "100%", overflowX: "auto" }}><AnimatedSwimLaneMap mapData={map} width={480} isPreview={true} /></div>
-                <h4 style={{ fontFamily: "Cinzel", color: BRAND.gold, marginTop: 12 }}>{map.name}</h4>
-                <p style={{ fontSize: 11, color: BRAND.sub }}>{map.tagline}</p>
+                <div style={{maxWidth:"100%",overflowX:"auto"}}><AnimatedSwimLaneMap mapData={map} width={Math.max(480,Math.min(1200,180+map.nodes.length*58))} isPreview={true}/></div>
+                <span style={{fontSize:9,color:BRAND.blueL,border:"1px solid "+hexToRgba(BRAND.blueL,.4),padding:"4px 7px",borderRadius:18}}>{map.evidenceGrade||"EVIDENCE-INFORMED"} · {map.nodes.length} ELEMENTS</span>
+                <h4 style={{fontFamily:"Cinzel",color:BRAND.gold,marginTop:10}}>{map.name}</h4><p style={{fontSize:11,color:BRAND.sub,lineHeight:1.55}}>{map.tagline}</p>
               </div>
             ))}
           </div>
@@ -981,7 +1091,7 @@ export default function ADEProcarta() {
           <TopBar L={<button className="btn-o" style={{ padding: "4px 12px" }} onClick={() => setScreen("maps")}>← GALLERY</button>} C={<div style={{ fontFamily: "Cinzel", color: BRAND.gold }}>{selectedMap.name}</div>} />
           <div style={{ marginTop: 20, display: "flex", flexWrap: "wrap", alignItems: "flex-start", gap: 20 }}>
             <div style={{ flex: "1 1 560px", minWidth: 0, maxWidth: "100%", overflowX: "auto", background: BRAND.surface, border: `1px solid ${BRAND.border}`, borderRadius: 8, padding: 16 }}>
-              <AnimatedSwimLaneMap mapData={selectedMap} width={750} isPreview={false} />
+              <AnimatedSwimLaneMap mapData={selectedMap} width={Math.max(1000,Math.min(2400,220+selectedMap.nodes.length*118))} isPreview={false} />
             </div>
             <div style={{ flex: "1 1 280px", width: "min(100%,360px)", minWidth: 0, background: BRAND.surface, border: `1px solid ${BRAND.border}`, borderRadius: 8, padding: 16 }}>
               <h4 style={{ fontFamily: "Cinzel", color: BRAND.gold, marginBottom: 12 }}>EXECUTIVE REPORT</h4>
@@ -997,7 +1107,7 @@ export default function ADEProcarta() {
       )}
 
       {showPayment && (
-        <PaymentModal amount={activeQuote?.totalNgn || 50000} companyName={formData.companyName} email={formData.companyEmail} onClose={() => setShowPayment(false)} />
+        <PaymentModal amount={activeQuote?.totalNgn} companyName={formData.companyName} email={formData.companyEmail} onClose={() => setShowPayment(false)} />
       )}
     </div>
   );
