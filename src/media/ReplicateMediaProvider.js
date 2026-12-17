@@ -143,7 +143,7 @@ export class ReplicateMediaProvider {
     const key = this.#jobKey(tenant, id);
     const job = await this.store.get(key, null);
     if (!job || job.tenantId !== tenant) return null;
-    if (["SUCCEEDED", "FAILED", "CANCELED"].includes(job.status)) return this.#public(job);
+    if (["FAILED", "CANCELED"].includes(job.status) || (job.status === "SUCCEEDED" && job.asset)) return this.#public(job);
     if (!job.providerUrl || !/^https:\/\/api\.replicate\.com\/v1\/predictions\/[a-zA-Z0-9_-]+$/.test(job.providerUrl)) {
       throw fail("MEDIA_PROVIDER_POLL_URL_INVALID");
     }
