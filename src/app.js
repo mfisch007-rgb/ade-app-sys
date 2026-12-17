@@ -99,6 +99,7 @@ import { ResendEmailConnector } from "./notification/ResendEmailConnector.js";
 import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/ResendWebhookVerifier.js";
 import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
+import { calculateProcartaQuote } from "./procarta/ProcartaPricing.js";
 import {
   registerProcartaCapability,
   PROCARTA_CAPABILITY_INTENT
@@ -3041,6 +3042,21 @@ app.post('/api/v1/injection/ingest', security.requireLevel(1), hybridRateLimit, 
     });
     res.status(201).json(result);
   } catch (e) { res.status(400).json({ success: false, error: e.code || "INJECTION_FAILED", message: e.message }); }
+});
+
+// Public deterministic quote preview; assessment submission recalculates server-side.
+app.get('/api/v1/procarta/quote', (req, res) => {
+  try {
+    const quote = calculateProcartaQuote({
+      service: String(req.query.service || "maps"),
+      staffCount: String(req.query.staffCount || ""),
+      industry: String(req.query.industry || ""),
+      taxable: req.query.taxable !== "false"
+    });
+    res.json({ success: true, quote });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.code || "PROCARTA_QUOTE_FAILED" });
+  }
 });
 
 // L1: structured operational assessment -> PROCARTA evidence -> case
