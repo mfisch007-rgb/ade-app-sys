@@ -136,28 +136,6 @@ export class MarketingAIStudio extends EventEmitter {
       // This legacy subsystem has no durable MediaAssetStore binding. Never call a remote URL a completed ADE asset.
       throw new Error('MARKETING_ASSET_STORAGE_NOT_CONNECTED');
 
-      const outputPayload = {
-        status: 'SUCCESS',
-        campaignTitle: title,
-        providerUsed: provider,
-        videoUrl: videoResult.videoUrl || videoResult.url,
-        sceneStyle,
-        metadata: videoResult,
-        timestamp: new Date().toISOString()
-      };
-
-      // Emit Completed Event to System Event Bus & Audit Log
-      if (this.eventBus) {
-        await this.eventBus.publish('marketing.video.generated', outputPayload);
-        await this.eventBus.publish('audit.log.created', {
-          action: 'MARKETING_VIDEO_GENERATED',
-          subsystem: 'MarketingAIStudio',
-          details: outputPayload
-        });
-      }
-
-      return outputPayload;
-
     } catch (error) {
       console.error(`[MarketingAIStudio Error] Media generation failed via ${provider}:`, error.message);
       
@@ -186,7 +164,7 @@ export class MarketingAIStudio extends EventEmitter {
   async renderViaUniTool(payload) {
     console.log('[MarketingAIStudio] Routing request to UniTool.ai API Engine...');
     
-    // Fallback engine response structure if remote key is not provided in local env
+    // Missing credentials are a hard configuration state, never a synthetic render.
     if (!this.unitoolApiKey) {
       throw new Error('MARKETING_PROVIDER_CREDENTIALS_REQUIRED: configure UniTool explicitly before requesting a render.');
     }
