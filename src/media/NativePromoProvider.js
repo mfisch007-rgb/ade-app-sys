@@ -15,9 +15,21 @@ function color(value, fallback) {
 /** No-key native template compositor. Creates vector promotional artwork,
  * not AI raster synthesis; unsupported media types fail honestly. */
 export class NativePromoProvider {
-  constructor({ assetStore } = {}) {
+  constructor({ assetStore, store = null } = {}) {
     if (!assetStore || typeof assetStore.create !== "function") throw fail("MEDIA_ASSET_STORE_REQUIRED");
     this.assetStore = assetStore;
+    this.store = store;
+  }
+  #jobKey(tenant, id) { return "media:native-render-job:v1:" + encodeURIComponent(tenant) + ":" + id; }
+  async get({ tenantId, jobId } = {}) {
+    const tenant = String(tenantId || "").trim().slice(0, 80);
+    const id = String(jobId || "").slice(0, 120);
+    if (!tenant) throw fail("MEDIA_TENANT_REQUIRED");
+    if (!id || !this.store || typeof this.store.get !== "function") return null;
+    const job = await this.store.get(this.#jobKey(tenant,id), null);
+    if (!job || job.tenantId !== tenant) return null;
+    const { tenantId: _tenantId, ...safe } = job;
+    return safe;
   }
   async create({ tenantId, type="image", prompt="", options={}, createdBy=null } = {}) {
     const tenant=String(tenantId || "").trim().slice(0,80);
@@ -46,7 +58,10 @@ export class NativePromoProvider {
       '<text x="'+Math.round(w*.24)+'" y="'+Math.round(h*.68)+'" fill="#FFFFFF" text-anchor="middle" dominant-baseline="middle" font-family="Arial,sans-serif" font-size="'+Math.round(w*.022)+'" font-weight="700">'+cta+'</text>'+
       '<text x="'+x+'" y="'+Math.round(h*.91)+'" fill="'+fg+'" opacity=".55" font-family="Arial,sans-serif" font-size="'+Math.round(w*.018)+'">ADE NATIVE DESIGN • TEMPLATE COMPOSITION</text></svg>';
     const asset=await this.assetStore.create({tenantId:tenant,name:"ade-promo-"+id+".svg",mimeType:"image/svg+xml",bytes:Buffer.from(svg,"utf8"),createdBy,description:"ADE Native promotional vector composition",trustedGeneratedSvg:true});
-    return {id,type:"image",provider:"ADE_NATIVE",model:"ADE_VECTOR_PROMO_V1",generationMode:"TEMPLATE_COMPOSITION",status:"SUCCEEDED",outputAvailable:true,asset,note:"Real SVG promotional artwork composed locally without an external provider or key. Template-based design, not AI image synthesis."};
+    const job = { id, type:"image", provider:"ADE_NATIVE", model:"ADE_VECTOR_PROMO_V1", generationMode:"TEMPLATE_COMPOSITION", status:"SUCCEEDED", outputAvailable:true, asset, tenantId:tenant, createdAt:new Date().toISOString(), note:"Real SVG promotional artwork composed locally without an external provider or key. Template-based design, not AI image synthesis." };
+    if (this.store && typeof this.store.set === "function") await this.store.set(this.#jobKey(tenant,id), job);
+    const { tenantId: _tenantId, ...safe } = job;
+    return safe;
   }
 }
 export default NativePromoProvider;
