@@ -24,3 +24,26 @@ test("Resend sends include an opaque ADE tenant tag for webhook correlation", as
     value: Buffer.from("tenant_acme_42", "utf8").toString("base64url")
   }]);
 });
+
+
+test("Resend uses tenant-vault credentials and never falls back to the platform key for named organisations", async () => {
+  const authorizations = [];
+  const connector = new ResendEmailConnector({
+    apiKey: "re_platform_default_only",
+    secrets: { getSecret: (name) => name === "ADE_RESEND_tenant-a" ? "re_tenant_a_key" : null },
+    sender: "ADE <notifications@vibranthopecarefoundation.com.ng>",
+    fetchImpl: async (_url, options) => {
+      authorizations.push(options.headers.Authorization);
+      return new Response(JSON.stringify({ id: "re_tenant_email" }), { status: 200 });
+    }
+  });
+  await connector.send({ to: "a@example.com", subject: "Tenant A", text: "test", tenantId: "tenant-a" });
+  assert.deepEqual(authorizations, ["Bearer re_tenant_a_key"]);
+  await assert.rejects(
+    connector.send({ to: "b@example.com", subject: "Tenant B", text: "test", tenantId: "tenant-b" }),
+    /EMAIL_NOT_CONFIGURED/
+  );
+  assert.deepEqual(authorizations, ["Bearer re_tenant_a_key"]);
+  await connector.send({ to: "default@example.com", subject: "Default", text: "test", tenantId: "default_tenant" });
+  assert.deepEqual(authorizations, ["Bearer re_tenant_a_key", "Bearer re_platform_default_only"]);
+});
