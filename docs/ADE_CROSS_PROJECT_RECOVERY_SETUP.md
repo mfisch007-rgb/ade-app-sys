@@ -9,6 +9,8 @@ Add these Vercel Production environment variables (server-only; never use NEXT_P
 - `ADE_RECOVERY_SUPABASE_SECRET_KEY`: recovery project's secret/service-role key.
 - `ADE_RECOVERY_STORAGE_TABLE=ade_recovery_kv`.
 
+Configure UptimeRobot to monitor `https://ade-apex-community.vercel.app/api/v1/recovery/health` at a modest interval (5 minutes is adequate). The endpoint returns only `OK`/`UNAVAILABLE` and a snapshot count; it exposes no credentials or records. It also generates legitimate recovery-project activity so the Free project is less likely to pause for inactivity.
+
 The manager reuses `ADE_TENANT_SECRET_VAULT_KEY` for AES-256-GCM snapshot encryption. It refuses to run if that key is not configured. Do not replace or rotate the existing key for this task.
 
 The source data is limited to 800 key/value records and 10 MiB per snapshot. The encrypted snapshot is written to the separate recovery project; the restore drill decrypts it and writes a temporary namespaced copy into that project, verifies every record, then deletes the temporary copy. The production source is never modified by the drill.
