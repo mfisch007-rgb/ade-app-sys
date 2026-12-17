@@ -190,6 +190,7 @@ export class PaymentService {
     if (!secret) {
       cfg.verified = false; cfg.lastError = "SECRET_ABSENT";
       this._touch(cfg, { actor, reason: "provider verification failed: secret absent" });
+      this.tenants.set(scope, cfg);
       await this._persistAsync();
       this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: "SECRET_ABSENT" });
       return this.status({ tenantScope: scope });
@@ -197,6 +198,7 @@ export class PaymentService {
     if (!PaystackProvider.keyMatchesEnvironment(secret, cfg.environment)) {
       cfg.verified = false; cfg.lastError = "KEY_ENVIRONMENT_MISMATCH";
       this._touch(cfg, { actor, reason: "provider verification failed: key environment mismatch" });
+      this.tenants.set(scope, cfg);
       await this._persistAsync();
       this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: "KEY_ENVIRONMENT_MISMATCH" });
       return this.status({ tenantScope: scope });
@@ -206,12 +208,14 @@ export class PaymentService {
       const result = await provider.verifyCredentialsRemote();
       cfg.verified = true; cfg.lastVerifiedAt = result.checkedAt; cfg.lastError = null;
       this._touch(cfg, { actor, reason: "authenticated Paystack credential verification passed", extra: { verification: "REMOTE_AUTHENTICATED" } });
+      this.tenants.set(scope, cfg);
       await this._persistAsync();
       this._audit("PAYMENT_VERIFIED", { tenantScope: scope, environment: cfg.environment, verification: "REMOTE_AUTHENTICATED" });
       return this.status({ tenantScope: scope });
     } catch (error) {
       cfg.verified = false; cfg.lastError = String(error?.code || "PAYSTACK_CREDENTIAL_VERIFICATION_FAILED").slice(0,120);
       this._touch(cfg, { actor, reason: "authenticated Paystack credential verification failed" });
+      this.tenants.set(scope, cfg);
       await this._persistAsync();
       this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: cfg.lastError });
       throw error;
