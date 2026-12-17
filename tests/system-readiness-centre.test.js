@@ -174,7 +174,7 @@ test("backup readiness becomes LIVE only after recent encrypted isolated cross-p
   const now="2026-12-17T12:00:00.000Z";
   const evidence={snapshotEncrypted:true,recoveryDestinationSeparate:true,isolatedRestoreVerified:true,productionSourceModified:false,snapshotId:"snap_1_aabbccddeeff",checksum:"a".repeat(64),restoredEntries:42,at:now};
   const readiness=await new SystemReadinessCentre({
-    env:env({ADE_RECOVERY_SUPABASE_URL:"https://recovery.supabase.co",ADE_RECOVERY_SUPABASE_SECRET_KEY:"configured",ADE_RECOVERY_STORAGE_TABLE:"ade_recovery_kv",ADE_TENANT_SECRET_VAULT_KEY:"x".repeat(32)}),
+    env:env({ADE_RECOVERY_SUPABASE_URL:"https://recovery.supabase.co",ADE_RECOVERY_SUPABASE_SECRET_KEY:"configured",ADE_RECOVERY_STORAGE_TABLE:"ade_recovery_kv",ADE_RECOVERY_RESTORE_TABLE:"ade_recovery_restore_kv",ADE_TENANT_SECRET_VAULT_KEY:"x".repeat(32)}),
     ...fakes(),
     recoveryEvidenceStore:{readSection:name=>name==="recoveryEvidence"?{"tenant-a":evidence}:null},
     now:()=>now

@@ -138,6 +138,7 @@ export class SystemReadinessCentre {
     eventBus = null,
     storageConfigured = false,
     storageProbeEvidenceStore = null,
+    recoveryEvidenceStore = null,
     now = () => new Date().toISOString()
   } = {}) {
     this.env = env;
@@ -158,6 +159,7 @@ export class SystemReadinessCentre {
     this.eventBus = eventBus;
     this.storageConfigured = Boolean(storageConfigured);
     this.storageProbeEvidenceStore = storageProbeEvidenceStore;
+    this.recoveryEvidenceStore = recoveryEvidenceStore;
     this.now = now;
   }
 
@@ -635,6 +637,7 @@ export class SystemReadinessCentre {
       this.env.ADE_RECOVERY_SUPABASE_URL &&
       this.env.ADE_RECOVERY_SUPABASE_SECRET_KEY &&
       this.env.ADE_RECOVERY_STORAGE_TABLE &&
+      this.env.ADE_RECOVERY_RESTORE_TABLE &&
       this.env.ADE_TENANT_SECRET_VAULT_KEY
     );
     const deploymentUrl = String(this.env.VERCEL_PROJECT_PRODUCTION_URL || this.env.VERCEL_URL || "").trim() || null;
