@@ -181,32 +181,41 @@ export class PaymentService {
     return this.status({ tenantScope: scope });
   }
 
-  /** Syntactic verification: presence + env/prefix match. Never claims LIVE money. */
-  verify({ tenantScope = "default", actor = "SYSTEM" } = {}) {
+  /** Authenticated Paystack verification. Prefix checks alone never activate payments. */
+  async verifyAsync({ tenantScope = "default", actor = "SYSTEM" } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
     const secret = this._secretFor(scope);
     const cfg = this._config(scope);
     if (!secret) {
       cfg.verified = false; cfg.lastError = "SECRET_ABSENT";
-      this._touch(cfg, { actor, reason: "verification failed: secret absent" });
-      this._save(scope, cfg);
+      this._touch(cfg, { actor, reason: "provider verification failed: secret absent" });
+      await this._persistAsync();
       this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: "SECRET_ABSENT" });
       return this.status({ tenantScope: scope });
     }
-    const matches = PaystackProvider.keyMatchesEnvironment(secret, cfg.environment);
-    if (!matches) {
+    if (!PaystackProvider.keyMatchesEnvironment(secret, cfg.environment)) {
       cfg.verified = false; cfg.lastError = "KEY_ENVIRONMENT_MISMATCH";
-      this._touch(cfg, { actor, reason: `verification failed: key prefix does not match ${cfg.environment}` });
-      this._save(scope, cfg);
+      this._touch(cfg, { actor, reason: "provider verification failed: key environment mismatch" });
+      await this._persistAsync();
       this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: "KEY_ENVIRONMENT_MISMATCH" });
       return this.status({ tenantScope: scope });
     }
-    cfg.verified = true; cfg.lastVerifiedAt = nowIso(); cfg.lastError = null;
-    this._touch(cfg, { actor, reason: `syntactic verification passed for ${cfg.environment}` });
-    this._save(scope, cfg);
-    this._audit("PAYMENT_VERIFIED", { tenantScope: scope, environment: cfg.environment });
-    return this.status({ tenantScope: scope });
+    const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+    try {
+      const result = await provider.verifyCredentialsRemote();
+      cfg.verified = true; cfg.lastVerifiedAt = result.checkedAt; cfg.lastError = null;
+      this._touch(cfg, { actor, reason: "authenticated Paystack credential verification passed", extra: { verification: "REMOTE_AUTHENTICATED" } });
+      await this._persistAsync();
+      this._audit("PAYMENT_VERIFIED", { tenantScope: scope, environment: cfg.environment, verification: "REMOTE_AUTHENTICATED" });
+      return this.status({ tenantScope: scope });
+    } catch (error) {
+      cfg.verified = false; cfg.lastError = String(error?.code || "PAYSTACK_CREDENTIAL_VERIFICATION_FAILED").slice(0,120);
+      this._touch(cfg, { actor, reason: "authenticated Paystack credential verification failed" });
+      await this._persistAsync();
+      this._audit("PAYMENT_VERIFY_FAILED", { tenantScope: scope, error: cfg.lastError });
+      throw error;
+    }
   }
 
   setState({ tenantScope = "default", to = "DISABLED", actor = "SYSTEM", reason = "" } = {}) {
