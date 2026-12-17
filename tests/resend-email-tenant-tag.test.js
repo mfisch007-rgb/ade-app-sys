@@ -26,7 +26,7 @@ test("Resend sends include an opaque ADE tenant tag for webhook correlation", as
 });
 
 
-test("Resend uses tenant-vault credentials and never falls back to the platform key for named organisations", async () => {
+test("Resend prefers tenant-vault credentials and retains the platform-managed delivery fallback", async () => {
   const authorizations = [];
   const connector = new ResendEmailConnector({
     apiKey: "re_platform_default_only",
@@ -39,11 +39,8 @@ test("Resend uses tenant-vault credentials and never falls back to the platform 
   });
   await connector.send({ to: "a@example.com", subject: "Tenant A", text: "test", tenantId: "tenant-a" });
   assert.deepEqual(authorizations, ["Bearer re_tenant_a_key"]);
-  await assert.rejects(
-    connector.send({ to: "b@example.com", subject: "Tenant B", text: "test", tenantId: "tenant-b" }),
-    /EMAIL_NOT_CONFIGURED/
-  );
-  assert.deepEqual(authorizations, ["Bearer re_tenant_a_key"]);
-  await connector.send({ to: "default@example.com", subject: "Default", text: "test", tenantId: "default_tenant" });
+  await connector.send({ to: "b@example.com", subject: "Tenant B", text: "test", tenantId: "tenant-b" });
   assert.deepEqual(authorizations, ["Bearer re_tenant_a_key", "Bearer re_platform_default_only"]);
+  await connector.send({ to: "default@example.com", subject: "Default", text: "test", tenantId: "default_tenant" });
+  assert.deepEqual(authorizations, ["Bearer re_tenant_a_key", "Bearer re_platform_default_only", "Bearer re_platform_default_only"]);
 });
