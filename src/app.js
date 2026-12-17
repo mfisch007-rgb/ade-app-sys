@@ -5755,7 +5755,7 @@ app.post('/api/v1/media/render', security.requireLevel(1), hybridRateLimit, requ
       error.code = error.message;
       throw error;
     }
-    const job = await renderer.create({ tenantId: req.tenantId, type: req.body?.type, prompt: req.body?.prompt, options: req.body?.options, createdBy: req.person?.username || req.identity?.subject || null });
+    const job = await renderer.create({ tenantId: req.tenantId, providerTenantId: runtimeCommercialScope(req), type: req.body?.type, prompt: req.body?.prompt, options: req.body?.options, createdBy: req.person?.username || req.identity?.subject || null });
     if (job.asset?.assetId) {
       job.previewPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/preview";
       job.downloadPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/download";
