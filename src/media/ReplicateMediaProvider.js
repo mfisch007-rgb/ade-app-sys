@@ -15,7 +15,9 @@ export class ReplicateMediaProvider {
     this.assetStore = assetStore;
     this.fetch = fetchImpl;
     this.token = token || null;
-    this.models = { image: imageModel || null, video: videoModel || null };\n    this.secrets = secrets;\n    this.configStore = configStore;
+    this.models = { image: imageModel || null, video: videoModel || null };
+    this.secrets = secrets;
+    this.configStore = configStore;
   }
 
   #tenant(value) {
@@ -108,7 +110,8 @@ export class ReplicateMediaProvider {
     if (!["image", "video"].includes(kind)) throw fail("MEDIA_TYPE_UNSUPPORTED");
     const text = String(prompt || "").trim().slice(0, 4000);
     if (!text) throw fail("MEDIA_PROMPT_REQUIRED");
-    const credentials = await this.#config(tenant, kind, true);\n    const model = credentials.model;
+    const credentials = await this.#config(tenant, kind, true);
+    const model = credentials.model;
     const safeOptions = options && typeof options === "object" && !Array.isArray(options) ? { ...options } : {};
     for (const key of Object.keys(safeOptions)) {
       if (/token|secret|password|authorization|api.?key|callback|webhook|url/i.test(key)) delete safeOptions[key];
@@ -143,7 +146,8 @@ export class ReplicateMediaProvider {
     if (!job.providerUrl || !/^https:\/\/api\.replicate\.com\/v1\/predictions\/[a-zA-Z0-9_-]+$/.test(job.providerUrl)) {
       throw fail("MEDIA_PROVIDER_POLL_URL_INVALID");
     }
-    const credentials = await this.#config(tenant, job.type, false);\n    const response = await this.fetch(job.providerUrl, { headers: { Authorization: "Bearer " + credentials.token } });
+    const credentials = await this.#config(tenant, job.type, false);
+    const response = await this.fetch(job.providerUrl, { headers: { Authorization: "Bearer " + credentials.token } });
     const prediction = await response.json().catch(() => null);
     if (!response.ok || !prediction?.status) throw fail("MEDIA_PROVIDER_POLL_FAILED", "HTTP " + response.status);
     job.status = String(prediction.status).toUpperCase();
