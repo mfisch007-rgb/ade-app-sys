@@ -727,6 +727,7 @@ const systemReadiness = new SystemReadinessCentre({
   mediaEngine,
   mediaAssetStore,
   storageConfigured: (() => { try { return isDurableOperational(); } catch { return false; } })(),
+  storageProbeEvidenceStore: runtimeConfig,
   eventBus: kernel?.eventBus
 });
 const engagementOrchestrator = new EngagementOrchestrator({
