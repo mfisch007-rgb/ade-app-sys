@@ -17,16 +17,41 @@ export const PROCARTA_INDUSTRY_MULTIPLIERS = Object.freeze({
  "Logistics / Supply Chain":1.20,"Legal / Law Firm":1.30,"Insurance":1.30,"Energy / Utilities":1.35
 });
 const roundNgn = n => Math.round(n / 1000) * 1000;
+function resolveTier(value) {
+ const raw=String(value||"").trim().toLowerCase().replace(/[–—]/g,"-").replace(/\\s+/g," ");
+ for(const [label,tier] of Object.entries(PROCARTA_SCALE_MAP)) {
+   const normalized=label.toLowerCase().replace(/[–—]/g,"-").replace(/\\s+/g," ");
+   if(raw===normalized || raw===tier || raw.startsWith(tier+" (")) return tier;
+ }
+ return null;
+}
+function resolveIndustry(value) {
+ const raw=String(value||"").trim().toLowerCase();
+ const exact=Object.keys(PROCARTA_INDUSTRY_MULTIPLIERS).find(k=>k.toLowerCase()===raw);
+ if(exact) return exact;
+ const aliases=[
+  [/logistic|supply chain|transport/,"Logistics / Supply Chain"],
+  [/finance|bank|fintech/,"Finance / Banking / Fintech"],
+  [/health|pharma|medical/,"Healthcare / Pharma"],
+  [/technology|software|tech/,"Technology / Software"],
+  [/government|public sector/,"Government / Public Sector"],
+  [/manufactur|industrial/,"Manufacturing / Industrial"],
+  [/oil|gas/,"Oil & Gas"], [/legal|law firm/,"Legal / Law Firm"],
+  [/insurance/,"Insurance"], [/energy|utilit/,"Energy / Utilities"]
+ ];
+ return aliases.find(([pattern])=>pattern.test(raw))?.[1] || null;
+}
 export function calculateProcartaQuote({service="maps",staffCount,industry,taxable=true,pricing=PROCARTA_PRICING_DEFAULTS,multipliers=PROCARTA_INDUSTRY_MULTIPLIERS}={}) {
- const tier=PROCARTA_SCALE_MAP[String(staffCount||"")];
+ const tier=resolveTier(staffCount);
  if(!tier) { const e=new Error("PROCARTA_BUSINESS_TIER_INVALID"); e.code=e.message; throw e; }
- if(!Object.hasOwn(PROCARTA_INDUSTRY_MULTIPLIERS,industry) || !Number.isFinite(Number(multipliers?.[industry])) || Number(multipliers[industry]) < 1 || Number(multipliers[industry]) > 3) { const e=new Error("PROCARTA_INDUSTRY_INVALID"); e.code=e.message; throw e; }
+ const canonicalIndustry=resolveIndustry(industry);
+ if(!canonicalIndustry || !Number.isFinite(Number(multipliers?.[canonicalIndustry])) || Number(multipliers[canonicalIndustry]) < 1 || Number(multipliers[canonicalIndustry]) > 3) { const e=new Error("PROCARTA_INDUSTRY_INVALID"); e.code=e.message; throw e; }
  if(!Object.hasOwn(PROCARTA_PRICING_DEFAULTS,service)) { const e=new Error("PROCARTA_SERVICE_INVALID"); e.code=e.message; throw e; }
  const baseNgn=Number(pricing?.[service]?.[tier]);
  if(!Number.isSafeInteger(baseNgn)||baseNgn<=0) { const e=new Error("PROCARTA_PRICING_RULE_INVALID"); e.code=e.message; throw e; }
- const multiplier=Number(multipliers[industry]);
+ const multiplier=Number(multipliers[canonicalIndustry]);
  const subtotalNgn=roundNgn(baseNgn*multiplier);
  const vatApplicable=taxable!==false;
  const vatNgn=vatApplicable?Math.round(subtotalNgn*PROCARTA_VAT_RATE):0;
- return Object.freeze({version:PROCARTA_PRICING_VERSION,currency:"NGN",service,tier,industry,baseNgn,multiplier,subtotalNgn,vatApplicable,vatRate:vatApplicable?PROCARTA_VAT_RATE:0,vatNgn,totalNgn:subtotalNgn+vatNgn,taxNote:vatApplicable?"VAT estimated at 7.5%; confirm statutory tax treatment before invoicing.":"VAT not applied; authorised tax treatment must be retained with the invoice."});
+ return Object.freeze({version:PROCARTA_PRICING_VERSION,currency:"NGN",service,tier,industry:canonicalIndustry,baseNgn,multiplier,subtotalNgn,vatApplicable,vatRate:vatApplicable?PROCARTA_VAT_RATE:0,vatNgn,totalNgn:subtotalNgn+vatNgn,taxNote:vatApplicable?"VAT estimated at 7.5%; confirm statutory tax treatment before invoicing.":"VAT not applied; authorised tax treatment must be retained with the invoice."});
 }
