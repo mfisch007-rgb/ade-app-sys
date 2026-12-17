@@ -81,3 +81,26 @@ test("tenant vault prevents platform Replicate token fallback for named tenants"
   });
   await assert.rejects(provider.create({ tenantId: "tenant-a", type: "image", prompt: "private tenant output" }), /MEDIA_PROVIDER_CREDENTIALS_REQUIRED/);
 });
+
+
+test("Replicate synchronous success is not accepted until output bytes are stored", async () => {
+  const store = memoryStore(), created = [];
+  const provider = new ReplicateMediaProvider({
+    store,
+    assetStore: { async create(input) { created.push(input); return { assetId: "asset-immediate", name: input.name, mimeType: input.mimeType }; } },
+    token: "r8_test", imageModel: "owner/image-model",
+    fetchImpl: async (url) => {
+      if (url.includes("/models/")) return response({ id: "pred-immediate", status: "succeeded", output: "https://replicate.delivery/test/immediate.png", urls: { get: "https://api.replicate.com/v1/predictions/pred-immediate" } });
+      if (url.includes("/predictions/pred-immediate")) return response({ id: "pred-immediate", status: "succeeded", output: "https://replicate.delivery/test/immediate.png" });
+      if (url === "https://replicate.delivery/test/immediate.png") return new Response(new Uint8Array([7,8,9]), { status: 200, headers: { "content-type": "image/png" } });
+      throw new Error("Unexpected URL " + url);
+    }
+  });
+  const started = await provider.create({ tenantId: "tenant-a", type: "image", prompt: "Immediate image" });
+  assert.equal(started.status, "SUCCEEDED");
+  assert.equal(started.outputAvailable, false);
+  const completed = await provider.get({ tenantId: "tenant-a", jobId: started.id });
+  assert.equal(completed.outputAvailable, true);
+  assert.equal(completed.asset.assetId, "asset-immediate");
+  assert.equal(created.length, 1);
+});
