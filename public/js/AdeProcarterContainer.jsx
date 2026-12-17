@@ -464,12 +464,18 @@ function mapLabel(value, limit = 22) {
   const s = String(value || "").replace(/\s+/g, " ").trim();
   return s.length > limit ? s.slice(0, limit - 1) + "…" : (s || "NOT SUPPLIED");
 }
-function parseProcartaProcessRegister(raw) {
+function parseProcartaProcessRegister(raw, includeBlank = false) {
   const keys=["step","department","owner","trigger","input","output","system","sla","cycleTime","waitTime","status","exception","control","kpi"];
   return String(raw||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^step\s*\|/i.test(line)).slice(0,18).map((line,index)=>{
     const cells=line.split("|").map(v=>v.trim()),row=Object.fromEntries(keys.map((key,i)=>[key,cells[i]||""]));
     row.index=index+1;row.department=row.department||"Department not assigned";row.owner=row.owner||"Owner not assigned";row.status=row.status||"Not measured";return row;
-  }).filter(row=>row.step);
+  }).filter(row=>includeBlank||row.step);
+}
+function serializeProcartaProcessRegister(rows) {
+  const keys=["step","department","owner","trigger","input","output","system","sla","cycleTime","waitTime","status","exception","control","kpi"];
+  const header=["Step","Department","Accountable role","Trigger","Input","Output","System","SLA","Cycle time","Wait time","Status","Exception","Control / approval","KPI"];
+  const lines=(Array.isArray(rows)?rows:[]).slice(0,18).map(row=>keys.map(key=>String(row?.[key]??"").replace(/\|/g,"/").replace(/\r?\n/g," ")).join(" | "));
+  return lines.length?[header.join(" | "),...lines].join("\n"):"";
 }
 function parseProcartaMetrics(raw) {
   return String(raw||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^metric\s*\|/i.test(line)).slice(0,12).map((line,index)=>{
@@ -670,6 +676,21 @@ function TopBar({ L, C, R }) {
 function ADEProcarta() {
   const [screen, setScreen] = useState("splash"); 
   const [formData, dispatchForm] = useReducer(formReducer, EMPTY_FORM);
+  const processRegisterRows = parseProcartaProcessRegister(formData.processRegister, true);
+  const updateProcessRegisterRow = (index, field, value) => {
+    const rows = processRegisterRows.map(row => ({ ...row }));
+    if (!rows[index]) return;
+    rows[index] = { ...rows[index], [field]: value };
+    dispatchForm({ type: "SET", key: "processRegister", value: serializeProcartaProcessRegister(rows) });
+  };
+  const addProcessRegisterRow = () => {
+    if (processRegisterRows.length >= 18) return;
+    const blank = { step:"", department:"", owner:"", trigger:"", input:"", output:"", system:"", sla:"", cycleTime:"", waitTime:"", status:"Not measured", exception:"", control:"", kpi:"" };
+    dispatchForm({ type:"SET", key:"processRegister", value:serializeProcartaProcessRegister([...processRegisterRows, blank]) });
+  };
+  const removeProcessRegisterRow = index => {
+    dispatchForm({ type:"SET", key:"processRegister", value:serializeProcartaProcessRegister(processRegisterRows.filter((_,i)=>i!==index)) });
+  };
   const [signatures, setSignatures] = useState([]);
   const [activeQuote, setActiveQuote] = useState(null);
   const [mapsData, setMapsData] = useState([]);
@@ -950,10 +971,44 @@ function ADEProcarta() {
           <details style={{marginTop:12,padding:14,border:"1px solid "+hexToRgba(BRAND.blueL,.3),borderRadius:10,background:hexToRgba(BRAND.blue,.045)}}>
             <summary style={{cursor:"pointer",color:BRAND.blueL,fontFamily:"Cinzel",fontSize:11,fontWeight:700}}>CROSS-FUNCTIONAL PROCESS REGISTER & PERFORMANCE BASELINE</summary>
             <p style={{color:BRAND.sub,fontSize:11,lineHeight:1.6,marginTop:12}}>Enter one actual process step per line. Use real department and accountable-role names. Leave unknown values blank rather than estimating.</p>
-            <FormField label="PROCESS REGISTER — ONE STEP PER LINE" hint="Fields separated by |" col="1/-1">
-              <textarea className="inp" style={{minHeight:170,marginTop:8,fontFamily:"Share Tech Mono",fontSize:11}} value={formData.processRegister} onChange={e=>dispatchForm({type:"SET",key:"processRegister",value:e.target.value})} placeholder={"Step | Department | Accountable role | Trigger | Input | Output | System | SLA | Cycle time | Wait time | Status | Exception | Control / approval | KPI\nReceive purchase request | Procurement | Procurement Officer | Approved requisition | Request | Purchase order | ERP | 4 hours | 2 hours | 1 hour | Active | Budget code missing | Budget owner approval | PO turnaround"} />
-            </FormField>
-            <p style={{color:BRAND.sub,fontSize:10,marginTop:7}}>Status examples: Active, Waiting, Blocked, Rework, Complete, Not measured. The sample demonstrates format only.</p>
+            <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginTop:14}}>
+              <div><div style={{fontSize:11,color:BRAND.text,fontWeight:700}}>PROCESS STEP BUILDER</div><div style={{fontSize:10,color:BRAND.sub}}>Add up to 18 steps. Each step can belong to a different department swimlane.</div></div>
+              <button type="button" className="btn-o" disabled={processRegisterRows.length>=18} onClick={addProcessRegisterRow} style={{padding:"8px 12px"}}>+ ADD PROCESS STEP ({processRegisterRows.length}/18)</button>
+            </div>
+            <div style={{display:"grid",gap:12,marginTop:12}}>
+              {processRegisterRows.map((row,index)=>(
+                <section key={index} style={{padding:13,borderRadius:11,border:"1px solid "+hexToRgba(BRAND.blueL,.28),background:"linear-gradient(145deg,"+BRAND.surface+","+hexToRgba(BRAND.blue,.08)+")"}}>
+                  <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:8,marginBottom:10}}>
+                    <div style={{color:BRAND.gold,fontFamily:"Cinzel",fontSize:10,fontWeight:700}}>PROCESS STEP {String(index+1).padStart(2,"0")} · {row.step||"NEW STEP"}</div>
+                    <button type="button" className="btn-o" onClick={()=>removeProcessRegisterRow(index)} style={{padding:"5px 8px",fontSize:9}}>REMOVE</button>
+                  </div>
+                  <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10}}>
+                    <label style={{fontSize:9,color:BRAND.sub}}>PROCESS STEP NAME<input className="inp" value={row.step} onChange={e=>updateProcessRegisterRow(index,"step",e.target.value)} placeholder="e.g. Receive customer order" style={{marginTop:5}} /></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>DEPARTMENT / LANE<input className="inp" value={row.department==="Department not assigned"?"":row.department} onChange={e=>updateProcessRegisterRow(index,"department",e.target.value)} placeholder="e.g. Sales, Finance, Production" style={{marginTop:5}} /></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>ACCOUNTABLE ROLE<input className="inp" value={row.owner==="Owner not assigned"?"":row.owner} onChange={e=>updateProcessRegisterRow(index,"owner",e.target.value)} placeholder="Role responsible for this step" style={{marginTop:5}} /></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>SYSTEM / TOOL<input className="inp" value={row.system} onChange={e=>updateProcessRegisterRow(index,"system",e.target.value)} placeholder="ERP, spreadsheet, email, machine..." style={{marginTop:5}} /></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>SERVICE LEVEL / SLA<input className="inp" value={row.sla} onChange={e=>updateProcessRegisterRow(index,"sla",e.target.value)} placeholder="Target duration or threshold" style={{marginTop:5}} /></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>CURRENT REPORTED STATUS<select className="inp" value={row.status} onChange={e=>updateProcessRegisterRow(index,"status",e.target.value)} style={{marginTop:5}}>{["Not measured","Active","Waiting","Blocked","Stagnant","Rework","Complete"].map(v=><option key={v} value={v}>{v}</option>)}</select></label>
+                    <label style={{fontSize:9,color:BRAND.sub}}>REPORTED EXCEPTION / BOTTLENECK<input className="inp" value={row.exception} onChange={e=>updateProcessRegisterRow(index,"exception",e.target.value)} placeholder="What gets stuck, rejected or repeated?" style={{marginTop:5}} /></label>
+                  </div>
+                  <details style={{marginTop:10,borderTop:"1px solid "+BRAND.border,paddingTop:9}}>
+                    <summary style={{fontSize:9,color:BRAND.blueL,cursor:"pointer"}}>ADVANCED STEP DETAIL — trigger, inputs, outputs, timing, controls and KPI</summary>
+                    <div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit,minmax(190px,1fr))",gap:10,marginTop:10}}>
+                      {[
+                        ["trigger","TRIGGER / START CONDITION"],["input","INPUT / SOURCE RECORD"],["output","OUTPUT / DELIVERABLE"],
+                        ["cycleTime","OBSERVED CYCLE TIME"],["waitTime","OBSERVED WAIT TIME"],["control","APPROVAL / CONTROL POINT"],["kpi","KPI / MEASUREMENT"]
+                      ].map(([field,label])=><label key={field} style={{fontSize:9,color:BRAND.sub}}>{label}<input className="inp" value={row[field]||""} onChange={e=>updateProcessRegisterRow(index,field,e.target.value)} style={{marginTop:5}} /></label>)}
+                    </div>
+                  </details>
+                </section>
+              ))}
+              {!processRegisterRows.length&&<div style={{padding:18,border:"1px dashed "+BRAND.border,borderRadius:10,color:BRAND.sub,fontSize:11,textAlign:"center"}}>No process steps added yet. Select “Add process step” to build your organisation's real workflow.</div>}
+            </div>
+            <details style={{marginTop:12}}>
+              <summary style={{cursor:"pointer",color:BRAND.sub,fontSize:10}}>BULK IMPORT / ADVANCED REGISTER (PIPE-DELIMITED)</summary>
+              <textarea className="inp" style={{minHeight:120,marginTop:8,fontFamily:"Share Tech Mono",fontSize:10}} value={formData.processRegister} onChange={e=>dispatchForm({type:"SET",key:"processRegister",value:e.target.value})} placeholder={"Step | Department | Accountable role | Trigger | Input | Output | System | SLA | Cycle time | Wait time | Status | Exception | Control / approval | KPI"} />
+            </details>
+            <p style={{color:BRAND.sub,fontSize:10,marginTop:7}}>Use actual process owners and evidence. Status and wait-time values are reported by the organisation until confirmed from live operational records.</p>
             <FormField label="PERFORMANCE / SERVICE METRICS" hint="Metric | Value | Unit | Period | Evidence source" col="1/-1">
               <textarea className="inp" style={{minHeight:100,marginTop:8,fontFamily:"Share Tech Mono",fontSize:11}} value={formData.processMetrics} onChange={e=>dispatchForm({type:"SET",key:"processMetrics",value:e.target.value})} placeholder={"Metric | Value | Unit | Period | Evidence source\nAverage order cycle | 3.5 | days | Last 30 days | ERP export"} />
             </FormField>

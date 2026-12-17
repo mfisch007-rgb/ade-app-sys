@@ -19,7 +19,7 @@ function extractParser(text) {
   return text.slice(start, end);
 }
 function loadParsers(text) {
-  return vm.runInNewContext("(() => {" + extractParser(text) + "; return { parseProcartaProcessRegister, parseProcartaMetrics }; })()");
+  return vm.runInNewContext("(() => {" + extractParser(text) + "; return { parseProcartaProcessRegister, parseProcartaMetrics, serializeProcartaProcessRegister }; })()");
 }
 
 test("browser component and canonical source share the same process/metrics parsers", () => {
@@ -42,6 +42,20 @@ test("structured process register retains department, owner, SLA, status, except
   assert.equal(rows[0].control, "Dual approval");
   assert.equal(rows[0].kpi, "Approval lead time");
   assert.equal(rows[1].department, "Procurement");
+});
+
+
+test("process register builder supports blank editable rows and serializes safely", () => {
+  const { parseProcartaProcessRegister, serializeProcartaProcessRegister } = loadParsers(source);
+  const blank = [{ step: "", department: "", owner: "", status: "Not measured" }];
+  const serialized = serializeProcartaProcessRegister(blank);
+  assert.equal(parseProcartaProcessRegister(serialized).length, 0);
+  assert.equal(parseProcartaProcessRegister(serialized, true).length, 1);
+  const roundTrip = parseProcartaProcessRegister(serializeProcartaProcessRegister([
+    { step: "Approve | release", department: "Finance", owner: "Controller", status: "Waiting", exception: "Missing code" }
+  ]));
+  assert.equal(roundTrip[0].step, "Approve / release");
+  assert.equal(roundTrip[0].department, "Finance");
 });
 
 test("performance metrics preserve their declared value, unit, period and evidence source", () => {
