@@ -468,7 +468,7 @@ const mediaRegistry = new MediaRegistry();
 const mediaEngine = new MediaEngine({ eventBus: kernel?.eventBus, mediaRegistry });
 const mediaAssetStore = new MediaAssetStore({ store: storageProvider });
 const mediaRenderProvider = new ReplicateMediaProvider({ store: storageProvider, assetStore: mediaAssetStore });
-const nativePromoProvider = new NativePromoProvider({ assetStore: mediaAssetStore });
+const nativePromoProvider = new NativePromoProvider({ assetStore: mediaAssetStore, store: storageProvider });
 const communityProgression = new CommunityProgression({ eventBus: kernel?.eventBus, store: runtimeConfig });
 const signalEngine = new FounderSignalEngine({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const pilotGate = new PilotGate({ eventBus: kernel?.eventBus, progression: communityProgression });
@@ -3520,11 +3520,11 @@ app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePa
     res.json({ success: true, payment: out });
   } catch (e) { res.status(e.code === "TENANT_SECRET_VAULT_KEY_REQUIRED" ? 503 : 400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message }); }
 });
-app.post('/api/v1/admin/payments/verify', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-verify"), requireDurableStorage, (req, res) => {
+app.post('/api/v1/admin/payments/verify', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-verify"), requireDurableStorage, async (req, res) => {
   try {
-    const out = paymentService.verify({ tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin" });
+    const out = await paymentService.verifyAsync({ tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin" });
     res.json({ success: true, payment: out });
-  } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_VERIFY_FAILED", message: e.message }); }
+  } catch (e) { res.status(e.code === "PAYSTACK_CREDENTIAL_VERIFICATION_FAILED" ? 502 : 400).json({ success: false, error: e.code || "PAYMENT_VERIFY_FAILED", message: e.message }); }
 });
 app.post('/api/v1/admin/payments/state', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-state"), requireDurableStorage, (req, res) => {
   try {
@@ -5674,6 +5674,19 @@ app.post('/api/v1/media/assets/:assetId/versions', security.requireAuth(), requi
     res.status(status).json({ success: false, error: error.message.split(":")[0] || "MEDIA_VERSION_UPLOAD_FAILED", message: error.message });
   }
 });
+app.get('/api/v1/media/assets/:assetId/preview', security.requireAuth(), requireDurableStorage, async (req, res) => {
+  try {
+    const result = await mediaAssetStore.download(req.params.assetId, { tenantId: req.tenantId, version: req.query.version || null });
+    if (!result) return res.status(404).json({ success: false, error: "MEDIA_ASSET_NOT_FOUND" });
+    res.setHeader("Content-Type", result.mimeType);
+    res.setHeader("Content-Length", String(result.bytes.length));
+    res.setHeader("Content-Disposition", `inline; filename="${result.name.replace(/["\\\\]/g, "_")}"`);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    if (result.mimeType === "image/svg+xml") res.setHeader("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox");
+    res.send(result.bytes);
+  } catch (error) { res.status(503).json({ success: false, error: "MEDIA_ASSET_PREVIEW_FAILED", message: error.message }); }
+});
 app.get('/api/v1/media/assets/:assetId/download', security.requireAuth(), requireDurableStorage, async (req, res) => {
   try {
     const result = await mediaAssetStore.download(req.params.assetId, { tenantId: req.tenantId, version: req.query.version || null });
@@ -5704,6 +5717,10 @@ app.post('/api/v1/media/render', security.requireLevel(1), hybridRateLimit, requ
       throw error;
     }
     const job = await renderer.create({ tenantId: req.tenantId, type: req.body?.type, prompt: req.body?.prompt, options: req.body?.options, createdBy: req.person?.username || req.identity?.subject || null });
+    if (job.asset?.assetId) {
+      job.previewPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/preview";
+      job.downloadPath = "/api/v1/media/assets/" + encodeURIComponent(job.asset.assetId) + "/download";
+    }
     res.status(job.status === "SUCCEEDED" ? 201 : 202).json({ success: true, job });
   } catch (error) {
     const code = error.code || "MEDIA_RENDER_SUBMIT_FAILED";
@@ -5714,7 +5731,7 @@ app.post('/api/v1/media/render', security.requireLevel(1), hybridRateLimit, requ
 
 app.get('/api/v1/media/render/:jobId', security.requireLevel(1), requireDurableStorage, async (req, res) => {
   try {
-    const job = await mediaRenderProvider.get({ tenantId: req.tenantId, jobId: req.params.jobId });
+    const job = await nativePromoProvider.get({ tenantId: req.tenantId, jobId: req.params.jobId }) || await mediaRenderProvider.get({ tenantId: req.tenantId, jobId: req.params.jobId });
     if (!job) return res.status(404).json({ success: false, error: "MEDIA_RENDER_JOB_NOT_FOUND" });
     res.json({ success: true, job });
   } catch (error) {
