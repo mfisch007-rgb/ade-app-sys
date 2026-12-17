@@ -103,7 +103,13 @@ export class DurableRecoveryManager {
       await this.recovery.set(SNAPSHOT_PREFIX+id,manifest);
       const readBack=await this.recovery.get(SNAPSHOT_PREFIX+id,null);
       if(!readBack||readBack.id!==id||readBack.checksum!==checksum||readBack.chunkCount!==chunks.length)throw new Error("RECOVERY_SNAPSHOT_READBACK_FAILED");
-    }catch(error){try{await this.recovery.delete(SNAPSHOT_PREFIX+id);}catch{}for(const key of written){try{await this.recovery.delete(key);}catch{}}throw error;}
+    }catch(error){
+      let cleanupFailed=false;
+      try{await this.recovery.delete(SNAPSHOT_PREFIX+id);}catch{cleanupFailed=true;}
+      for(const key of written){try{await this.recovery.delete(key);}catch{cleanupFailed=true;}}
+      if(cleanupFailed)throw new Error("RECOVERY_SNAPSHOT_PARTIAL_CLEANUP");
+      throw error;
+    }
     return {id,createdAt:manifest.createdAt,entryCount:entries.length,plaintextBytes:bytes,checksum,encrypted:true,chunkCount:chunks.length,destination:"SEPARATE_SUPABASE_PROJECT"};
   }
 
@@ -123,7 +129,15 @@ export class DurableRecoveryManager {
       for(const entry of entries){if(!entry||typeof entry.key!=="string"||!entry.key)throw new Error("RECOVERY_ENTRY_INVALID");await this.restoreTarget.set(entry.key,entry.value);written.push({key:entry.key,value:entry.value});}
       for(const item of written){const actual=await this.restoreTarget.get(item.key,undefined);if(!equalJson(actual,item.value))throw new Error("RECOVERY_RESTORE_READBACK_MISMATCH");}
       return {success:true,id,checksum:manifest.checksum,restoredEntries:written.length,isolated:true,target:"SEPARATE_SUPABASE_PROJECT_DEDICATED_RESTORE_TABLE",productionSourceModified:false};
-    }finally{for(const item of written.reverse()){try{await this.restoreTarget.delete(item.key);}catch{}}}
+    }finally{
+      let cleanupFailed=false;
+      for(const item of written.reverse()){try{await this.restoreTarget.delete(item.key);}catch{cleanupFailed=true;}}
+      try{
+        const remaining=await this.restoreTarget.list("");
+        if(!Array.isArray(remaining)||remaining.length!==0)cleanupFailed=true;
+      }catch{cleanupFailed=true;}
+      if(cleanupFailed)throw new Error("RECOVERY_RESTORE_CLEANUP_FAILED");
+    }
   }
 
   async deleteSnapshot(id) {

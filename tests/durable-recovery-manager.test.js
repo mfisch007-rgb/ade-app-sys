@@ -51,3 +51,15 @@ test("recovery readiness checks the actual backup and restore tables",async()=>{
  const broken=new DurableRecoveryManager({source,recovery:unavailable,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
  const state=await broken.check();assert.equal(state.configured,false);assert.equal(state.recoveryReachable,false);assert.equal(state.error,"RECOVERY_STORE_UNREACHABLE");
 });
+
+test("restore drill fails if temporary restored records cannot be fully deleted",async()=>{
+ const source=new MemoryStore(),recovery=new MemoryStore(),restoreTarget=new MemoryStore();
+ await source.set("tenant:record",{value:1});
+ const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+ const snap=await manager.createSnapshot();
+ const originalDelete=restoreTarget.delete.bind(restoreTarget);
+ restoreTarget.delete=async()=>true;
+ await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_RESTORE_CLEANUP_FAILED/);
+ assert.ok((await restoreTarget.list("")).length>0);
+ restoreTarget.delete=originalDelete;
+});
