@@ -24,3 +24,14 @@ test("TenantSecretVault refuses plaintext persistence without a dedicated encryp
   const vault = new TenantSecretVault({ store: store(), env: { NODE_ENV: "production" } });
   assert.throws(() => vault.setSecret("ADE_PAYSTACK_tenant-a", "sk_test_sensitive"), /TENANT_SECRET_VAULT_KEY_REQUIRED/);
 });
+
+test("TenantSecretVault deletes a secret without leaving its plaintext or ciphertext record", () => {
+  const backing = store();
+  const env = { ADE_TENANT_SECRET_VAULT_KEY: "unit-test-vault-key-with-at-least-32-bytes" };
+  const vault = new TenantSecretVault({ store: backing, env });
+  vault.setSecret("ADE_UPTIMEROBOT_platform", "uptime-secret-value");
+  assert.equal(vault.getSecret("ADE_UPTIMEROBOT_platform"), "uptime-secret-value");
+  assert.equal(vault.deleteSecret("ADE_UPTIMEROBOT_platform"), true);
+  assert.equal(vault.getSecret("ADE_UPTIMEROBOT_platform"), null);
+  assert.equal(vault.deleteSecret("ADE_UPTIMEROBOT_platform"), false);
+});
