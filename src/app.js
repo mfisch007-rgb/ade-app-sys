@@ -3246,7 +3246,11 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
     const signedOfficers = officers.filter((officer) => officer.signature);
     const signatureImagesTransmitted = officers.length > 0 && signedOfficers.length === officers.length;
     const signatureConfirmed = Boolean(body.signatureConfirmed) && signatureImagesTransmitted;
-    if (body.signatureConfirmed && !signatureImagesTransmitted) {
+    const signatureAttestationSubmitted = Array.isArray(body.officers) && body.officers.some((officer) =>
+      Object.prototype.hasOwnProperty.call(officer || {}, "signatureTypedName") ||
+      Object.prototype.hasOwnProperty.call(officer || {}, "signatureDeclaration")
+    );
+    if (body.signatureConfirmed && signatureAttestationSubmitted && !signatureImagesTransmitted) {
       return res.status(400).json({ success: false, error: "PROCARTA_SIGNATURE_ATTESTATION_INVALID", message: "Every signatory must provide a valid signature image, matching typed name and explicit declaration." });
     }
     if (body.consent?.purposes && (

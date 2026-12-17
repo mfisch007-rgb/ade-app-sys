@@ -152,6 +152,12 @@ test("PROCARTA-ASSESSMENT-4: client-submitted signature evidence is persisted bu
         role: "Managing Director",
         email: "ada-owner@example.test",
         phone: "+2348000000000",
+        department: "Executive",
+        office: "Head Office",
+        authorityBasis: "Managing Director",
+        signatureTypedName: "Ada Owner",
+        signatureDeclaration: true,
+        signatureClientSignedAt: new Date().toISOString(),
         signatureDataUrl
       }],
       signatureConfirmed: true,
