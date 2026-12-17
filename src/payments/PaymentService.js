@@ -280,6 +280,7 @@ export class PaymentService {
       reference: checkout.reference,
       tenantScope: scope,
       amountKobo: checkout.amountKobo,
+      currency: "NGN",
       email: checkout.email,
       planCode: checkout.planCode,
       status: "PREPARED",
@@ -448,6 +449,54 @@ export class PaymentService {
     }
     this._audit("PAYMENT_FAILED", { tenantScope: scope, event: verified.event, reference: mapping.reference });
     return { success: true, outcome: mapping.outcome, entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null } };
+  }
+
+  /**
+   * Production webhook reconciliation. A valid signature is necessary but
+   * not sufficient: before any entitlement mutation, re-query Paystack and
+   * compare its server-authoritative transaction with the stored checkout.
+   */
+  async handleProviderWebhookAsync(args = {}) {
+    this._assertHydrated();
+    const scope = String(args.tenantScope || "default");
+    const rawBody = String(args.rawBody || "");
+    let event = args.event;
+    if (!event) {
+      try { event = JSON.parse(rawBody || "{}"); }
+      catch { throw fail("PAYSTACK_EVENT_MALFORMED"); }
+    }
+    const cfg = this._config(scope);
+    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+    const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event });
+    const mapping = provider.mapEventToEntitlement(verifiedEvent);
+    if (mapping.outcome !== "GRANT") return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    const reference = String(mapping.reference || "").trim();
+    if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED");
+    const intent = this._pending.get(reference);
+    if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_INTENT_NOT_FOUND");
+    if (!intent.providerContacted || !["INITIALIZED", "GRANTED"].includes(String(intent.status || ""))) {
+      throw fail("PAYMENT_PROVIDER_INITIALIZATION_UNCONFIRMED");
+    }
+    const remote = await provider.verifyTransactionRemote({ reference });
+    const tx = remote.transaction || {};
+    if (String(tx.status || "").toLowerCase() !== "success") throw fail("PAYMENT_PROVIDER_STATUS_NOT_SUCCESS");
+    if (String(tx.reference || "") !== reference) throw fail("PAYMENT_REFERENCE_MISMATCH");
+    const expectedAmount = Number(intent.amountKobo);
+    const actualAmount = Number(tx.amount);
+    const webhookAmount = Number(verifiedEvent.data?.amount);
+    if (!Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 || actualAmount !== expectedAmount || webhookAmount !== expectedAmount) {
+      throw fail("PAYMENT_AMOUNT_MISMATCH");
+    }
+    const expectedCurrency = String(intent.currency || "NGN").toUpperCase();
+    const actualCurrency = String(tx.currency || "").toUpperCase();
+    const webhookCurrency = String(verifiedEvent.data?.currency || expectedCurrency).toUpperCase();
+    if (actualCurrency !== expectedCurrency || webhookCurrency !== expectedCurrency) throw fail("PAYMENT_CURRENCY_MISMATCH");
+    const verifiedEmail = String(tx.customer?.email || "").trim().toLowerCase();
+    if (verifiedEmail && verifiedEmail !== String(intent.email || "").trim().toLowerCase()) {
+      throw fail("PAYMENT_CUSTOMER_MISMATCH");
+    }
+    return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
   }
 
   async handleWebhookAsync(args = {}) {

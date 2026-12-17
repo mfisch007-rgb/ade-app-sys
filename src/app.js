@@ -3627,7 +3627,7 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
       // applied on first delivery — return both without re-executing.
       return res.json({ success: true, duplicate: true, financial: fin.outcome, entitlement: paymentService.entitlementFor(tenantScope) });
     }
-    const out = await paymentService.handleWebhookAsync({
+    const out = await paymentService.handleProviderWebhookAsync({
       tenantScope, rawBody, signature, event: req.body && req.body.event ? req.body : null
     });
     // Evidence-based transactions: webhook claims stay OBSERVED_FACT until the

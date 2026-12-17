@@ -253,3 +253,59 @@ test("paystack HMAC verify primitive is strict", () => {
   assert.equal(provider.maskedConfig().secret.present, true);
   assert.ok(!JSON.stringify(provider.maskedConfig()).includes("sk_test_x"));
 });
+
+test("PAY-18 production webhook re-verifies the transaction with Paystack before granting", async () => {
+  const secret = "sk_test_remote_reconcile";
+  const secrets = { setSecret() {}, getSecret() { return secret; } };
+  const store = stubStore();
+  const fetchImpl = async (url, options = {}) => {
+    if (String(url).endsWith("/transaction/initialize")) {
+      const body = JSON.parse(options.body);
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: body.reference, authorization_url: "https://checkout.paystack.com/test", access_code: "access_test" } }; } };
+    }
+    if (String(url).includes("/transaction/verify/")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: intentRef, status: "success", amount: 250000, currency: "NGN", customer: { email: "buyer@example.com" } } }; } };
+    }
+    throw new Error("UNEXPECTED_PAYSTACK_URL");
+  };
+  const svc = new PaymentService({ store, secrets, fetchImpl, eventBus: stubBus() });
+  svc.configure({ environment: "TEST", actor: "tenant-admin", reason: "sandbox setup" });
+  // The test secret is already available through the injected tenant vault.
+  const cfg = svc._config("default");
+  cfg.verified = true;
+  cfg.state = "TEST";
+  cfg.customerFacing = "ON";
+  svc._save("default", cfg);
+  let intentRef = "";
+  const checkout = await svc.startPaymentAsync({ tenantScope: "default", amountKobo: 250000, email: "buyer@example.com" });
+  intentRef = checkout.reference;
+  assert.equal(checkout.providerContacted, true);
+  assert.equal(checkout.checkoutUrl, "https://checkout.paystack.com/test");
+  const body = JSON.stringify({ event: "charge.success", data: { reference: intentRef, amount: 250000, currency: "NGN" } });
+  const signature = crypto.createHmac("sha512", secret).update(body).digest("hex");
+  const result = await svc.handleProviderWebhookAsync({ tenantScope: "default", rawBody: body, signature });
+  assert.equal(result.outcome, "GRANT");
+  assert.equal(svc.entitlementFor("default").plan, "PROFESSIONAL");
+});
+
+test("PAY-19 production webhook rejects provider amount mismatch before entitlement mutation", async () => {
+  const secret = "sk_test_remote_mismatch";
+  const secrets = { setSecret() {}, getSecret() { return secret; } };
+  let intentRef = "";
+  const fetchImpl = async (url, options = {}) => {
+    if (String(url).endsWith("/transaction/initialize")) {
+      const body = JSON.parse(options.body);
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: body.reference, authorization_url: "https://checkout.paystack.com/test", access_code: "access_test" } }; } };
+    }
+    return { ok: true, status: 200, async json() { return { status: true, data: { reference: intentRef, status: "success", amount: 1000, currency: "NGN" } }; } };
+  };
+  const svc = new PaymentService({ store: stubStore(), secrets, fetchImpl, eventBus: stubBus() });
+  svc.configure({ environment: "TEST", actor: "tenant-admin", reason: "sandbox setup" });
+  const cfg = svc._config("default"); cfg.verified = true; cfg.state = "TEST"; cfg.customerFacing = "ON"; svc._save("default", cfg);
+  const checkout = await svc.startPaymentAsync({ tenantScope: "default", amountKobo: 250000, email: "buyer@example.com" });
+  intentRef = checkout.reference;
+  const body = JSON.stringify({ event: "charge.success", data: { reference: intentRef, amount: 250000, currency: "NGN" } });
+  const signature = crypto.createHmac("sha512", secret).update(body).digest("hex");
+  await assert.rejects(svc.handleProviderWebhookAsync({ tenantScope: "default", rawBody: body, signature }), /PAYMENT_AMOUNT_MISMATCH/);
+  assert.equal(svc.entitlementFor("default").plan, "COMMUNITY");
+});
