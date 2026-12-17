@@ -3123,7 +3123,8 @@ app.get('/api/v1/procarta/quote', (req, res) => {
       industry: String(req.query.industry || ""),
       taxable: req.query.taxable !== "false",
       pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(saved.pricing?.[service] || {}) }])),
-      multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(saved.multipliers || {}) }
+      multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(saved.multipliers || {}) },
+      pricingVersion: saved.version || undefined
     });
     res.json({ success: true, quote });
   } catch (error) {
@@ -3227,16 +3228,24 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
     // A browser-supplied total is never authoritative. Recalculate the
     // accepted quote from canonical historical rules on the server.
     const quoteRequested = body.quoteTotal !== null && body.quoteTotal !== undefined && body.quoteTotal !== "";
+    const savedProcartaPricing = runtimeConfig.readSection("procartaPricing") || {};
     const authoritativeQuote = quoteRequested
       ? calculateProcartaQuote({
           service: "maps",
           staffCount: boundedText(body.staffCount, 80),
           industry: evidence.industry || boundedText(body.industry, 120),
           taxable: true,
-          pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(runtimeConfig.readSection("procartaPricing")?.pricing?.[service] || {}) }])),
-          multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(runtimeConfig.readSection("procartaPricing")?.multipliers || {}) }
+          pricing: Object.fromEntries(Object.entries(PROCARTA_PRICING_DEFAULTS).map(([service, tiers]) => [service, { ...tiers, ...(savedProcartaPricing.pricing?.[service] || {}) }])),
+          multipliers: { ...PROCARTA_INDUSTRY_MULTIPLIERS, ...(savedProcartaPricing.multipliers || {}) },
+          pricingVersion: savedProcartaPricing.version || undefined
         })
       : null;
+    if (authoritativeQuote && body.quoteVersion && (
+      String(body.quoteVersion) !== String(authoritativeQuote.version) ||
+      Number(body.quoteTotal) !== authoritativeQuote.totalNgn
+    )) {
+      return res.status(409).json({ success:false, error:"PROCARTA_QUOTE_CHANGED", message:"The accepted quote version or total no longer matches current Founder-approved pricing. Refresh and accept the current quote before submitting." });
+    }
     const quoteTotal = authoritativeQuote ? authoritativeQuote.totalNgn : null;
     const intakeContext = {
       industry: evidence.industry || (typeof body.industry === "string" ? body.industry.slice(0, 120) : null),

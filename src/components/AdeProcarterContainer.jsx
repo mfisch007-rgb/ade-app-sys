@@ -762,7 +762,7 @@ export default function ADEProcarta() {
             signatureDataUrl: signatures[i]?.sig || null
           })),
           authorization: { publicAnalysis: true, connectedSystems: Boolean(formData.connectedSystemsConsent) },
-          quoteTotal: activeQuote?.totalNgn || null, quoteCurrency: "NGN",
+          quoteTotal: activeQuote?.totalNgn || null, quoteCurrency: "NGN", quoteVersion: activeQuote?.version || null,
           signatureConfirmed: signatures.length > 0 && signatures.every(s => !!s.sig),
           consent: { accepted: true, at: new Date().toISOString(), termsVersion: "PROCARTA-ONBOARDING-V5" }
         })

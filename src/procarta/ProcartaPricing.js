@@ -41,7 +41,7 @@ function resolveIndustry(value) {
  ];
  return aliases.find(([pattern])=>pattern.test(raw))?.[1] || null;
 }
-export function calculateProcartaQuote({service="maps",staffCount,industry,taxable=true,pricing=PROCARTA_PRICING_DEFAULTS,multipliers=PROCARTA_INDUSTRY_MULTIPLIERS}={}) {
+export function calculateProcartaQuote({service="maps",staffCount,industry,taxable=true,pricing=PROCARTA_PRICING_DEFAULTS,multipliers=PROCARTA_INDUSTRY_MULTIPLIERS,pricingVersion=PROCARTA_PRICING_VERSION}={}) {
  const tier=resolveTier(staffCount);
  if(!tier) { const e=new Error("PROCARTA_BUSINESS_TIER_INVALID"); e.code=e.message; throw e; }
  const canonicalIndustry=resolveIndustry(industry);
@@ -53,5 +53,5 @@ export function calculateProcartaQuote({service="maps",staffCount,industry,taxab
  const subtotalNgn=roundNgn(baseNgn*multiplier);
  const vatApplicable=taxable!==false;
  const vatNgn=vatApplicable?Math.round(subtotalNgn*PROCARTA_VAT_RATE):0;
- return Object.freeze({version:PROCARTA_PRICING_VERSION,currency:"NGN",service,tier,industry:canonicalIndustry,baseNgn,multiplier,subtotalNgn,vatApplicable,vatRate:vatApplicable?PROCARTA_VAT_RATE:0,vatNgn,totalNgn:subtotalNgn+vatNgn,taxNote:vatApplicable?"VAT estimated at 7.5%; confirm statutory tax treatment before invoicing.":"VAT not applied; authorised tax treatment must be retained with the invoice."});
+ return Object.freeze({version:pricingVersion,currency:"NGN",service,tier,industry:canonicalIndustry,baseNgn,multiplier,subtotalNgn,vatApplicable,vatRate:vatApplicable?PROCARTA_VAT_RATE:0,vatNgn,totalNgn:subtotalNgn+vatNgn,taxNote:vatApplicable?"VAT estimated at 7.5%; confirm statutory tax treatment before invoicing.":"VAT not applied; authorised tax treatment must be retained with the invoice."});
 }
