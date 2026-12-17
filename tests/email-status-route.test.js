@@ -19,7 +19,7 @@ test("Resend status has one canonical registration and preserves both consumer a
 
 test("Resend dashboard credentials use the encrypted tenant vault and are never marked verified by configuration", () => {
   const start = source.indexOf("app.post('/api/v1/email/configure'");
-  const end = source.indexOf("\\n});", start);
+  const end = source.indexOf("\n});", start);
   assert.ok(start >= 0 && end > start);
   const route = source.slice(start, end);
   assert.match(route, /secrets\.setSecret\("ADE_RESEND_" \+ tenantScope, k\)/);
