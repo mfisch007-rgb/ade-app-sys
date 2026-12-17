@@ -62,6 +62,15 @@ export class PaymentService {
     }
   }
 
+  // A platform-level legacy key is permitted only for the public/default tenant.
+  // Every named organisation must use its own encrypted tenant-scoped credential.
+  _secretFor(scope) {
+    const tenant = String(scope || "default");
+    const scoped = this.secrets?.getSecret?.("ADE_PAYSTACK_" + tenant);
+    if (scoped) return scoped;
+    return tenant === "default" ? (process.env.PAYSTACK_SECRET_KEY || null) : null;
+  }
+
   #snapshot() {
     return {
       tenants: new Map(this.tenants),
@@ -134,7 +143,7 @@ export class PaymentService {
   status({ tenantScope = "default" } = {}) {
     const scope = String(tenantScope || "default");
     const cfg = this._config(scope);
-    const secret = this.secrets?.getSecret?.(`ADE_PAYSTACK_${scope}`) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const present = Boolean(secret);
     return {
       tenantScope: scope,
@@ -176,7 +185,7 @@ export class PaymentService {
   verify({ tenantScope = "default", actor = "SYSTEM" } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
-    const secret = this.secrets?.getSecret?.(`ADE_PAYSTACK_${scope}`) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const cfg = this._config(scope);
     if (!secret) {
       cfg.verified = false; cfg.lastError = "SECRET_ABSENT";
@@ -211,7 +220,7 @@ export class PaymentService {
       if (!cfg.verified || cfg.environment !== "LIVE") {
         throw fail("PAYMENT_LIVE_REQUIRES_VERIFICATION", "LIVE activation requires verified LIVE configuration.");
       }
-      const secret = this.secrets?.getSecret?.(`ADE_PAYSTACK_${scope}`) || process.env.PAYSTACK_SECRET_KEY || null;
+      const secret = this._secretFor(scope);
       if (!PaystackProvider.keyMatchesEnvironment(secret, "LIVE")) {
         throw fail("PAYMENT_LIVE_REQUIRES_VERIFICATION", "live secret does not match LIVE environment.");
       }
@@ -273,7 +282,7 @@ export class PaymentService {
     if (cfg.customerFacing !== "ON" && !metadata?.adminInitiated) {
       throw fail("PAYMENT_CUSTOMER_BLOCKED", "customer-facing payments are OFF.");
     }
-    const secret = this.secrets?.getSecret?.(`ADE_PAYSTACK_${scope}`) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings });
     const checkout = provider.initializePayment({ amountKobo, email, planCode, callbackUrl, metadata });
     const intent = {
@@ -320,7 +329,7 @@ export class PaymentService {
     this._assertHydrated();
     const scope = String(args.tenantScope || "default");
     const cfg = this._config(scope);
-    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
     const prepared = this.startPayment(args);
     const intent = this._pending.get(prepared.reference);
@@ -347,7 +356,7 @@ export class PaymentService {
     const intent = this._pending.get(String(reference || ""));
     if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_INTENT_NOT_FOUND");
     const cfg = this._config(scope);
-    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
     const result = await provider.verifyTransactionRemote({ reference });
     const tx = result.transaction;
@@ -363,7 +372,7 @@ export class PaymentService {
   handleWebhook({ tenantScope = "default", rawBody = "", signature = "", event = null } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
-    const secret = this.secrets?.getSecret?.(`ADE_PAYSTACK_${scope}`) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const cfg = this._config(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings });
     let verified;
@@ -378,12 +387,19 @@ export class PaymentService {
       const reference = mapping.reference;
       if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED", "verified grant carries no transaction reference.");
       const existing = this.entitlements.get(scope);
+      const intent = this._pending.get(reference);
+      // A previously granted reference is permanently idempotent. A delayed
+      // duplicate must never restore an older plan over a newer entitlement.
+      if (intent?.status === "GRANTED" && intent.grantedAt) {
+        return {
+          success: true, duplicate: true, outcome: "GRANT",
+          entitlement: { ...(existing || { plan: "COMMUNITY", via: "DEFAULT", at: null }) }
+        };
+      }
       if (existing?.reference === reference && existing?.plan) {
-        const grantedIntent = this._pending.get(reference);
-        if (grantedIntent) grantedIntent.status = "GRANTED";
+        if (intent) intent.status = "GRANTED";
         return { success: true, duplicate: true, outcome: "GRANT", entitlement: { ...existing } };
       }
-      const intent = this._pending.get(reference);
       if (!intent || intent.tenantScope !== scope) {
         throw fail("PAYMENT_INTENT_NOT_FOUND", "no prepared checkout intent matches this transaction.");
       }
@@ -466,7 +482,7 @@ export class PaymentService {
       catch { throw fail("PAYSTACK_EVENT_MALFORMED"); }
     }
     const cfg = this._config(scope);
-    const secret = this.secrets?.getSecret?.("ADE_PAYSTACK_" + scope) || process.env.PAYSTACK_SECRET_KEY || null;
+    const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
     const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event });
     const mapping = provider.mapEventToEntitlement(verifiedEvent);

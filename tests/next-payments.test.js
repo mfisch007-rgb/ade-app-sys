@@ -309,3 +309,37 @@ test("PAY-19 production webhook rejects provider amount mismatch before entitlem
   await assert.rejects(svc.handleProviderWebhookAsync({ tenantScope: "default", rawBody: body, signature }), /PAYMENT_AMOUNT_MISMATCH/);
   assert.equal(svc.entitlementFor("default").plan, "COMMUNITY");
 });
+
+test("PAY-20 platform Paystack key never falls through to another tenant", () => {
+  const prior = process.env.PAYSTACK_SECRET_KEY;
+  process.env.PAYSTACK_SECRET_KEY = "sk_test_platform_default";
+  try {
+    const secrets = { getSecret() { return null; } };
+    const svc = new PaymentService({ store: stubStore(), secrets, eventBus: stubBus() });
+    assert.equal(svc.status({ tenantScope: "default" }).configured, true);
+    assert.equal(svc.status({ tenantScope: "org-independent" }).configured, false);
+  } finally {
+    if (prior === undefined) delete process.env.PAYSTACK_SECRET_KEY;
+    else process.env.PAYSTACK_SECRET_KEY = prior;
+  }
+});
+
+test("PAY-21 delayed duplicate payment cannot overwrite a newer tenant entitlement", () => {
+  const { svc } = svcWithSecret(null);
+  const secret = "sk_test_stale_replay";
+  svc.configure({ environment: "TEST", secretKey: secret, actor: "tenant-admin", reason: "test" });
+  svc.verify({ actor: "tenant-admin" });
+  svc.setState({ to: "TEST", actor: "tenant-admin", reason: "enable" });
+  const first = svc.startPayment({ amountKobo: 1000, email: "buyer@example.com", metadata: { adminInitiated: true } });
+  const firstBody = JSON.stringify({ event: "charge.success", data: { reference: first.reference, amount: 1000, currency: "NGN" } });
+  const firstSig = crypto.createHmac("sha512", secret).update(firstBody).digest("hex");
+  svc.handleWebhook({ rawBody: firstBody, signature: firstSig });
+  const second = svc.startPayment({ amountKobo: 2000, email: "buyer@example.com", metadata: { adminInitiated: true } });
+  const secondBody = JSON.stringify({ event: "charge.success", data: { reference: second.reference, amount: 2000, currency: "NGN" } });
+  const secondSig = crypto.createHmac("sha512", secret).update(secondBody).digest("hex");
+  svc.handleWebhook({ rawBody: secondBody, signature: secondSig });
+  assert.equal(svc.entitlementFor("default").reference, second.reference);
+  const replay = svc.handleWebhook({ rawBody: firstBody, signature: firstSig });
+  assert.equal(replay.duplicate, true);
+  assert.equal(svc.entitlementFor("default").reference, second.reference);
+});
