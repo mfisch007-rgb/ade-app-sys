@@ -65,6 +65,17 @@ export class PaymentService {
     this._hydrate();
   }
 
+  reloadFromStore() {
+    this.tenants.clear();
+    this.entitlements.clear();
+    this._pending.clear();
+    this._quotes.clear();
+    this._hydrationError = null;
+    this._hydrate();
+    if (this._hydrationError) throw fail("PAYMENT_STATE_UNAVAILABLE", "stored payment state could not be reloaded safely.");
+    return { tenants: this.tenants.size, intents: this._pending.size, quotes: this._quotes.size };
+  }
+
   _hydrate() {
     try {
       const saved = this.store?.readSection?.(SECTION);

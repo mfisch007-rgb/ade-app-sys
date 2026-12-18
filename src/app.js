@@ -898,6 +898,7 @@ const storageHydration = (async () => {
       if (typeof caseManager.reload === "function") caseManager.reload();
     } catch {}
   }
+  paymentService.reloadFromStore();
   engagementOrchestrator.reloadFromStore();
   paymentReceiptService.reloadFromStore();
 })().catch((error) => {
