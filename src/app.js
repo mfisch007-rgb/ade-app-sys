@@ -3152,6 +3152,25 @@ app.get('/api/v1/procarta/quote', (req, res) => {
   }
 });
 
+// Server-issued, versioned NGN quote bound to case + tenant. The amount is
+// calculated server-side; the caller cannot set tenant or amount. Bound to
+// an authenticated session's commercial scope (never a caller-supplied tenant).
+app.post('/api/v1/procarta/quote/issue', security.requireLevel(1), hybridRateLimit, requireDurableStorage, async (req, res) => {
+  try {
+    const body = req.body || {};
+    const tenantScope = runtimeCommercialScope(req);
+    const caseId = String(body.caseId || "").trim() || null;
+    const service = String(body.service || "maps").slice(0, 80);
+    const staffCount = body.staffCount;
+    const industry = body.industry;
+    const taxable = body.taxable !== false;
+    const quote = paymentService.issueQuote({ caseId, tenantScope, service, staffCount, industry, taxable, actor: req.person?.username || req.identity?.subject || "authenticated", reason: "procarta quote issued" });
+    res.status(201).json({ success: true, quote });
+  } catch (error) {
+    res.status(400).json({ success: false, error: error.code || "PROCARTA_QUOTE_ISSUE_FAILED", message: error.message });
+  }
+});
+
 // L1: structured operational assessment -> PROCARTA evidence -> case
 app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, async (req, res) => {
   try {
@@ -3783,26 +3802,44 @@ app.get('/api/v1/payments/availability', (req, res) => {
     });
   } catch (e) { res.status(500).json({ success: false, error: "PAYMENT_AVAILABILITY_FAILED" }); }
 });
-// Server-side payment start (enabled state only; secret never leaves server)
+// Server-side payment start bound to a server-issued, expiring quote.
+// The checkout intent is bound to case/tenant/quote-version/amount/currency.
+// Client-supplied tenant, amount, entitlement or outcome overrides are rejected.
 app.post('/api/v1/payments/start', security.requireLevel(1), hybridRateLimit, requireDurableStorage, async (req, res) => {
   try {
     const body = req.body || {};
-    const amountKobo = Number(body.amountKobo);
     const email = typeof body.email === "string" ? body.email.slice(0, 254) : "";
     const tenantScope = runtimeCommercialScope(req);
+    const quoteReference = String(body.quoteReference || "").trim();
+    if (!quoteReference) {
+      throw Object.assign(new Error("PAYMENT_QUOTE_REFERENCE_REQUIRED"), { code: "PAYMENT_QUOTE_REFERENCE_REQUIRED", message: "a server-issued quote reference is required to start checkout." });
+    }
+    // Reject client-supplied overrides: tenant, amount, entitlement and outcome
+    // are bound to the issued quote and the authenticated session only.
+    if (body.amountKobo != null) {
+      throw Object.assign(new Error("PAYMENT_CLIENT_OVERRIDE_REJECTED"), { code: "PAYMENT_CLIENT_OVERRIDE_REJECTED", message: "amount must be bound to the issued quote; client-supplied amount overrides are rejected." });
+    }
+    if (body.tenant || body.tenantScope) {
+      throw Object.assign(new Error("PAYMENT_CLIENT_OVERRIDE_REJECTED"), { code: "PAYMENT_CLIENT_OVERRIDE_REJECTED", message: "tenant is bound to the authenticated session; client-supplied tenant overrides are rejected." });
+    }
+    if (body.entitlement || body.outcome) {
+      throw Object.assign(new Error("PAYMENT_CLIENT_OVERRIDE_REJECTED"), { code: "PAYMENT_CLIENT_OVERRIDE_REJECTED", message: "entitlement and outcome are server-controlled; client overrides are rejected." });
+    }
     const metadata = body.metadata && typeof body.metadata === "object" ? { ...body.metadata } : {};
     delete metadata.adminInitiated;
     delete metadata.tenant;
     delete metadata.tenantScope;
-    const out = await paymentService.startPaymentAsync({
-      tenantScope, amountKobo, email,
-      planCode: body.planCode ? String(body.planCode).slice(0, 120) : null,
+    delete metadata.entitlement;
+    delete metadata.outcome;
+    const out = await paymentService.createCheckoutIntentFromQuoteAsync({
+      tenantScope, quoteReference, email,
       callbackUrl: body.callbackUrl ? String(body.callbackUrl).slice(0, 500) : null,
       metadata
     });
     res.status(201).json({ success: true, payment: out });
   } catch (e) {
-    const status = e.code === "PAYMENT_DISABLED" || e.code === "PAYMENT_CUSTOMER_BLOCKED" ? 403 :
+    const status = e.code === "PAYMENT_QUOTE_NOT_FOUND" || e.code === "PAYMENT_QUOTE_TENANT_MISMATCH" || e.code === "PAYMENT_QUOTE_EXPIRED" || e.code === "PAYMENT_QUOTE_NOT_ISSUED" || e.code === "PAYMENT_QUOTE_AMOUNT_INVALID" ? 409 :
+      e.code === "PAYMENT_QUOTE_REFERENCE_REQUIRED" || e.code === "PAYMENT_CLIENT_OVERRIDE_REJECTED" ? 400 :
       e.code === "PAYSTACK_NOT_CONFIGURED" ? 503 : 400;
     res.status(status).json({ success: false, error: e.code || "PAYMENT_START_FAILED", message: e.message });
   }

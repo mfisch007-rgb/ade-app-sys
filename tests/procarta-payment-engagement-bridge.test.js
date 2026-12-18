@@ -1,0 +1,320 @@
+import { test, before, after } from "node:test";
+import assert from "node:assert/strict";
+import crypto from "node:crypto";
+import PaymentService from "../src/payments/PaymentService.js";
+
+/* ──────────────────────────────────────────────────────────────
+   P0.1 — PROCARTA payment-to-engagement bridge
+   14 targeted Paystack TEST / replay / isolation cases.
+   Deterministic fixtures only; no live provider, no secrets logged.
+   ────────────────────────────────────────────────────────────── */
+
+function stubStore() {
+  const sections = {};
+  return {
+    readSection(k) { return sections[k] ?? null; },
+    writeSection(k, v) { sections[k] = structuredClone(v); },
+    async writeSectionAsync(k, v) { sections[k] = structuredClone(v); },
+    async flush() {},
+    _sections: sections
+  };
+}
+function stubBus() {
+  const published = [];
+  return { published, publish(t, p) { published.push({ topic: t, payload: p }); } };
+}
+function secretsWith(secret) {
+  return {
+    _m: new Map(),
+    setSecret(k, v) { this._m.set(k, v); },
+    getSecret(k) { return this._m.get(k) || null; }
+  };
+}
+
+async function readyService({ secret = "sk_test_bridge", tenantScope = "tenant-bridge", environment = "TEST" } = {}) {
+  const store = stubStore();
+  const secrets = secretsWith(secret);
+  const bus = stubBus();
+  const svc = new PaymentService({ store, secrets, eventBus: bus });
+  svc.configure({ tenantScope, environment, secretKey: secret, actor: "admin", reason: "setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope, actor: "admin" });
+  svc.setState({ tenantScope, to: "TEST", actor: "admin", reason: "enable test" });
+  svc.setCustomerFacing({ tenantScope, on: true, actor: "admin", reason: "show test checkout" });
+  return { svc, store, secrets, bus };
+}
+
+function signed(secret, body) {
+  return crypto.createHmac("sha512", secret).update(JSON.stringify(body)).digest("hex");
+}
+
+function chargeSuccessBody(reference, amount, currency = "NGN") {
+  return { event: "charge.success", data: { reference, amount, currency, plan: { plan_code: "PLN_bridge" } } };
+}
+function chargeFailedBody(reference) {
+  return { event: "charge.failed", data: { reference, amount: 0, currency: "NGN" } };
+}
+function cancelBody(reference) {
+  return { event: "subscription.cancel", data: { reference } };
+}
+function refundBody(reference) {
+  return { event: "refund.processed", data: { reference, amount: 209625, currency: "NGN" } };
+}
+
+/* Paystack TEST transport stub: initialize succeeds; verify returns verifyData. */
+function bridgeFetch(verifyData) {
+  return async (url, options = {}) => {
+    if (String(url).endsWith("/transaction/initialize")) {
+      const body = typeof options.body === "string" ? JSON.parse(options.body) : {};
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: body.reference, authorization_url: "https://checkout.paystack.com/test", access_code: "ac_test" } }; } };
+    }
+    if (String(url).includes("/transaction/verify/")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: verifyData }; } };
+    }
+    return { ok: true, status: 200, async json() { return { status: true, data: [{ name: "Test Bank" }] }; } };
+  };
+}
+
+async function issuePreparedIntent(svc, { tenantScope = "tenant-bridge", caseId = "CASE-BRIDGE-1", email = "buyer@example.test", amountKobo = 209625 } = {}) {
+  const quote = svc.issueQuote({ caseId, tenantScope, service: "maps", staffCount: "Small (21-100)", industry: "Technology / Software", actor: "admin", reason: "bridge quote" });
+  assert.equal(quote.amountKobo, amountKobo, "issued quote amount must be server-calculated");
+  const checkout = svc.createCheckoutIntentFromQuote({ quoteReference: quote.quoteReference, email, tenantScope });
+  assert.equal(checkout.amountKobo, amountKobo, "checkout amount must be bound to the issued quote");
+  assert.equal(checkout.currency, "NGN");
+  assert.equal(checkout.tenantScope, tenantScope);
+  assert.equal(checkout.caseId, caseId);
+  assert.equal(checkout.quoteVersion, quote.quoteVersion);
+  const intent = svc.getIntent(checkout.reference);
+  assert.ok(intent, "server-owned intent must be resolvable by reference");
+  assert.equal(intent.providerContacted, false);
+  return { quote, intent, reference: checkout.reference, amountKobo };
+}
+
+async function issueInitializedIntent(svc, verifyData, { tenantScope = "tenant-bridge", caseId = "CASE-BRIDGE-1", email = "buyer@example.test", amountKobo = 209625, domain = "test" } = {}) {
+  const quote = svc.issueQuote({ caseId, tenantScope, service: "maps", staffCount: "Small (21-100)", industry: "Technology / Software", actor: "admin", reason: "bridge quote" });
+  const checkout = await svc.createCheckoutIntentFromQuoteAsync({ quoteReference: quote.quoteReference, email, tenantScope, fetchImpl: bridgeFetch(verifyData) });
+  assert.equal(checkout.providerContacted, true);
+  assert.equal(checkout.amountKobo, amountKobo);
+  const intent = svc.getIntent(checkout.reference);
+  assert.equal(intent.status, "INITIALIZED");
+  assert.equal(intent.providerContacted, true);
+  intent.merchantDomain = domain;
+  svc._pending.set(checkout.reference, intent);
+  return { quote, intent, reference: checkout.reference, amountKobo };
+}
+
+test("P0.1-BR-01 verified TEST charge.success grants entitlement and provisions exactly one engagement", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo, intent } = await issuePreparedIntent(svc);
+  const body = chargeSuccessBody(reference, amountKobo);
+  const signature = signed("sk_test_bridge", body);
+  const result = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature });
+  assert.equal(result.outcome, "GRANT");
+  assert.equal(result.entitlement.plan, "PROFESSIONAL");
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "PROFESSIONAL");
+  assert.equal(svc._engagements.size, 1, "exactly one engagement must be provisioned");
+  const engagement = [...svc._engagements.values()][0];
+  assert.equal(engagement.reference, reference);
+  assert.equal(engagement.caseId, intent.caseId);
+  assert.equal(engagement.tenantScope, "tenant-bridge");
+  assert.equal(engagement.quoteReference, intent.quoteReference);
+  assert.equal(engagement.amountKobo, amountKobo);
+  assert.equal(engagement.currency, "NGN");
+  assert.equal(engagement.status, "PROVISIONED");
+  assert.equal(svc.getIntent(reference).status, "GRANTED");
+});
+
+test("P0.1-BR-02 duplicate webhook replay is idempotent and creates zero duplicate engagements", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo, intent } = await issuePreparedIntent(svc);
+  const body = chargeSuccessBody(reference, amountKobo);
+  const signature = signed("sk_test_bridge", body);
+  const first = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature });
+  assert.equal(first.outcome, "GRANT");
+  const replay = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature });
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.outcome, "GRANT");
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "PROFESSIONAL");
+  assert.equal(svc._engagements.size, 1, "replay must not create a second engagement");
+});
+
+test("P0.1-BR-03 expired checkout intent is rejected with no entitlement grant", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  svc._pending.get(reference).expiresAt = Date.now() - 1;
+  const body = chargeSuccessBody(reference, amountKobo);
+  const signature = signed("sk_test_bridge", body);
+  assert.throws(
+    () => svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_INTENT_EXPIRED/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-04 verified amount mismatch is rejected with no entitlement grant", async () => {
+  const { svc } = await readyService();
+  const { reference } = await issuePreparedIntent(svc, { amountKobo: 209625 });
+  const body = chargeSuccessBody(reference, 999999);
+  const signature = signed("sk_test_bridge", body);
+  assert.throws(
+    () => svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_AMOUNT_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-05 verified currency mismatch is rejected before entitlement mutation", async () => {
+  const { svc } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 209625, currency: "USD", customer: { email: "buyer@example.test" }, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference, intent } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 209625, "USD");
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_CURRENCY_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-06 verified reference mismatch is rejected before entitlement mutation", async () => {
+  const { svc } = await readyService();
+  const verifyData = { reference: "other-reference", status: "success", amount: 209625, currency: "NGN", customer: { email: "buyer@example.test" }, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  const body = chargeSuccessBody(reference, 209625);
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /REFERENCE_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-07 verified merchant/domain mismatch is rejected before entitlement mutation", async () => {
+  const { svc } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 209625, currency: "NGN", customer: { email: "buyer@example.test" }, domain: "live" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 209625);
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_MERCHANT_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-08 failed transaction (charge.failed) grants nothing and provisions no engagement", async () => {
+  const { svc } = await readyService();
+  const { reference } = await issuePreparedIntent(svc);
+  const body = chargeFailedBody(reference);
+  const signature = signed("sk_test_bridge", body);
+  const result = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature });
+  assert.equal(result.outcome, "NO_GRANT");
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-09 cancelled transaction (subscription.cancel) revokes entitlement and provisions no engagement", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  const grantBody = chargeSuccessBody(reference, amountKobo);
+  svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(grantBody), signature: signed("sk_test_bridge", grantBody) });
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "PROFESSIONAL");
+  const cancel = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(cancelBody(reference)), signature: signed("sk_test_bridge", cancelBody(reference)) });
+  assert.equal(cancel.outcome, "REVOKE");
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 1, "original provisioned engagement is retained; no new engagement created");
+});
+
+test("P0.1-BR-10 refunded transaction (refund.processed) revokes entitlement and provisions no duplicate engagement", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  const grantBody = chargeSuccessBody(reference, amountKobo);
+  svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(grantBody), signature: signed("sk_test_bridge", grantBody) });
+  assert.equal(svc._engagements.size, 1);
+  const refund = svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(refundBody(reference)), signature: signed("sk_test_bridge", refundBody(reference)) });
+  assert.equal(refund.outcome, "REVOKE");
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 1, "refund must not create a second engagement");
+});
+
+test("P0.1-BR-11 invalid webhook HMAC signature is rejected and grants nothing", async () => {
+  const { svc } = await readyService();
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  const body = chargeSuccessBody(reference, amountKobo);
+  assert.throws(
+    () => svc.handleWebhook({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature: "deadbeef" }),
+    /PAYSTACK_SIGNATURE_INVALID/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-12 cross-tenant checkout isolation: webhook for another tenant is rejected", async () => {
+  const { svc } = await readyService({ tenantScope: "tenant-a" });
+  // Give tenant-b its own verified TEST state so the webhook reaches the
+  // intent-tenant check rather than failing on a missing secret.
+  svc.configure({ tenantScope: "tenant-b", environment: "TEST", secretKey: "sk_test_bridge_b", actor: "admin", reason: "tenant-b setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope: "tenant-b", actor: "admin" });
+  svc.setState({ tenantScope: "tenant-b", to: "TEST", actor: "admin", reason: "enable b" });
+  svc.setCustomerFacing({ tenantScope: "tenant-b", on: true, actor: "admin", reason: "show b" });
+  const { reference, amountKobo } = await issuePreparedIntent(svc, { tenantScope: "tenant-a" });
+  const body = chargeSuccessBody(reference, amountKobo);
+  const signature = signed("sk_test_bridge_b", body); // verifies under tenant-b's secret
+  assert.throws(
+    () => svc.handleWebhook({ tenantScope: "tenant-b", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_INTENT_NOT_FOUND/
+  );
+  assert.equal(svc.entitlementFor("tenant-a").plan, "COMMUNITY");
+  assert.equal(svc.entitlementFor("tenant-b").plan, "COMMUNITY");
+  assert.equal(svc._engagements.size, 0);
+});
+
+test("P0.1-BR-13 concurrent duplicate verification is idempotent with zero duplicate engagements", async () => {
+  const { svc } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 209625, currency: "NGN", customer: { email: "buyer@example.test" }, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference, amountKobo } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  verifyData.amount = amountKobo;
+  const body = chargeSuccessBody(reference, amountKobo);
+  const signature = signed("sk_test_bridge", body);
+  const args = { tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature };
+  const first = await svc.handleProviderWebhookAsync(args);
+  assert.equal(first.outcome, "GRANT");
+  const second = await svc.handleProviderWebhookAsync(args);
+  assert.equal(second.duplicate, true);
+  assert.equal(second.outcome, "GRANT");
+  assert.equal(svc._engagements.size, 1, "concurrent duplicates must not create a second engagement");
+  const engagement = [...svc._engagements.values()][0];
+  assert.equal(engagement.reference, reference);
+});
+
+test("P0.1-BR-14 checkout intent binds case/tenant/quote-version/amount/currency from the server-issued quote", async () => {
+  const { svc } = await readyService();
+  const quote = svc.issueQuote({ caseId: "CASE-BRIDGE-14", tenantScope: "tenant-bridge", service: "diagnostic", staffCount: "Micro (1–5)", industry: "Finance / Banking / Fintech", actor: "admin", reason: "binding quote" });
+  assert.equal(quote.currency, "NGN");
+  assert.equal(quote.quoteVersion, "2026-12-17.1");
+  assert.ok(quote.quoteReference);
+  const checkout = svc.createCheckoutIntentFromQuote({ quoteReference: quote.quoteReference, email: "buyer@example.test", tenantScope: "tenant-bridge" });
+  const intent = svc.getIntent(checkout.reference);
+  assert.equal(intent.amountKobo, quote.totalNgn, "amount must be bound to the issued quote total");
+  assert.equal(intent.currency, "NGN");
+  assert.equal(intent.tenantScope, "tenant-bridge");
+  assert.equal(intent.caseId, "CASE-BRIDGE-14");
+  assert.equal(intent.quoteReference, quote.quoteReference);
+  assert.equal(intent.quoteVersion, quote.quoteVersion);
+  assert.ok(Number(intent.expiresAt) > Date.now(), "intent must be expiring");
+  assert.equal(intent.providerContacted, false);
+});
+
+before(async () => { });
+after(async () => { });

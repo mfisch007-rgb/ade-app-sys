@@ -376,7 +376,7 @@ function SignaturePad({ label, role, department, office, onSave, saved }) {
 // POST /api/v1/payments/start. Never fabricates confirmation — the modal only
 // reports what the server (PaymentService.availability/startPayment) returns.
 // CLAIMED_UNVERIFIED until a configured provider verifies.
-function PaymentModal({ amount, companyName, email, onClose }) {
+function PaymentModal({ amount, companyName, email, quoteReference, onClose }) {
   const [tab] = useState("card");
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
@@ -391,20 +391,28 @@ function PaymentModal({ amount, companyName, email, onClose }) {
       setNotice("A valid company email is required by the payment provider. No charge was attempted.");
       return;
     }
+    if (!quoteReference) {
+      setLoading(false);
+      setNotice("No server-issued checkout quote is bound to this case. Amount cannot be set by the client.");
+      return;
+    }
+    // amountKobo is retained for display only; the authoritative amount is
+    // bound to the server-issued quote and never accepted from the client.
+    const amountKobo = Math.round(Number(amount || 0) * 100);
     try {
-      const amountKobo = Math.round(Number(amount) * 100);
       const r = await fetch("/api/v1/payments/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
         body: JSON.stringify({
-          amountKobo,
+          quoteReference,
           email: cleanEmail,
           callbackUrl: typeof window !== "undefined" ? window.location.href : null,
           metadata: {
             company: companyName,
-            quoteTotalNgn: Number(amount),
+            quoteTotalNgn: Number(amount || 0),
             currency: "NGN",
+            amountKobo: amountKobo, // display hint only; server rejects client amount overrides
             source: "PROCARTA_V4_ONBOARDING",
             product: "PROCARTA_MAPS",
             partnerRef: getPartnerRef()
@@ -704,6 +712,10 @@ export default function ADEProcarta() {
   // server CaseManager remains the authority. Stored under the existing
   // ade_pending_case key consumed by workspace retrieval.
   const [caseId, setCaseId] = useState(null);
+  // Server-issued, expiring checkout quote reference bound to the case,
+  // tenant, quote version, amount and currency. The client references the
+  // server-issued quote; it never sets amount or tenant.
+  const [pendingQuoteReference, setPendingQuoteReference] = useState(null);
   const [formError, setFormError] = useState("");
   const [projectionNotice, setProjectionNotice] = useState("");
   const [paymentAvailable, setPaymentAvailable] = useState(false);
@@ -859,6 +871,26 @@ export default function ADEProcarta() {
       if (serverCaseId) {
         setCaseId(serverCaseId);
         try { window.localStorage.setItem("ade_pending_case", serverCaseId); } catch {}
+        try {
+          // Bind a server-issued, expiring checkout quote to the case: the
+          // client references this quote; it never sets amount or tenant.
+          const qr = await fetch("/api/v1/procarta/quote/issue", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            credentials: "include",
+            body: JSON.stringify({
+              caseId: serverCaseId,
+              service: formData.services || "maps",
+              staffCount: formData.staffCount || null,
+              industry: formData.industry || null,
+              taxable: true
+            })
+          });
+          const qj = await qr.json().catch(() => null);
+          if (qr.ok && qj?.success && qj?.quote?.quoteReference) {
+            setPendingQuoteReference(qj.quote.quoteReference);
+          }
+        } catch {}
         try {
           const tr = await fetch("/api/v1/procarta/topology?caseId=" + encodeURIComponent(serverCaseId), { credentials: "include" });
           const tj = await tr.json().catch(() => null);
@@ -1162,7 +1194,7 @@ export default function ADEProcarta() {
       )}
 
       {showPayment && (
-        <PaymentModal amount={activeQuote?.totalNgn} companyName={formData.companyName} email={formData.companyEmail} onClose={() => setShowPayment(false)} />
+        <PaymentModal amount={activeQuote?.totalNgn} companyName={formData.companyName} email={formData.companyEmail} quoteReference={pendingQuoteReference} onClose={() => setShowPayment(false)} />
       )}
     </div>
   );

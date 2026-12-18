@@ -43,7 +43,7 @@ export function verifyPaystackSignature(rawBody, signatureHeader, secretKey) {
 
 const GRANTING_EVENTS = Object.freeze(["charge.success", "subscription.create", "invoice.success"]);
 const FAILING_EVENTS = Object.freeze(["charge.failed", "invoice.payment_failed", "payment.failed"]);
-const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "refund.processed", "chargeback", "transfer.reversed"]);
+const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "subscription.cancel", "refund.processed", "chargeback", "transfer.reversed"]);
 
 export class PaystackProvider extends PaymentProvider {
   constructor({ environment = "TEST", secretKey = null, publicKey = null, planMappings = {}, fetchImpl = globalThis.fetch } = {}) {

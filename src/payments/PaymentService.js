@@ -18,7 +18,9 @@
  * - Every transition audited, tenant-aware, timestamped, attributed.
  */
 
+import crypto from "node:crypto";
 import { nowIso } from "../capabilities/CapabilityRecord.js";
+import { calculateProcartaQuote, PROCARTA_PRICING_VERSION } from "../procarta/ProcartaPricing.js";
 import PaystackProvider from "./PaystackProvider.js";
 
 function fail(code, detail) {
@@ -40,6 +42,8 @@ export class PaymentService {
     this.tenants = new Map();
     this.entitlements = new Map(); // tenantScope -> { plan, ... }
     this._pending = new Map(); // reference -> checkout intent
+    this._quotes = new Map(); // quoteReference -> server-issued quote (case/tenant/quote-version/amount/currency bound)
+    this._engagements = new Map(); // reference -> durable engagement provisioned after verified payment
     this._hydrationError = null;
     this._hydrate();
   }
@@ -51,6 +55,8 @@ export class PaymentService {
       for (const [tenant, cfg] of Object.entries(obj.tenants || {})) this.tenants.set(tenant, cfg);
       for (const [tenant, ent] of Object.entries(obj.entitlements || {})) this.entitlements.set(tenant, ent);
       for (const [reference, intent] of Object.entries(obj.pending || {})) this._pending.set(reference, intent);
+      for (const [quoteReference, quote] of Object.entries(obj.quotes || {})) this._quotes.set(quoteReference, quote);
+      for (const [reference, engagement] of Object.entries(obj.engagements || {})) this._engagements.set(reference, engagement);
     } catch (error) {
       this._hydrationError = error;
     }
@@ -75,7 +81,9 @@ export class PaymentService {
     return {
       tenants: new Map(this.tenants),
       entitlements: new Map(this.entitlements),
-      pending: new Map([...this._pending].map(([reference, intent]) => [reference, { ...intent }]))
+      pending: new Map([...this._pending].map(([reference, intent]) => [reference, { ...intent }])),
+      quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }])),
+      engagements: new Map([...this._engagements].map(([reference, engagement]) => [reference, { ...engagement }]))
     };
   }
 
@@ -83,6 +91,8 @@ export class PaymentService {
     this.tenants = snapshot.tenants;
     this.entitlements = snapshot.entitlements;
     this._pending = snapshot.pending;
+    this._quotes = snapshot.quotes;
+    this._engagements = snapshot.engagements;
   }
 
   _persist() {
@@ -90,7 +100,9 @@ export class PaymentService {
     this.store?.writeSection?.(SECTION, {
       tenants: Object.fromEntries(this.tenants),
       entitlements: Object.fromEntries(this.entitlements),
-      pending: Object.fromEntries(this._pending)
+      pending: Object.fromEntries(this._pending),
+      quotes: Object.fromEntries(this._quotes),
+      engagements: Object.fromEntries(this._engagements)
     });
   }
 
@@ -99,7 +111,9 @@ export class PaymentService {
       await this.store.writeSectionAsync(SECTION, {
         tenants: Object.fromEntries(this.tenants),
         entitlements: Object.fromEntries(this.entitlements),
-        pending: Object.fromEntries(this._pending)
+        pending: Object.fromEntries(this._pending),
+        quotes: Object.fromEntries(this._quotes),
+        engagements: Object.fromEntries(this._engagements)
       });
       if (typeof this.store.flush === "function") await this.store.flush();
       return;
@@ -363,6 +377,171 @@ export class PaymentService {
     }
   }
 
+  /**
+   * Issue a server-owned, versioned NGN quote bound to case + tenant. The
+   * amount is calculated server-side; callers cannot set tenant or amount.
+   */
+  issueQuote({ caseId, tenantScope = "default", service = "maps", staffCount, industry, taxable = true, actor = "SYSTEM", reason = "" } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const quote = calculateProcartaQuote({ service, staffCount, industry, taxable });
+    const quoteReference = `ade-q-${crypto.randomBytes(8).toString("hex")}`;
+    const entry = {
+      quoteReference,
+      quoteVersion: PROCARTA_PRICING_VERSION,
+      caseId: String(caseId || "").trim() || null,
+      tenantScope: scope,
+      amountKobo: quote.totalNgn,
+      currency: "NGN",
+      service: quote.service,
+      tier: quote.tier,
+      industry: quote.industry,
+      baseNgn: quote.baseNgn,
+      subtotalNgn: quote.subtotalNgn,
+      vatNgn: quote.vatNgn,
+      totalNgn: quote.totalNgn,
+      status: "ISSUED",
+      createdAt: nowIso(),
+      expiresAt: Date.now() + 30 * 60 * 1000,
+      actor: String(actor).slice(0, 120),
+      reason: String(reason || "").slice(0, 500)
+    };
+    this._quotes.set(quoteReference, entry);
+    try {
+      this._persist();
+    } catch (error) {
+      this._quotes.delete(quoteReference);
+      throw error;
+    }
+    this._audit("PROCARTA_QUOTE_ISSUED", { tenantScope: scope, caseId: entry.caseId, quoteReference, amountKobo: quote.totalNgn, currency: "NGN", actor: String(actor).slice(0, 120) });
+    return { ...entry };
+  }
+
+  /**
+   * Server-issued, expiring checkout intent bound to a server-owned quote.
+   * Bound to case/tenant/quote-version/amount/currency. Client-supplied
+   * tenant, amount, entitlement or outcome overrides are never applied.
+   */
+  createCheckoutIntentFromQuote({ quoteReference, email = "", callbackUrl = null, metadata = {}, tenantScope } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const cfg = this._config(scope);
+    const quote = this._quotes.get(String(quoteReference || "").trim());
+    if (!quote) throw fail("PAYMENT_QUOTE_NOT_FOUND", "no server-issued quote matches this reference.");
+    if (String(quote.tenantScope) !== scope) throw fail("PAYMENT_QUOTE_TENANT_MISMATCH", "quote is not bound to this tenant.");
+    if (String(quote.status || "") !== "ISSUED") throw fail("PAYMENT_QUOTE_NOT_ISSUED", "quote is not in an issuable state.");
+    if (Number(quote.expiresAt) > 0 && Date.now() > Number(quote.expiresAt)) throw fail("PAYMENT_QUOTE_EXPIRED", "the issued quote has expired.");
+    const amountKobo = Number(quote.amountKobo);
+    const currency = String(quote.currency || "NGN").toUpperCase();
+    if (!Number.isInteger(amountKobo) || amountKobo <= 0) throw fail("PAYMENT_QUOTE_AMOUNT_INVALID");
+    const reference = `ade-pay-${crypto.randomBytes(8).toString("hex")}`;
+    const intent = {
+      reference,
+      tenantScope: scope,
+      caseId: quote.caseId || null,
+      quoteReference: String(quoteReference),
+      quoteVersion: String(quote.quoteVersion || ""),
+      amountKobo,
+      currency,
+      email: String(email).slice(0, 200),
+      planCode: null,
+      status: "PREPARED",
+      providerContacted: false,
+      merchantDomain: String(cfg.environment || "TEST").toUpperCase() === "LIVE" ? "live" : "test",
+      createdAt: nowIso(),
+      expiresAt: Date.now() + 30 * 60 * 1000
+    };
+    this._pending.set(reference, intent);
+    if (this._pending.size > 500) {
+      const oldest = [...this._pending.entries()].sort((a, b) => String(a[1].createdAt).localeCompare(String(b[1].createdAt)))[0];
+      if (oldest) this._pending.delete(oldest[0]);
+    }
+    try {
+      this._persist();
+    } catch (error) {
+      this._pending.delete(reference);
+      throw error;
+    }
+    this._audit("PAYMENT_QUOTE_CHECKOUT_PREPARED", { tenantScope: scope, caseId: intent.caseId, quoteReference, reference, amountKobo, currency, environment: cfg.environment });
+    try { this.eventBus?.publish?.("payment.prepared", { tenantScope: scope, reference, quoteReference, providerContacted: false }); } catch {}
+    return {
+      reference, tenantScope: scope, caseId: intent.caseId, quoteReference, quoteVersion: intent.quoteVersion,
+      email: intent.email, amountKobo, currency, status: "PAYMENT_REQUEST_PREPARED", providerContacted: false,
+      checkoutUrl: null, accessCode: null, expiresAt: intent.expiresAt,
+      note: "Server-issued checkout intent bound to the issued quote; provider not contacted yet."
+    };
+  }
+
+  async createCheckoutIntentFromQuoteAsync(args = {}) {
+    this._assertHydrated();
+    const scope = String(args.tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = this._secretFor(scope);
+    const fetchImpl = args.fetchImpl ?? this.fetchImpl;
+    const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl });
+    const prepared = this.createCheckoutIntentFromQuote(args);
+    const intent = this._pending.get(prepared.reference);
+    let providerAttempted = false;
+    try {
+      await this._persistAsync();
+      providerAttempted = true;
+      const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
+      Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
+      await this._persistAsync();
+      return { ...prepared, ...initialized, amountKobo: prepared.amountKobo, email: prepared.email };
+    } catch (error) {
+      intent.status = providerAttempted ? "INITIALIZATION_FAILED" : "PERSISTENCE_FAILED"; intent.providerContacted = providerAttempted;
+      intent.lastError = String(error?.code || error?.message || "PAYSTACK_INITIALIZATION_FAILED").slice(0, 180);
+      try { await this._persistAsync(); } catch {}
+      throw error;
+    }
+  }
+
+  /**
+   * Durably provision an engagement for a verified payment. Idempotent by
+   * transaction reference: replays return the existing engagement and never
+   * create a second organisation, case, invoice or engagement.
+   */
+  provisionEngagement({ reference, caseId, tenantScope, quoteReference, quoteVersion, amountKobo, currency, plan, actor = "provider:paystack" } = {}) {
+    this._assertHydrated();
+    const ref = String(reference || "").trim();
+    if (!ref) throw fail("PAYMENT_REFERENCE_REQUIRED");
+    const existing = this._engagements.get(ref);
+    if (existing) {
+      return { success: true, duplicate: true, engagement: { ...existing } };
+    }
+    const engagement = {
+      engagementId: `ade-eng-${crypto.randomBytes(8).toString("hex")}`,
+      reference: ref,
+      caseId: String(caseId || null),
+      tenantScope: String(tenantScope || "default"),
+      quoteReference: String(quoteReference || ""),
+      quoteVersion: String(quoteVersion || ""),
+      amountKobo: Number(amountKobo || 0),
+      currency: String(currency || "NGN").toUpperCase(),
+      plan: String(plan || "PROFESSIONAL").toUpperCase(),
+      status: "PROVISIONED",
+      provisionedAt: nowIso(),
+      actor: String(actor).slice(0, 120)
+    };
+    this._engagements.set(ref, engagement);
+    try {
+      this._persist();
+    } catch (error) {
+      this._engagements.delete(ref);
+      throw error;
+    }
+    this._audit("ENGAGEMENT_PROVISIONED", { tenantScope: engagement.tenantScope, caseId: engagement.caseId, reference: ref, plan: engagement.plan });
+    try { this.eventBus?.publish?.("engagement.provisioned", { tenantScope: engagement.tenantScope, engagementId: engagement.engagementId, reference: ref }); } catch {}
+    return { success: true, duplicate: false, engagement: { ...engagement } };
+  }
+
+  /** Server-owned view of a checkout intent; never reveals secrets. */
+  getIntent(reference) {
+    const intent = this._pending.get(String(reference || "").trim());
+    return intent ? { ...intent } : null;
+  }
+
   async verifyTransactionAsync({ tenantScope = "default", reference = "" } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
@@ -451,6 +630,19 @@ export class PaymentService {
       this._audit("PAYMENT_VERIFIED", { tenantScope: scope, event: verified.event, reference });
       this._audit("ENTITLEMENT_GRANTED", { tenantScope: scope, plan: ent.plan, reference });
       try { this.eventBus?.publish?.("entitlement.granted", { tenantScope: scope, plan: ent.plan }); } catch {}
+      // Durable engagement provisioning occurs only after a verified grant,
+      // and is idempotent by transaction reference (zero duplicate engagements).
+      try {
+        const provisioned = this.provisionEngagement({
+          reference, caseId: intent.caseId || null, tenantScope: scope,
+          quoteReference: intent.quoteReference || null, quoteVersion: intent.quoteVersion || null,
+          amountKobo: intent.amountKobo, currency: intent.currency, plan: ent.plan
+        });
+        intent.engagementProvisioned = provisioned.engagement.engagementId;
+        intent.engagementDuplicate = provisioned.duplicate;
+      } catch (provisionError) {
+        this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: scope, reference, error: String(provisionError?.code || provisionError?.message) });
+      }
       return { success: true, outcome: "GRANT", entitlement: { ...ent } };
     }
     if (mapping.outcome === "REVOKE") {
@@ -521,6 +713,11 @@ export class PaymentService {
     const actualCurrency = String(tx.currency || "").toUpperCase();
     const webhookCurrency = String(verifiedEvent.data?.currency || expectedCurrency).toUpperCase();
     if (actualCurrency !== expectedCurrency || webhookCurrency !== expectedCurrency) throw fail("PAYMENT_CURRENCY_MISMATCH");
+    // Merchant/domain binding: the verified transaction must belong to the
+    // same environment (test/live merchant context) as the issued intent.
+    const actualDomain = String(tx.domain || "").toLowerCase();
+    const expectedDomain = String(intent.merchantDomain || "test").toLowerCase();
+    if (actualDomain && actualDomain !== expectedDomain) throw fail("PAYMENT_MERCHANT_MISMATCH", "verified transaction merchant context does not match the issued intent.");
     const verifiedEmail = String(tx.customer?.email || "").trim().toLowerCase();
     if (verifiedEmail && verifiedEmail !== String(intent.email || "").trim().toLowerCase()) {
       throw fail("PAYMENT_CUSTOMER_MISMATCH");
