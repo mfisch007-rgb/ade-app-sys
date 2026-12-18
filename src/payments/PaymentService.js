@@ -29,21 +29,38 @@ function fail(code, detail) {
   return e;
 }
 
+/**
+ * Convert an authoritative NGN accounting value to integer provider kobo.
+ * Conversion happens exactly once, at the server-side quote boundary.
+ * Provider transaction values are kobo; quote display/accounting values remain NGN.
+ */
+function ngnToKobo(ngn) {
+  const value = Number(ngn);
+  if (!Number.isFinite(value) || !Number.isInteger(value) || value <= 0) {
+    throw fail("PROCARTA_AMOUNT_INVALID", "NGN amount must be a finite positive integer.");
+  }
+  const kobo = value * 100;
+  if (!Number.isSafeInteger(kobo) || kobo <= 0 || kobo > Number.MAX_SAFE_INTEGER) {
+    throw fail("PROCARTA_AMOUNT_OVERFLOW", "converted kobo amount exceeds safe integer range.");
+  }
+  return kobo;
+}
+
 const SECTION = "paymentService";
 const VALID_STATES = Object.freeze(["DISABLED", "TEST", "LIVE"]);
 
 export class PaymentService {
-  constructor({ store = null, secrets = null, eventBus = null, editionPolicy = null, fetchImpl = globalThis.fetch } = {}) {
+  constructor({ store = null, secrets = null, eventBus = null, editionPolicy = null, fetchImpl = globalThis.fetch, engagementOrchestrator = null } = {}) {
     this.store = store;
     this.secrets = secrets;
     this.eventBus = eventBus;
     this.editionPolicy = editionPolicy || null;
     this.fetchImpl = fetchImpl;
+    this.engagementOrchestrator = engagementOrchestrator || null;
     this.tenants = new Map();
     this.entitlements = new Map(); // tenantScope -> { plan, ... }
     this._pending = new Map(); // reference -> checkout intent
     this._quotes = new Map(); // quoteReference -> server-issued quote (case/tenant/quote-version/amount/currency bound)
-    this._engagements = new Map(); // reference -> durable engagement provisioned after verified payment
     this._hydrationError = null;
     this._hydrate();
   }
@@ -56,7 +73,6 @@ export class PaymentService {
       for (const [tenant, ent] of Object.entries(obj.entitlements || {})) this.entitlements.set(tenant, ent);
       for (const [reference, intent] of Object.entries(obj.pending || {})) this._pending.set(reference, intent);
       for (const [quoteReference, quote] of Object.entries(obj.quotes || {})) this._quotes.set(quoteReference, quote);
-      for (const [reference, engagement] of Object.entries(obj.engagements || {})) this._engagements.set(reference, engagement);
     } catch (error) {
       this._hydrationError = error;
     }
@@ -82,8 +98,7 @@ export class PaymentService {
       tenants: new Map(this.tenants),
       entitlements: new Map(this.entitlements),
       pending: new Map([...this._pending].map(([reference, intent]) => [reference, { ...intent }])),
-      quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }])),
-      engagements: new Map([...this._engagements].map(([reference, engagement]) => [reference, { ...engagement }]))
+      quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }]))
     };
   }
 
@@ -92,7 +107,6 @@ export class PaymentService {
     this.entitlements = snapshot.entitlements;
     this._pending = snapshot.pending;
     this._quotes = snapshot.quotes;
-    this._engagements = snapshot.engagements;
   }
 
   _persist() {
@@ -101,8 +115,7 @@ export class PaymentService {
       tenants: Object.fromEntries(this.tenants),
       entitlements: Object.fromEntries(this.entitlements),
       pending: Object.fromEntries(this._pending),
-      quotes: Object.fromEntries(this._quotes),
-      engagements: Object.fromEntries(this._engagements)
+      quotes: Object.fromEntries(this._quotes)
     });
   }
 
@@ -112,8 +125,7 @@ export class PaymentService {
         tenants: Object.fromEntries(this.tenants),
         entitlements: Object.fromEntries(this.entitlements),
         pending: Object.fromEntries(this._pending),
-        quotes: Object.fromEntries(this._quotes),
-        engagements: Object.fromEntries(this._engagements)
+        quotes: Object.fromEntries(this._quotes)
       });
       if (typeof this.store.flush === "function") await this.store.flush();
       return;
@@ -391,7 +403,7 @@ export class PaymentService {
       quoteVersion: PROCARTA_PRICING_VERSION,
       caseId: String(caseId || "").trim() || null,
       tenantScope: scope,
-      amountKobo: quote.totalNgn,
+      amountKobo: ngnToKobo(quote.totalNgn),
       currency: "NGN",
       service: quote.service,
       tier: quote.tier,
@@ -497,45 +509,6 @@ export class PaymentService {
     }
   }
 
-  /**
-   * Durably provision an engagement for a verified payment. Idempotent by
-   * transaction reference: replays return the existing engagement and never
-   * create a second organisation, case, invoice or engagement.
-   */
-  provisionEngagement({ reference, caseId, tenantScope, quoteReference, quoteVersion, amountKobo, currency, plan, actor = "provider:paystack" } = {}) {
-    this._assertHydrated();
-    const ref = String(reference || "").trim();
-    if (!ref) throw fail("PAYMENT_REFERENCE_REQUIRED");
-    const existing = this._engagements.get(ref);
-    if (existing) {
-      return { success: true, duplicate: true, engagement: { ...existing } };
-    }
-    const engagement = {
-      engagementId: `ade-eng-${crypto.randomBytes(8).toString("hex")}`,
-      reference: ref,
-      caseId: String(caseId || null),
-      tenantScope: String(tenantScope || "default"),
-      quoteReference: String(quoteReference || ""),
-      quoteVersion: String(quoteVersion || ""),
-      amountKobo: Number(amountKobo || 0),
-      currency: String(currency || "NGN").toUpperCase(),
-      plan: String(plan || "PROFESSIONAL").toUpperCase(),
-      status: "PROVISIONED",
-      provisionedAt: nowIso(),
-      actor: String(actor).slice(0, 120)
-    };
-    this._engagements.set(ref, engagement);
-    try {
-      this._persist();
-    } catch (error) {
-      this._engagements.delete(ref);
-      throw error;
-    }
-    this._audit("ENGAGEMENT_PROVISIONED", { tenantScope: engagement.tenantScope, caseId: engagement.caseId, reference: ref, plan: engagement.plan });
-    try { this.eventBus?.publish?.("engagement.provisioned", { tenantScope: engagement.tenantScope, engagementId: engagement.engagementId, reference: ref }); } catch {}
-    return { success: true, duplicate: false, engagement: { ...engagement } };
-  }
-
   /** Server-owned view of a checkout intent; never reveals secrets. */
   getIntent(reference) {
     const intent = this._pending.get(String(reference || "").trim());
@@ -630,20 +603,32 @@ export class PaymentService {
       this._audit("PAYMENT_VERIFIED", { tenantScope: scope, event: verified.event, reference });
       this._audit("ENTITLEMENT_GRANTED", { tenantScope: scope, plan: ent.plan, reference });
       try { this.eventBus?.publish?.("entitlement.granted", { tenantScope: scope, plan: ent.plan }); } catch {}
-      // Durable engagement provisioning occurs only after a verified grant,
-      // and is idempotent by transaction reference (zero duplicate engagements).
+      // Durable engagement provisioning is delegated to EngagementOrchestrator,
+      // the single provisioning authority. A verified grant is never rolled
+      // back because provisioning failed: the intent is marked PENDING_RETRY
+      // (safe, retryable) and the result reports engagementPending rather than
+      // false success.
       try {
-        const provisioned = this.provisionEngagement({
+        const provisioned = this.engagementOrchestrator?.provisionEngagement?.({
           reference, caseId: intent.caseId || null, tenantScope: scope,
           quoteReference: intent.quoteReference || null, quoteVersion: intent.quoteVersion || null,
           amountKobo: intent.amountKobo, currency: intent.currency, plan: ent.plan
         });
-        intent.engagementProvisioned = provisioned.engagement.engagementId;
-        intent.engagementDuplicate = provisioned.duplicate;
+        if (provisioned) {
+          intent.engagementProvisioned = provisioned.engagement.engagementId;
+          intent.engagementDuplicate = provisioned.duplicate;
+          intent.engagementStatus = provisioned.engagement.status;
+        }
       } catch (provisionError) {
+        intent.engagementStatus = "PENDING_RETRY";
         this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: scope, reference, error: String(provisionError?.code || provisionError?.message) });
       }
-      return { success: true, outcome: "GRANT", entitlement: { ...ent } };
+      return {
+        success: true,
+        outcome: "GRANT",
+        entitlement: { ...ent },
+        engagementPending: intent.engagementStatus === "PENDING_RETRY"
+      };
     }
     if (mapping.outcome === "REVOKE") {
       const reference = mapping.reference;

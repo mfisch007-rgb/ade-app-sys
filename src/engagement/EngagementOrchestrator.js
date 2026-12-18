@@ -1,4 +1,12 @@
+import crypto from "node:crypto";
+import { nowIso } from "../capabilities/CapabilityRecord.js";
 import EngagementEvents from "./EngagementEvents.js";
+
+function fail(code, detail) {
+  const e = new Error(`${code}${detail ? `: ${detail}` : ""}`);
+  e.code = code;
+  return e;
+}
 
 export class EngagementOrchestrator {
   constructor({
@@ -8,7 +16,8 @@ export class EngagementOrchestrator {
     feedbackPipeline,
     publicDiscovery,
     kernel,
-    eventBus
+    eventBus,
+    engagementStore
   } = {}) {
     this.caseManager = caseManager;
     this.partnerRegistry = partnerRegistry;
@@ -17,6 +26,12 @@ export class EngagementOrchestrator {
     this.publicDiscovery = publicDiscovery;
     this.kernel = kernel;
     this.eventBus = eventBus || kernel?.eventBus;
+    // Single source of truth for post-payment engagement records. Payment
+    // Service keeps verified payment (entitlement/intent) records only; it
+    // never maintains a duplicate engagement ledger.
+    this.engagements = new Map(); // reference -> engagement record
+    this._pendingRetries = new Set(); // references whose provisioning failed and is retryable
+    this._engagementStore = engagementStore || null;
   }
 
   publish(type, payload) {
@@ -37,6 +52,109 @@ export class EngagementOrchestrator {
       if (typeof this.kernel?.container?.get === "function") return this.kernel.container.get(name);
     } catch (_) {}
     return null;
+  }
+
+  _audit(action, fields = {}) {
+    try {
+      this.eventBus?.publish?.("audit.log.created", { category: "ENGAGEMENT", action, at: nowIso(), ...fields });
+    } catch {}
+  }
+
+  _persistEngagement() {
+    if (this._engagementStore?.writeSection) {
+      this._engagementStore.writeSection("engagements", Object.fromEntries(this.engagements));
+    }
+  }
+
+  /**
+   * Single provisioning authority for post-payment engagements.
+   * Idempotent by transaction reference: replays return the existing
+   * engagement and never create a second organisation, case, invoice or
+   * engagement. Bound to reference + tenant + case + quoteVersion.
+   * If durable storage fails, the engagement is left in PENDING_RETRY so it
+   * can be retried without revoking the verified payment or reporting false
+   * success.
+   */
+  provisionEngagement({ reference, caseId, tenantScope, quoteReference, quoteVersion, amountKobo, currency, plan, actor = "provider:paystack" } = {}) {
+    const ref = String(reference || "").trim();
+    if (!ref) throw fail("PAYMENT_REFERENCE_REQUIRED");
+    const scope = String(tenantScope || "default");
+    const existing = this.engagements.get(ref);
+    if (existing) {
+      return { success: true, duplicate: true, engagement: { ...existing } };
+    }
+    const engagement = {
+      engagementId: `ade-eng-${crypto.randomBytes(8).toString("hex")}`,
+      reference: ref,
+      tenantScope: scope,
+      caseId: String(caseId || null),
+      quoteReference: String(quoteReference || ""),
+      quoteVersion: String(quoteVersion || ""),
+      amountKobo: Number(amountKobo || 0),
+      currency: String(currency || "NGN").toUpperCase(),
+      plan: String(plan || "PROFESSIONAL").toUpperCase(),
+      status: "PROVISIONED",
+      provisionedAt: nowIso(),
+      actor: String(actor).slice(0, 120)
+    };
+    this.engagements.set(ref, engagement);
+    this._pendingRetries.delete(ref);
+    try {
+      this._persistEngagement();
+    } catch (error) {
+      engagement.status = "PENDING_RETRY";
+      this.engagements.set(ref, engagement);
+      this._pendingRetries.add(ref);
+      this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: scope, reference: ref, error: String(error?.code || error?.message) });
+      throw error;
+    }
+    this._audit("ENGAGEMENT_PROVISIONED", { tenantScope: scope, caseId: engagement.caseId, reference: ref, plan: engagement.plan });
+    this.publish("engagement.provisioned", { tenantScope: scope, engagementId: engagement.engagementId, reference: ref });
+    return { success: true, duplicate: false, engagement: { ...engagement } };
+  }
+
+  getEngagement(reference) {
+    const engagement = this.engagements.get(String(reference || "").trim());
+    return engagement ? { ...engagement } : null;
+  }
+
+  listEngagements() {
+    return [...this.engagements.values()].map((engagement) => ({ ...engagement }));
+  }
+
+  pendingRetryReferences() {
+    return [...this._pendingRetries];
+  }
+
+  /**
+   * Retry a provisioning attempt that previously failed (PENDING_RETRY).
+   * Safe to call repeatedly; never creates a duplicate engagement.
+   */
+  async retryProvisionEngagement(reference) {
+    const ref = String(reference || "").trim();
+    if (!ref) throw fail("PAYMENT_REFERENCE_REQUIRED");
+    const engagement = this.engagements.get(ref);
+    if (!engagement) throw fail("ENGAGEMENT_NOT_FOUND", "no engagement record exists for this reference.");
+    if (engagement.status !== "PENDING_RETRY") {
+      return { success: true, duplicate: true, engagement: { ...engagement } };
+    }
+    engagement.status = "PROVISIONING";
+    try {
+      this._persistEngagement();
+      engagement.status = "PROVISIONED";
+      engagement.provisionedAt = nowIso();
+      this.engagements.set(ref, engagement);
+      this._pendingRetries.delete(ref);
+      this._audit("ENGAGEMENT_PROVISIONED", { tenantScope: engagement.tenantScope, caseId: engagement.caseId, reference: ref, plan: engagement.plan, retried: true });
+      this.publish("engagement.provisioned", { tenantScope: engagement.tenantScope, engagementId: engagement.engagementId, reference: ref, retried: true });
+      return { success: true, duplicate: false, engagement: { ...engagement } };
+    } catch (error) {
+      engagement.status = "PENDING_RETRY";
+      this.engagements.set(ref, engagement);
+      this._pendingRetries.add(ref);
+      this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: engagement.tenantScope, reference: ref, error: String(error?.code || error?.message) });
+      throw error;
+    }
   }
 
   async process(caseId, options = {}) {

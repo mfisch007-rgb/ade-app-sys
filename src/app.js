@@ -761,6 +761,7 @@ const engagementOrchestrator = new EngagementOrchestrator({
   kernel,
   eventBus: kernel?.eventBus
 });
+paymentService.engagementOrchestrator = engagementOrchestrator;
 
 // G26 — canonical PROCARTA vertical slice. The capability composes the
 // existing canonical intake, case, decision, AI, feedback and community

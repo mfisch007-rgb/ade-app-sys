@@ -85,12 +85,84 @@ test("recovery destination must be a different Supabase project with a distinct 
 });
 
 test("recovery readiness fails closed when project URLs or table identities are missing", () => {
- const source=new MemoryStore({table:"ade_kv_store"});
- const recovery=new MemoryStore({url:"https://recovery.supabase.co"});
- const restoreTarget=new MemoryStore({url:"https://recovery.supabase.co",table:"ade_recovery_restore_kv"});
- const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
- const state=manager.status();
- assert.equal(state.configured,false);
- assert.equal(state.sourceProjectIdentified,false);
- assert.equal(state.restoreTablesDiffer,false);
+  const source=new MemoryStore({table:"ade_kv_store"});
+  const recovery=new MemoryStore({url:"https://recovery.supabase.co"});
+  const restoreTarget=new MemoryStore({url:"https://recovery.supabase.co",table:"ade_recovery_restore_kv"});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+  const state=manager.status();
+  assert.equal(state.configured,false);
+  assert.equal(state.sourceProjectIdentified,false);
+  assert.equal(state.restoreTablesDiffer,false);
+});
+
+test("recovery restore-and-resume restores entries into the isolated target and leaves production unchanged",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  await source.set("tenant:a:record",{id:"a",value:1});
+  await source.set("tenant:b:record",{id:"b",value:2});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000000});
+  const snap=await manager.createSnapshot({reason:"RESUME_TEST",actor:"FOUNDER"});
+  const result=await manager.verifyAndRestoreDrill(snap.id);
+  assert.equal(result.success,true);
+  assert.equal(result.restoredEntries,2);
+  assert.equal(result.productionSourceModified,false);
+  assert.equal(result.isolated,true);
+  // isolated drill cleans the target so it is ready for the next resume
+  assert.equal((await restoreTarget.list("")).length,0);
+  // production source untouched throughout
+  assert.deepEqual(await source.get("tenant:a:record"),{id:"a",value:1});
+  assert.deepEqual(await source.get("tenant:b:record"),{id:"b",value:2});
+});
+
+test("recovery fails when a chunk is missing",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  await source.set("tenant:record",{value:1});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000002});
+  const snap=await manager.createSnapshot();
+  await recovery.delete("ade:recovery:chunks:"+snap.id+":0000");
+  await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_CHUNK_MISSING/);
+});
+
+test("recovery fails when a chunk key is missing entirely",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  await source.set("tenant:record",{value:1});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000003});
+  const snap=await manager.createSnapshot();
+  // drop every chunk key but keep the manifest
+  const manifest=await recovery.get("ade:recovery:snapshots:"+snap.id);
+  for(let i=0;i<manifest.chunkCount;i++){await recovery.delete("ade:recovery:chunks:"+snap.id+":"+String(i).padStart(4,"0"));}
+  await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_CHUNK_MISSING/);
+});
+
+test("recovery fails when the snapshot does not exist (missing key)",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+  await assert.rejects(()=>manager.verifyAndRestoreDrill("snap_0000000000000_abcdef012345"),/RECOVERY_SNAPSHOT_NOT_FOUND/);
+});
+
+test("recovery fails when the manifest is corrupt",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  await source.set("tenant:record",{value:1});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000004});
+  const snap=await manager.createSnapshot();
+  const manifestKey="ade:recovery:snapshots:"+snap.id;
+  await recovery.set(manifestKey,{...await recovery.get(manifestKey),chunkCount:999});
+  await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_MANIFEST_INVALID/);
+});
+
+test("recovery snapshot checksum mismatch fails closed",async()=>{
+  const {source,recovery,restoreTarget}=stores();
+  await source.set("tenant:record",{value:1});
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef",clock:()=>1797510000005});
+  const snap=await manager.createSnapshot();
+  const manifestKey="ade:recovery:snapshots:"+snap.id;
+  const manifest=await recovery.get(manifestKey);
+  await recovery.set(manifestKey,{...manifest,checksum:"0000000000000000000000000000000000000000000000000000000000000000"});
+  await assert.rejects(()=>manager.verifyAndRestoreDrill(snap.id),/RECOVERY_SNAPSHOT_CHECKSUM_MISMATCH/);
+});
+
+test("recovery snapshot id validation rejects malformed ids",()=>{
+  const {source,recovery,restoreTarget}=stores();
+  const manager=new DurableRecoveryManager({source,recovery,restoreTarget,encryptionKey:"0123456789abcdef0123456789abcdef"});
+  assert.rejects(manager.verifyAndRestoreDrill("not-a-snapshot-id"),/RECOVERY_SNAPSHOT_ID_INVALID/);
+  assert.rejects(manager.deleteSnapshot("not-a-snapshot-id"),/RECOVERY_SNAPSHOT_ID_INVALID/);
 });
