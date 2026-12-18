@@ -32,6 +32,30 @@ export class EngagementOrchestrator {
     this.engagements = new Map(); // reference -> engagement record
     this._pendingRetries = new Set(); // references whose provisioning failed and is retryable
     this._engagementStore = engagementStore || null;
+    this._hydrationError = null;
+    this._hydrateEngagements();
+  }
+
+  _hydrateEngagements() {
+    try {
+      const saved = this._engagementStore?.readSection?.("engagements");
+      const entries = Array.isArray(saved) ? saved.map((item) => [item?.reference, item]) : Object.entries(saved || {});
+      for (const [reference, engagement] of entries) {
+        if (reference && engagement && typeof engagement === "object") {
+          this.engagements.set(String(reference), { ...engagement });
+          if (engagement.status === "PENDING_RETRY") this._pendingRetries.add(String(reference));
+        }
+      }
+    } catch (error) { this._hydrationError = error; }
+  }
+
+  reloadFromStore() {
+    this.engagements.clear();
+    this._pendingRetries.clear();
+    this._hydrationError = null;
+    this._hydrateEngagements();
+    if (this._hydrationError) throw fail("ENGAGEMENT_STATE_UNAVAILABLE", String(this._hydrationError.message || this._hydrationError));
+    return this.engagements.size;
   }
 
   publish(type, payload) {
@@ -61,6 +85,7 @@ export class EngagementOrchestrator {
   }
 
   _persistEngagement() {
+    if (this._hydrationError) throw fail("ENGAGEMENT_STATE_UNAVAILABLE", "stored engagement state could not be read; refusing to overwrite it.");
     if (this._engagementStore?.writeSection) {
       this._engagementStore.writeSection("engagements", Object.fromEntries(this.engagements));
     }
@@ -81,6 +106,9 @@ export class EngagementOrchestrator {
     const scope = String(tenantScope || "default");
     const existing = this.engagements.get(ref);
     if (existing) {
+      if (String(existing.tenantScope || "default") !== scope || String(existing.caseId || "") !== String(caseId || null) || String(existing.quoteVersion || "") !== String(quoteVersion || "")) {
+        throw fail("ENGAGEMENT_IDENTITY_MISMATCH", "payment reference is already bound to a different tenant, case or quote version.");
+      }
       return { success: true, duplicate: true, engagement: { ...existing } };
     }
     const engagement = {
@@ -145,6 +173,7 @@ export class EngagementOrchestrator {
       engagement.provisionedAt = nowIso();
       this.engagements.set(ref, engagement);
       this._pendingRetries.delete(ref);
+      this._persistEngagement();
       this._audit("ENGAGEMENT_PROVISIONED", { tenantScope: engagement.tenantScope, caseId: engagement.caseId, reference: ref, plan: engagement.plan, retried: true });
       this.publish("engagement.provisioned", { tenantScope: engagement.tenantScope, engagementId: engagement.engagementId, reference: ref, retried: true });
       return { success: true, duplicate: false, engagement: { ...engagement } };

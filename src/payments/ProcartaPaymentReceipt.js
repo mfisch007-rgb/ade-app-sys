@@ -40,12 +40,43 @@ function readLogo() {
 }
 
 export class ProcartaPaymentReceipt {
-  constructor({ paymentService = null, eventBus = null, renderToPdf = null } = {}) {
+  constructor({ paymentService = null, store = null, eventBus = null, renderToPdf = null } = {}) {
     this.paymentService = paymentService || null;
+    this.store = store || null;
     this.eventBus = eventBus || null;
     this.renderToPdf = typeof renderToPdf === "function" ? renderToPdf : null;
     this._logo = readLogo();
-    this.receipts = new Map(); // reference -> receipt record (idempotent)
+    this.receipts = new Map(); // tenant-qualified receipt key -> record
+    this._hydrationError = null;
+    this._hydrate();
+  }
+
+  _key(reference, tenantScope) {
+    return `${String(tenantScope || "default")}::${String(reference || "").trim()}`;
+  }
+
+  _hydrate() {
+    try {
+      const saved = this.store?.readSection?.("paymentReceipts");
+      const entries = Array.isArray(saved) ? saved.map((item) => [this._key(item?.reference, item?.tenantScope), item]) : Object.entries(saved || {});
+      for (const [key, value] of entries) if (key && value && typeof value === "object") this.receipts.set(key, { ...value });
+    } catch (error) { this._hydrationError = error; }
+  }
+
+  reloadFromStore() {
+    this.receipts.clear();
+    this._hydrationError = null;
+    this._hydrate();
+    if (this._hydrationError) throw fail("PAYMENT_RECEIPT_STATE_UNAVAILABLE", String(this._hydrationError.message || this._hydrationError));
+    return this.receipts.size;
+  }
+
+  _persist() {
+    if (this._hydrationError) throw fail("PAYMENT_RECEIPT_STATE_UNAVAILABLE", "stored receipt state could not be read; refusing to overwrite it.");
+    if (this.store?.writeSection) {
+      try { this.store.writeSection("paymentReceipts", Object.fromEntries(this.receipts)); }
+      catch (error) { throw fail("PAYMENT_RECEIPT_STORAGE_FAILED", String(error?.message || error)); }
+    }
   }
 
   _audit(action, fields = {}) {
@@ -70,10 +101,17 @@ export class ProcartaPaymentReceipt {
     if (!this.paymentService) throw fail("PAYMENT_SERVICE_UNAVAILABLE");
 
     const intent = this.paymentService.getIntent(ref);
+    const scope = String(tenantScope || "default");
     if (!intent) {
       this._audit("RECEIPT_DECLINED", { reference, reason: "INTENT_NOT_FOUND", tenantScope });
       return { status: "RECEIPT_NOT_ELIGIBLE", reason: "no checkout intent exists for this reference", reference, tenantScope };
     }
+
+    if (String(intent.tenantScope || "default") !== scope) {
+      this._audit("RECEIPT_DECLINED", { reference: ref, reason: "TENANT_MISMATCH", tenantScope: scope });
+      throw fail("PAYMENT_INTENT_TENANT_MISMATCH");
+    }
+    if (this._hydrationError) throw fail("PAYMENT_RECEIPT_STATE_UNAVAILABLE", "stored receipt state could not be read; refusing to issue a duplicate.");
 
     // Only verified (GRANTED) payments qualify. PREPARED / INITIALIZED /
     // INITIALIZATION_FAILED / PERSISTENCE_FAILED / REVOKED are ineligible.
@@ -90,13 +128,13 @@ export class ProcartaPaymentReceipt {
     }
 
     // Idempotent: an existing PAID receipt for this reference is returned.
-    const existing = this.receipts.get(ref);
+    const key = this._key(ref, scope);
+    const existing = this.receipts.get(key);
     if (existing) {
       this._audit("RECEIPT_RETRIEVED", { reference, tenantScope, receiptId: existing.id });
       return { status: "PAID", receipt: this._clone(existing), source: existing.source, duplicate: true };
     }
 
-    const scope = String(tenantScope || "default");
     const entitlement = this.paymentService.entitlementFor ? this.paymentService.entitlementFor(scope) : { plan: "COMMUNITY" };
     const paidAt = intent.grantedAt || intent.createdAt || nowIso();
     const amountNgn = ngnFromKobo(intent.amountKobo);
@@ -121,18 +159,21 @@ export class ProcartaPaymentReceipt {
       generatedAt: nowIso(),
       generatedBy: "ADE_PAYMENT_RECEIPT_SERVICE"
     };
-    this.receipts.set(ref, receipt);
+    this.receipts.set(key, receipt);
+    try { this._persist(); } catch (error) { this.receipts.delete(key); throw error; }
     this._audit("RECEIPT_GENERATED", { reference, receiptId, tenantScope: scope, amountKobo: receipt.amountKobo, currency: receipt.currency });
     return { status: "PAID", receipt: this._clone(receipt), source };
   }
 
-  getReceipt(reference) {
-    const receipt = this.receipts.get(String(reference || "").trim());
+  getReceipt(reference, tenantScope = "default") {
+    const receipt = this.receipts.get(this._key(reference, tenantScope));
     return receipt ? this._clone(receipt) : null;
   }
 
-  listReceipts() {
-    return [...this.receipts.values()].map((r) => this._clone(r));
+  listReceipts(tenantScope = null) {
+    return [...this.receipts.values()]
+      .filter((receipt) => tenantScope == null || String(receipt.tenantScope || "default") === String(tenantScope))
+      .map((receipt) => this._clone(receipt));
   }
 
   _receiptSource({ receiptId, reference, amountNgn, currency, tenantScope, caseId, quoteReference, quoteVersion, paidAt, plan, logo }) {

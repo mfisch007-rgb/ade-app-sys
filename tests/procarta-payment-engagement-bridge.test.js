@@ -364,6 +364,26 @@ test("P0.1-BR-15 provisioning storage failure preserves the verified payment and
   assert.equal(cancel.outcome, "REVOKE");
 });
 
+test("P0.1-BR-17 engagement records hydrate from the canonical store after restart", () => {
+  const store = stubStore();
+  const first = new EngagementOrchestrator({ engagementStore: store });
+  const created = first.provisionEngagement({
+    reference: "ade-restart-reference",
+    caseId: "CASE-RESTART",
+    tenantScope: "tenant-restart",
+    quoteReference: "QUOTE-RESTART",
+    quoteVersion: "v1",
+    amountKobo: 125000,
+    currency: "NGN",
+    plan: "PROFESSIONAL"
+  });
+  const restarted = new EngagementOrchestrator({ engagementStore: store });
+  const recovered = restarted.getEngagement("ade-restart-reference");
+  assert.equal(recovered.engagementId, created.engagement.engagementId);
+  assert.equal(recovered.tenantScope, "tenant-restart");
+  assert.equal(recovered.status, "PROVISIONED");
+});
+
 test("P0.1-BR-16 retryProvisionEngagement recovers a PENDING_RETRY engagement with no duplicate", async () => {
   const store = stubStore();
   const secrets = secretsWith("sk_test_bridge");

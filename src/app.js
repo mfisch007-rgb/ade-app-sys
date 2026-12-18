@@ -159,6 +159,7 @@ import {
 import WebhookApiAdapter from "./injection/WebhookApiAdapter.js";
 import ExternalConnectorModel from "./injection/ExternalConnectorModel.js";
 import PaymentService from "./payments/PaymentService.js";
+import { ProcartaPaymentReceipt } from "./payments/ProcartaPaymentReceipt.js";
 import CommercialEntitlement from "./commerce/CommercialEntitlement.js";
 import { buildEditionCapabilityMatrix } from "./commerce/EditionCapabilityMatrix.js";
 import AccessAdministration, { ACCESS_PRODUCTS } from "./commerce/AccessAdministration.js";
@@ -529,6 +530,7 @@ const whatsappNumbers = new WhatsAppNumberRegistry({ store: runtimeConfig, event
 // no new bus, engine, registry, or isolation mechanism.
 const dataGovernance = new DataGovernance({ eventBus: kernel?.eventBus });
 const paymentService = new PaymentService({ store: runtimeConfig, secrets, eventBus: kernel?.eventBus, editionPolicy });
+const paymentReceiptService = new ProcartaPaymentReceipt({ paymentService, store: runtimeConfig, eventBus: kernel?.eventBus });
 const accessAdministration = new AccessAdministration({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const commercialEntitlement = new CommercialEntitlement({ editionPolicy, paymentService, accessAdministration });
 const commercialOps = new CommercialOperations({ store: runtimeConfig, eventBus: kernel?.eventBus });
@@ -759,7 +761,8 @@ const engagementOrchestrator = new EngagementOrchestrator({
   feedbackPipeline,
   publicDiscovery,
   kernel,
-  eventBus: kernel?.eventBus
+  eventBus: kernel?.eventBus,
+  engagementStore: runtimeConfig
 });
 paymentService.engagementOrchestrator = engagementOrchestrator;
 
@@ -895,6 +898,8 @@ const storageHydration = (async () => {
       if (typeof caseManager.reload === "function") caseManager.reload();
     } catch {}
   }
+  engagementOrchestrator.reloadFromStore();
+  paymentReceiptService.reloadFromStore();
 })().catch((error) => {
   console.error("[STORAGE][FATAL] authoritative hydration failed; refusing ephemeral fallback:", error?.message || error);
   throw error;
@@ -3858,6 +3863,25 @@ app.post('/api/v1/payments/verify', security.requireLevel(1), requireDurableStor
   }
 });
 
+// Official receipt retrieval is tenant-bound and backed by the canonical
+// runtime store. Only the server-owned verified payment intent can qualify.
+app.get('/api/v1/payments/:reference/receipt', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  try {
+    const result = paymentReceiptService.generateReceipt({
+      reference: String(req.params.reference || "").trim(),
+      tenantScope: runtimeCommercialScope(req)
+    });
+    if (result.status !== "PAID") return res.status(409).json({ success: false, ...result });
+    await runtimeConfig.flush?.();
+    return res.json({ success: true, ...result });
+  } catch (error) {
+    const status = error.code === "PAYMENT_REFERENCE_REQUIRED" ? 400 :
+      error.code === "PAYMENT_INTENT_TENANT_MISMATCH" ? 404 :
+      error.code === "PAYMENT_RECEIPT_STORAGE_FAILED" || error.code === "PAYMENT_RECEIPT_STATE_UNAVAILABLE" ? 503 : 400;
+    return res.status(status).json({ success: false, error: error.code || "PAYMENT_RECEIPT_FAILED", message: error.message });
+  }
+});
+
 // Provider webhook — the ONLY entitlement-mutating path (signature-verified).
 // Financial-integrity hardening (additive): the event ALSO flows through the
 // canonical financial pipeline (verify -> normalize -> dedupe -> recon ->
@@ -3886,11 +3910,13 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
     if (fin?.duplicate) {
       // Replay: financial outcome already recorded AND entitlement already
       // applied on first delivery — return both without re-executing.
+      await runtimeConfig.flush?.();
       return res.json({ success: true, duplicate: true, financial: fin.outcome, entitlement: paymentService.entitlementFor(tenantScope) });
     }
     const out = await paymentService.handleProviderWebhookAsync({
       tenantScope, rawBody, signature, event: req.body && req.body.event ? req.body : null
     });
+    await runtimeConfig.flush?.();
     // Evidence-based transactions: webhook claims stay OBSERVED_FACT until the
     // provider verification above succeeds (invalid signature already 401'd).
     // Paystack contract preserved: original fields untouched, evidence added.

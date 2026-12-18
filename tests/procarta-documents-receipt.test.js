@@ -15,8 +15,8 @@ function stubPaymentService(intent, entitlement = { plan: "PROFESSIONAL" }) {
   };
 }
 
-function verifiedIntent({ reference = "ade-pay-verified", status = "GRANTED", amountKobo = 20962500, currency = "NGN", caseId = "CASE-1", quoteReference = "ade-q-1", quoteVersion = "2026-12-17.1", grantedAt = "2026-12-18T00:00:00.000Z" } = {}) {
-  return { reference, status, amountKobo, currency, caseId, quoteReference, quoteVersion, grantedAt, createdAt: grantedAt };
+function verifiedIntent({ reference = "ade-pay-verified", status = "GRANTED", amountKobo = 20962500, currency = "NGN", tenantScope = "default", caseId = "CASE-1", quoteReference = "ade-q-1", quoteVersion = "2026-12-17.1", grantedAt = "2026-12-18T00:00:00.000Z" } = {}) {
+  return { reference, status, amountKobo, currency, tenantScope, caseId, quoteReference, quoteVersion, grantedAt, createdAt: grantedAt };
 }
 
 test("Stage 2: exposes exactly 13 governed PROCARTA categories", () => {
@@ -204,6 +204,22 @@ test("Stage 2: receipt is idempotent for the same verified reference", () => {
   assert.equal(second.duplicate, true);
   assert.equal(second.receipt.id, first.receipt.id);
   assert.equal(receiptSvc.listReceipts().length, 1);
+});
+
+test("Stage 2: receipt survives restart and is isolated by tenant", () => {
+  const sections = {};
+  const store = {
+    readSection(key) { return sections[key] ?? null; },
+    writeSection(key, value) { sections[key] = structuredClone(value); }
+  };
+  const intent = verifiedIntent({ reference: "ade-pay-durable", tenantScope: "tenant-a" });
+  const paymentService = stubPaymentService(intent);
+  const firstService = new ProcartaPaymentReceipt({ paymentService, store });
+  const first = firstService.generateReceipt({ reference: intent.reference, tenantScope: "tenant-a" });
+  const restarted = new ProcartaPaymentReceipt({ paymentService, store });
+  assert.equal(restarted.getReceipt(intent.reference, "tenant-a").id, first.receipt.id);
+  assert.equal(restarted.getReceipt(intent.reference, "tenant-b"), null);
+  assert.equal(restarted.listReceipts("tenant-b").length, 0);
 });
 
 test("Stage 2: receipt PDF is not claimed without a renderer", async () => {
