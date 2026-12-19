@@ -6847,5 +6847,5 @@ app.get("*", (req, res) => {
   res.send(`<!DOCTYPE html><html><head><title>ADE-APEX EOS</title></head><body><h1>ADE-APEX ENTERPRISE OS OPERATIONAL</h1></body></html>`);
 });
 
-export { app, kernel, kernelReady, storageProvider, recoveryStorageProvider, recoveryRestoreProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
+export { app, kernel, kernelReady, caseManager, storageProvider, recoveryStorageProvider, recoveryRestoreProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
 export default app;

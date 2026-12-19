@@ -180,44 +180,87 @@ export class SupabaseStorageAdapter extends StorageProvider {
     return (Array.isArray(rows) ? rows : []).map((row) => ({ key: row.k, value: row.v }));
   }
 
-  async get(key, defaultValue = null) {
-    this.#assertConfigured();
+  async #getVersioned(key) {
     const client = await this.#client();
     if (!client) {
-      const v = await this.#restGet(key);
-      return v !== undefined && v !== null ? v : defaultValue;
+      const res = await fetch(this.#restBase() + "?k=eq." + encodeURIComponent(key) + "&select=k,v,version", { headers: this.#restHeaders() });
+      if (!res.ok) throw await this.#restError(res, "SUPABASE_STORAGE_READ_FAILED");
+      const rows = await res.json().catch(() => null);
+      const row = Array.isArray(rows) ? rows[0] : null;
+      return row ? { value: row.v, version: Number(row.version || 1) } : { value: null, version: 0 };
     }
-    const { data, error } = await client
-      .from(this.config.table)
-      .select("v")
-      .eq("k", key)
-      .limit(1)
-      .maybeSingle();
+    const { data, error } = await client.from(this.config.table).select("k,v,version").eq("k", key).limit(1).maybeSingle();
+    if (error) throw new Error("SUPABASE_STORAGE_READ_FAILED: " + error.message);
+    return data ? { value: data.v, version: Number(data.version || 1) } : { value: null, version: 0 };
+  }
 
-    if (error) {
-      throw new Error(`SUPABASE_STORAGE_READ_FAILED: ${error.message}`);
+  async #casBatch(items) {
+    this.#assertConfigured();
+    const client = await this.#client();
+    let data, error;
+    if (client) {
+      ({ data, error } = await client.rpc("ade_kv_cas_batch", { p_items: items }));
+    } else {
+      const url = String(this.config.url).replace(/\/$/, "") + "/rest/v1/rpc/ade_kv_cas_batch";
+      const res = await fetch(url, {
+        method: "POST",
+        headers: this.#restHeaders({ Prefer: "return=representation" }),
+        body: JSON.stringify({ p_items: items })
+      });
+      if (!res.ok) throw await this.#restError(res, "SUPABASE_STORAGE_CAS_FAILED");
+      data = await res.json().catch(() => null);
     }
+    if (error) throw new Error("SUPABASE_STORAGE_CAS_FAILED: " + error.message);
+    if (Array.isArray(data)) data = data[0];
+    if (!data || typeof data.committed !== "boolean") throw new Error("SUPABASE_STORAGE_CAS_INVALID_RESPONSE");
+    return data;
+  }
 
-    return data?.v !== undefined && data?.v !== null ? data.v : defaultValue;
+  async get(key, defaultValue = null) {
+    this.#assertConfigured();
+    const row = await this.#getVersioned(key);
+    return row.value !== undefined && row.value !== null ? row.value : defaultValue;
+  }
+
+  async batch(operations) {
+    this.#assertConfigured();
+    if (!Array.isArray(operations) || operations.length === 0) return { committed: true, count: 0, items: [] };
+    const keys = operations.map((item) => String(item?.key ?? item?.k ?? ""));
+    if (keys.some((key) => !key) || new Set(keys).size !== keys.length) throw new Error("INVALID_CAS_BATCH: keys must be non-empty and unique");
+    const items = [];
+    for (let index = 0; index < operations.length; index += 1) {
+      const operation = operations[index];
+      if (!Object.prototype.hasOwnProperty.call(operation, "value") && !Object.prototype.hasOwnProperty.call(operation, "v")) {
+        throw new Error("INVALID_CAS_BATCH: every operation requires a value");
+      }
+      const expectedVersion = operation.expectedVersion === undefined
+        ? (await this.#getVersioned(keys[index])).version
+        : Number(operation.expectedVersion);
+      if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw new Error("INVALID_CAS_BATCH: expectedVersion must be a non-negative integer");
+      const value = Object.prototype.hasOwnProperty.call(operation, "value") ? operation.value : operation.v;
+      items.push({ k: keys[index], v: value, expected_version: expectedVersion });
+    }
+    const result = await this.#casBatch(items);
+    if (!result.committed) {
+      const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT");
+      error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+      error.conflict = result.conflict || null;
+      throw error;
+    }
+    return result;
   }
 
   async set(key, value) {
     this.#assertConfigured();
-    const client = await this.#client();
-    if (!client) {
-      await this.#restSet(key, value);
-      return value;
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const current = await this.#getVersioned(key);
+      const result = await this.#casBatch([{ k: key, v: value, expected_version: current.version }]);
+      if (result.committed) return value;
     }
-    const { error } = await client
-      .from(this.config.table)
-      .upsert({ k: key, v: value });
-
-    if (error) {
-      throw new Error(`SUPABASE_STORAGE_WRITE_FAILED: ${error.message}`);
-    }
-    return value;
+    const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT: retry limit exceeded");
+    error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+    throw error;
   }
-
   async delete(key) {
     this.#assertConfigured();
     const client = await this.#client();
@@ -261,69 +304,28 @@ export class SupabaseStorageAdapter extends StorageProvider {
 
   async insertIfAbsent(key, value) {
     this.#assertConfigured();
-    const client = await this.#client();
-    if (!client) {
-      const res = await fetch(`${this.#restBase()}?on_conflict=k`, {
-        method: "POST",
-        headers: this.#restHeaders({
-          Prefer: "resolution=ignore-duplicates,return=representation"
-        }),
-        body: JSON.stringify({ k: key, v: value })
-      });
-      if (res.status === 409) {
-        return { claimed: false, value: await this.get(key, null) };
-      }
-      if (!res.ok) throw await this.#restError(res, "SUPABASE_STORAGE_CLAIM_FAILED");
-      const rows = await res.json().catch(() => []);
-      if (Array.isArray(rows) && rows.length > 0) {
-        return { claimed: true, value: rows[0]?.v ?? value };
-      }
-      return { claimed: false, value: await this.get(key, null) };
-    }
-    const { data, error } = await client
-      .from(this.config.table)
-      .upsert({ k: key, v: value }, { onConflict: "k", ignoreDuplicates: true })
-      .select("k,v");
-    if (error) {
-      throw new Error(`SUPABASE_STORAGE_CLAIM_FAILED: ${error.message}`);
-    }
-    if (Array.isArray(data) && data.length > 0) {
-      return { claimed: true, value: data[0]?.v ?? value };
-    }
+    const result = await this.#casBatch([{ k: key, v: value, expected_version: 0 }]);
+    if (result.committed) return { claimed: true, value };
     return { claimed: false, value: await this.get(key, null) };
   }
 
   async append(key, value) {
-    const current = await this.get(key, []);
-    const next = Array.isArray(current) ? [...current, value] : [value];
-    await this.set(key, next);
-    return value;
+    this.#assertConfigured();
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const current = await this.#getVersioned(key);
+      const next = Array.isArray(current.value) ? [...current.value, value] : [value];
+      const result = await this.#casBatch([{ k: key, v: next, expected_version: current.version }]);
+      if (result.committed) return value;
+    }
+    const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT: append retry limit exceeded");
+    error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+    throw error;
   }
 
-  async transaction(callback) {
-    this.#assertConfigured();
-    if (typeof callback !== "function") {
-      throw new Error("Storage transaction callback is required.");
-    }
-    const started = await this.get("__tx_started__", false);
-    if (started) {
-      throw new Error("NESTED_STORAGE_TRANSACTION");
-    }
-    await this.set("__tx_started__", true);
-    const tx = {
-      get: async (k, d = null) => this.get(k, d),
-      set: async (k, v) => this.set(k, v),
-      delete: async (k) => this.delete(k),
-      list: async (prefix = "") => this.list(prefix)
-    };
-    try {
-      const result = await callback(tx);
-      await this.delete("__tx_started__");
-      return result;
-    } catch (error) {
-      await this.delete("__tx_started__").catch(() => {});
-      throw error;
-    }
+  async transaction(_callback) {
+    const error = new Error("UNSUPPORTED_NON_ATOMIC_TRANSACTION: use batch() or a CAS-backed operation.");
+    error.code = "UNSUPPORTED_NON_ATOMIC_TRANSACTION";
+    throw error;
   }
 }
 

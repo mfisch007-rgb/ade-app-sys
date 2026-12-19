@@ -141,50 +141,81 @@ test("G17: local adapter is durable across restart via factory", async () => {
   }
 });
 
-test("durable adapter claims via PostgREST ignore-duplicates without overwriting the winner", async () => {
-  const originalFetch = global.fetch;
+function casFetchHarness(initial = {}) {
+  const rows = new Map(Object.entries(initial).map(([k, v]) => [k, { k, v, version: 1 }]));
   const calls = [];
-  let stored = null;
-  global.fetch = async (url, options = {}) => {
+  const handler = async (url, options = {}) => {
     const method = options.method || "GET";
-    calls.push({ url: String(url), method, headers: options.headers, body: options.body });
-    if (method === "POST") {
-      const payload = JSON.parse(options.body);
-      if (stored === null) {
-        stored = payload;
-        return new Response(JSON.stringify([payload]), {
-          status: 201,
-          headers: { "content-type": "application/json" }
-        });
+    calls.push({ url: String(url), method, body: options.body });
+    if (String(url).includes("/rpc/ade_kv_cas_batch")) {
+      const { p_items } = JSON.parse(options.body);
+      for (const item of p_items) {
+        const current = rows.get(item.k);
+        if ((current?.version || 0) !== item.expected_version) {
+          return new Response(JSON.stringify({ committed: false, conflict: { key: item.k, expected_version: item.expected_version, actual_version: current?.version || 0 } }), { status: 200 });
+        }
       }
-      return new Response("[]", {
-        status: 201,
-        headers: { "content-type": "application/json" }
-      });
+      const items = [];
+      for (const item of p_items) {
+        const version = item.expected_version + 1;
+        rows.set(item.k, { k: item.k, v: item.v, version });
+        items.push({ k: item.k, version });
+      }
+      return new Response(JSON.stringify({ committed: true, count: items.length, items }), { status: 200 });
     }
-    return new Response(JSON.stringify(stored ? [{ k: stored.k, v: stored.v }] : []), {
-      status: 200,
-      headers: { "content-type": "application/json" }
-    });
+    const urlObject = new URL(String(url));
+    const key = decodeURIComponent((urlObject.searchParams.get("k") || "").replace(/^eq\./, ""));
+    const row = rows.get(key);
+    return new Response(JSON.stringify(row ? [row] : []), { status: 200 });
   };
-  try {
-    const adapter = new SupabaseStorageAdapter({
-      url: "https://example.supabase.co",
-      key: "service-key",
-      table: "ade_store"
-    });
-    adapter._restMode = true;
-    const first = await adapter.insertIfAbsent("claim", { owner: "a" });
-    assert.equal(first.claimed, true);
-    assert.deepEqual(first.value, { owner: "a" });
-    assert.match(calls[0].url, /on_conflict=k/);
-    assert.match(calls[0].headers.Prefer, /ignore-duplicates/);
+  return { rows, calls, handler };
+}
 
-    const second = await adapter.insertIfAbsent("claim", { owner: "b" });
-    assert.equal(second.claimed, false);
-    assert.deepEqual(second.value, { owner: "a" });
-    assert.equal(calls.length, 3, "duplicate claim reads the existing winner");
-  } finally {
-    global.fetch = originalFetch;
-  }
+test("Supabase CAS writes and appends use the atomic batch RPC", async () => {
+  const originalFetch = global.fetch;
+  const harness = casFetchHarness();
+  global.fetch = harness.handler;
+  try {
+    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+    adapter._restMode = true;
+    await adapter.set("case:1", { count: 1 });
+    await adapter.append("events", { id: "e1" });
+    assert.deepEqual(await adapter.get("case:1"), { count: 1 });
+    assert.deepEqual(await adapter.get("events"), [{ id: "e1" }]);
+    assert.equal(harness.calls.filter((call) => call.url.includes("/rpc/ade_kv_cas_batch")).length, 2);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("Supabase CAS batch is atomic and reports conflicts without partial writes", async () => {
+  const originalFetch = global.fetch;
+  const harness = casFetchHarness({ a: 1, b: 2 });
+  global.fetch = harness.handler;
+  try {
+    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+    adapter._restMode = true;
+    await assert.rejects(() => adapter.batch([
+      { key: "a", value: 10, expectedVersion: 1 },
+      { key: "b", value: 20, expectedVersion: 7 }
+    ]), (error) => error.code === "SUPABASE_STORAGE_CAS_CONFLICT");
+    assert.equal(harness.rows.get("a").v, 1);
+  } finally { global.fetch = originalFetch; }
+});
+
+test("Supabase adapter rejects legacy callback transaction", async () => {
+  const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+  await assert.rejects(() => adapter.transaction(async () => {}), (error) => error.code === "UNSUPPORTED_NON_ATOMIC_TRANSACTION");
+  assert.doesNotMatch(adapter.transaction.toString(), /__tx_started__/);
+});
+
+test("CAS-backed storage hydrates after adapter restart", async () => {
+  const originalFetch = global.fetch;
+  const harness = casFetchHarness();
+  global.fetch = harness.handler;
+  try {
+    const config = { url: "https://example.supabase.co", key: "service-key", table: "ade_store" };
+    const first = new SupabaseStorageAdapter(config); first._restMode = true;
+    await first.set("restart:key", { recovered: true });
+    const restarted = new SupabaseStorageAdapter(config); restarted._restMode = true;
+    assert.deepEqual(await restarted.get("restart:key"), { recovered: true });
+  } finally { global.fetch = originalFetch; }
 });
