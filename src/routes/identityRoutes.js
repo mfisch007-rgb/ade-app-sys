@@ -28,7 +28,8 @@ export function registerIdentityRoutes({
   commercialEntitlement = null,
   auditStore,
   runtimeMode = "COMMUNITY",
-  requireDurableStorage = null
+  requireDurableStorage = null,
+  accountableOfficerRegistry = null
 } = {}) {
   if (!app || !workforce) {
     throw new Error("registerIdentityRoutes requires app and workforce.");
@@ -169,6 +170,30 @@ export function registerIdentityRoutes({
       return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
     }
     return next();
+  }
+
+  async function requireVerifiedFounder(req, res, next) {
+    try {
+      const actor = req.person;
+      if (!actor || actor.id == null || String(actor.username || "") !== "founder" ||
+          String(actor.role || "").toUpperCase() !== "FOUNDER" ||
+          String(actor.status || "").toUpperCase() !== "ACTIVE" ||
+          req.claims?.pinVerified !== true) {
+        return res.status(403).json({ success: false, error: "FOUNDER_ONLY" });
+      }
+      const liveFounder = await workforce.getPersonByUsername("founder");
+      if (!liveFounder || String(liveFounder.username || "") !== "founder" ||
+          String(liveFounder.role || "").toUpperCase() !== "FOUNDER" ||
+          String(liveFounder.status || "").toUpperCase() !== "ACTIVE" ||
+          String(liveFounder.id) !== String(actor.id)) {
+        return res.status(403).json({ success: false, error: "FOUNDER_IDENTITY_MISMATCH" });
+      }
+      req.person = liveFounder;
+      return next();
+    } catch (error) {
+      if (isStorageFailure(error)) return storageUnavailable(res);
+      return res.status(403).json({ success: false, error: "FOUNDER_ONLY" });
+    }
   }
 
   async function requireWorkforceAdmin(req, res, next) {
@@ -586,6 +611,50 @@ export function registerIdentityRoutes({
       workforce.listAgents({ tenantId: tenantScope })
     ]);
     return res.json({ success: true, persons, agents, stats: workforce.stats({ tenantId: tenantScope }), tenantScope });
+  });
+
+  const founderOfficerGuards = [loadAuthenticated, requireElevatedPin, requireVerifiedFounder, gate];
+  app.get("/api/v1/workforce/accountable-officers", ...founderOfficerGuards, async (_req, res) => {
+    if (!accountableOfficerRegistry) return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_REGISTRY_UNAVAILABLE" });
+    try {
+      const state = await accountableOfficerRegistry.list();
+      res.set("Cache-Control", "no-store");
+      return res.json({ success: true, ...state });
+    } catch {
+      return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_STORAGE_UNAVAILABLE" });
+    }
+  });
+
+  app.post("/api/v1/workforce/accountable-officers/grant", ...founderOfficerGuards, async (req, res) => {
+    if (!accountableOfficerRegistry) return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_REGISTRY_UNAVAILABLE" });
+    try {
+      const personId = String(req.body?.personId || "").trim();
+      if (!personId) return res.status(400).json({ success: false, error: "ACCOUNTABLE_OFFICER_ID_REQUIRED" });
+      const target = await workforce.getPersonRecord(personId);
+      if (String(target.status || "").toUpperCase() !== "ACTIVE") return res.status(409).json({ success: false, error: "ACCOUNTABLE_OFFICER_MUST_BE_ACTIVE" });
+      const state = await accountableOfficerRegistry.grant(personId, { id: req.person.id, username: req.person.username });
+      return res.status(201).json({ success: true, ...state });
+    } catch (error) {
+      const code = String(error?.message || "");
+      if (code === "PERSON_NOT_FOUND") return res.status(404).json({ success: false, error: code });
+      if (code === "ACCOUNTABLE_OFFICER_ID_INVALID") return res.status(400).json({ success: false, error: code });
+      return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_STORAGE_UNAVAILABLE" });
+    }
+  });
+
+  app.post("/api/v1/workforce/accountable-officers/revoke", ...founderOfficerGuards, async (req, res) => {
+    if (!accountableOfficerRegistry) return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_REGISTRY_UNAVAILABLE" });
+    try {
+      const personId = String(req.body?.personId || "").trim();
+      if (!personId) return res.status(400).json({ success: false, error: "ACCOUNTABLE_OFFICER_ID_REQUIRED" });
+      const state = await accountableOfficerRegistry.revoke(personId, { id: req.person.id, username: req.person.username });
+      return res.json({ success: true, ...state });
+    } catch (error) {
+      const code = String(error?.message || "");
+      if (code === "ACCOUNTABLE_OFFICER_ID_INVALID") return res.status(400).json({ success: false, error: code });
+      if (code === "ACCOUNTABLE_OFFICER_BOOTSTRAP_PROTECTED" || code === "ACCOUNTABLE_OFFICER_NOT_GRANTED") return res.status(409).json({ success: false, error: code });
+      return res.status(503).json({ success: false, error: "ACCOUNTABLE_OFFICER_STORAGE_UNAVAILABLE" });
+    }
   });
 
   app.get("/api/v1/admin/access/grants", requireWorkforceAdmin, async (req, res) => {

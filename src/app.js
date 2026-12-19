@@ -67,6 +67,7 @@ import { resolveTenantId as _resolveTenantId, tenantForStore as _tenantForStore,
 import { hybridRateLimit as _hybridRateLimit } from "./middleware/rateLimiter.js";
 import { UniversalAIGateway } from "./ai/UniversalAIGateway.js";
 import { WorkforceManager } from "./identity/WorkforceManager.js";
+import { AccountableOfficerRegistry, isProcartaApprovalAllowed } from "./identity/AccountableOfficerRegistry.js";
 import { AnnouncementsManager } from "./identity/AnnouncementsManager.js";
 import { PersonalBrowserService } from "./browser/PersonalBrowserService.js";
 import { registerIdentityRoutes } from "./routes/identityRoutes.js";
@@ -443,6 +444,10 @@ const runtimeConfig = new RuntimeConfigStore(
       })
     : null
 );
+const accountableOfficerRegistry = new AccountableOfficerRegistry({
+  runtimeConfig,
+  eventBus: kernel?.eventBus || null
+});
 
 // One canonical PROCARTA document service; records share the existing runtime store.
 const procartaDocumentService = new ProcartaDocumentService({
@@ -869,7 +874,8 @@ registerIdentityRoutes({
   commercialEntitlement,
   auditStore,
   runtimeMode: ADE_RUNTIME_MODE,
-  requireDurableStorage
+  requireDurableStorage,
+  accountableOfficerRegistry
 });
 
 registerCommercialRoutes({
@@ -3730,11 +3736,18 @@ app.post('/api/v1/procarta/documents/:id/approve', security.requireLevel(2), req
   if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   const approverId = runtimeAccountId(req);
   const liveLevel = Number(req.identity?.level ?? req.person?.level ?? 0);
-  const accountableOfficers = new Set(String(process.env.PROCARTA_ACCOUNTABLE_OFFICER_IDS || "")
-    .split(",").map((id) => id.trim()).filter(Boolean));
-  if (!req.identity || !approverId || !Number.isFinite(liveLevel) || liveLevel < 2 ||
-      accountableOfficers.size === 0 || !accountableOfficers.has(approverId) ||
-      !document.submittedBy || approverId === document.submittedBy) {
+  let accountableOfficers;
+  try {
+    accountableOfficers = (await accountableOfficerRegistry.list()).effectiveIds;
+  } catch {
+    return res.status(503).json({ success: false, error: "PROCARTA_ACCOUNTABLE_OFFICER_STORAGE_UNAVAILABLE" });
+  }
+  if (!req.identity || !isProcartaApprovalAllowed({
+      approverId,
+      submittedById: document.submittedBy,
+      liveLevel,
+      accountableOfficerIds: accountableOfficers
+    })) {
     return res.status(403).json({ success: false, error: "PROCARTA_ACCOUNTABLE_OFFICER_APPROVAL_REQUIRED" });
   }
   try {
