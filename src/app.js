@@ -1987,16 +1987,22 @@ function visibleCases(includeDemo){
   const human = all.filter((c) => c?.source !== DEMO_CASE_SOURCE);
   return { cases: human, demoExcluded: all.length - human.length };
 }
+function visibleCasesForTenant(ownedCases, includeDemo){
+  const all = Array.isArray(ownedCases) ? ownedCases : [];
+  if (String(includeDemo).toLowerCase() === "true") return { cases: all, demoExcluded: 0 };
+  const human = all.filter((c) => c?.source !== DEMO_CASE_SOURCE);
+  return { cases: human, demoExcluded: all.length - human.length };
+}
 // Canonical-read helper: refresh the case collection from the authoritative
 // store before serving, so every instance (serverless included) converges on
 // the same case truth. Never throws — falls back to the in-memory snapshot.
 const refreshCases = async () => { try { await caseManager.refresh(); } catch (_) {} };
-app.get('/api/v1/cases', security.requireAuth(),async(req,res)=>{ await refreshCases(); const { cases, demoExcluded } = visibleCases(req.query.includeDemo); res.json({success:true,count:cases.length,cases,demoExcluded}); });
+app.get('/api/v1/cases', security.requireAuth(),async(req,res)=>{ await refreshCases(); const tenantScope = runtimeCommercialScope(req); const owned = caseManager.list().filter((c) => c?.tenantScope === tenantScope); const { cases, demoExcluded } = visibleCasesForTenant(owned, req.query.includeDemo); res.json({success:true,count:cases.length,cases,demoExcluded}); });
 app.post('/api/v1/cases/:id/process', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.process(req.params.id,req.body||{});await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.post('/api/v1/cases/:id/execute', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.executeCase(req.params.id);await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.post('/api/v1/cases/:id/feedback', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.ingestFeedback(req.params.id,req.body||{});await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.get('/api/v1/cases/:id/transitions', security.requireAuth(),async(req,res)=>{await refreshCases();const c=caseManager.get(req.params.id);if(!c)return res.status(404).json({success:false,error:'CASE_NOT_FOUND'});res.json({success:true,status:c.status,allowedTransitions:caseManager.getAllowedTransitions(req.params.id)});});
-app.get('/api/v1/cases/:id', security.requireAuth(),async(req,res)=>{await refreshCases();const c=caseManager.get(req.params.id); if(!c)return res.status(404).json({success:false,error:'CASE_NOT_FOUND'}); res.json({success:true,case:c});});
+app.get('/api/v1/cases/:id', security.requireAuth(),async(req,res)=>{await refreshCases();const c=caseManager.get(req.params.id); if(!c || c.tenantScope !== runtimeCommercialScope(req))return res.status(404).json({success:false,error:'CASE_NOT_FOUND'}); res.json({success:true,case:c});});
 app.patch('/api/v1/cases/:id', security.requireAuth(),requireDurableStorage,async(req,res)=>{await refreshCases();try{
   // Canonical case-to-account claim. The account is derived server-side from
   // the verified session (requireAuth exposes req.identity claims; workforce
@@ -3642,7 +3648,9 @@ app.get('/api/v1/procarta/dossier/preview', security.requireAuth(), async (req, 
     const caseId = String(req.query.caseId || "").trim();
     let caseRec = null;
     try { caseRec = caseId ? caseManager.get(caseId) : null; } catch {}
-    if (caseId && !caseRec) return res.status(404).json({ success: false, error: "CASE_NOT_FOUND" });
+    if (caseId && (!caseRec || caseRec.tenantScope !== runtimeCommercialScope(req))) {
+      return res.status(404).json({ success: false, error: "CASE_NOT_FOUND" });
+    }
     const topo = procartaTopologyFor(caseRec);
     res.json({
       success: true, preview: true, watermark: "ADE-APEX PREVIEW — NOT AUTHORITATIVE",

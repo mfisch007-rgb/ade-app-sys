@@ -228,6 +228,7 @@ export class UnifiedIntakeEngine {
     const record = this.caseManager.createCase({
       source: normalized.source,
       channel: normalized.channel,
+      tenantScope: meta.tenantId === "default_tenant" ? "default" : (meta.tenantId || "default"),
       organization: normalized.organization,
       contact: normalized.contact,
       request: normalized.request,

@@ -51,7 +51,10 @@ export class CaseManager {
     if (!Array.isArray(loaded)) return this.cases;
     const merged = new Map();
     for (const c of loaded) {
-      if (c?.id) merged.set(c.id, c);
+      if (c?.id) {
+        const hydrated = c.tenantScope ? c : { ...c, tenantScope: "default" };
+        merged.set(hydrated.id, hydrated);
+      }
     }
     for (const [id, current] of this.cases) {
       const stored = merged.get(id);
@@ -77,6 +80,7 @@ export class CaseManager {
       source: input.source || "UNKNOWN",
       channel: input.channel || "UNKNOWN",
       organization: input.organization || null,
+      tenantScope: String(input.tenantScope || "default").trim().slice(0, 80) || "default",
       contact: input.contact || null,
       request: input.request || {},
       confidence: Number(input.confidence ?? 0),
@@ -224,7 +228,7 @@ export class CaseManager {
       throw new Error("Direct status updates are forbidden. Use transition().");
     }
 
-    const forbidden = ["id", "createdAt", "history"];
+    const forbidden = ["id", "createdAt", "history", "tenantScope"];
     const safePatch = Object.fromEntries(
       Object.entries(patch).filter(([key]) => !forbidden.includes(key))
     );
@@ -336,7 +340,7 @@ export class CaseManager {
     if (Array.isArray(loaded)) {
       this.cases.clear();
       for (const c of loaded) {
-        if (c?.id) this.cases.set(c.id, c);
+        if (c?.id) this.cases.set(c.id, c.tenantScope ? c : { ...c, tenantScope: "default" });
       }
     }
     return this.cases.size;
@@ -355,7 +359,7 @@ export class CaseManager {
       if (Array.isArray(loaded)) {
         this.cases.clear();
         for (const c of loaded) {
-          if (c?.id) this.cases.set(c.id, c);
+          if (c?.id) this.cases.set(c.id, c.tenantScope ? c : { ...c, tenantScope: "default" });
         }
       }
     } catch (_) {}
