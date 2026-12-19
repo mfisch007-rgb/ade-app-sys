@@ -100,6 +100,7 @@ import { ResendEmailConnector } from "./notification/ResendEmailConnector.js";
 import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/ResendWebhookVerifier.js";
 import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
+import { ProcartaDocumentService } from "./procarta/ProcartaDocumentService.js";
 import { calculateProcartaQuote, quoteAcceptanceMatches } from "./procarta/ProcartaPricing.js";
 import { PROCARTA_PRICING_DEFAULTS, PROCARTA_INDUSTRY_MULTIPLIERS } from "./procarta/ProcartaPricing.js";
 import {
@@ -442,6 +443,12 @@ const runtimeConfig = new RuntimeConfigStore(
       })
     : null
 );
+
+// One canonical PROCARTA document service; records share the existing runtime store.
+const procartaDocumentService = new ProcartaDocumentService({
+  store: runtimeConfig,
+  eventBus: kernel?.eventBus || null
+});
 
 // Central storage-readiness gate — distinguishes durable configured vs ephemeral.
 // Flat error envelope {success, error: CODE-string, message} matches existing
@@ -3661,6 +3668,98 @@ app.get('/api/v1/procarta/dossier/preview', security.requireAuth(), async (req, 
       note: "Preview only. Full case execution remains in the backend CaseManager."
     });
   } catch (e) { res.status(500).json({ success: false, error: "DOSSIER_PREVIEW_FAILED", message: e.message }); }
+});
+
+// Governed PROCARTA documents. All records remain in the existing runtimeConfig store;
+// every route derives tenant scope from the authenticated server context.
+const procartaTenantDocument = (req, id) => {
+  const document = procartaDocumentService.getDocument(id);
+  return document && document.tenantScope === runtimeCommercialScope(req) ? document : null;
+};
+const procartaDocumentError = (res, error, fallback) => {
+  const code = error?.code || fallback;
+  const status = code === "PROCARTA_DOCUMENT_NOT_FOUND" ? 404 :
+    code === "PROCARTA_DOCUMENT_VERSION_LOCKED" ? 409 :
+    code === "PROCARTA_DOCUMENT_STATE_UNAVAILABLE" || code === "PROCARTA_DOCUMENT_STORAGE_FAILED" ? 503 : 400;
+  return res.status(status).json({ success: false, error: code });
+};
+app.get('/api/v1/procarta/documents/categories', security.requireAuth(), (_req, res) => {
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, categories: procartaDocumentService.categories() });
+});
+app.get('/api/v1/procarta/documents', security.requireAuth(), (req, res) => {
+  const tenantScope = runtimeCommercialScope(req);
+  res.set("Cache-Control", "no-store");
+  res.json({ success: true, documents: procartaDocumentService.listDocuments().filter((doc) => doc.tenantScope === tenantScope) });
+});
+app.post('/api/v1/procarta/documents', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  try {
+    const document = procartaDocumentService.createDocument({
+      category: req.body?.category, title: req.body?.title, source: req.body?.source,
+      caseId: req.body?.caseId || null, tenantScope: runtimeCommercialScope(req),
+      actor: runtimeAccountId(req) || "authenticated-operator"
+    });
+    await runtimeConfig.flush();
+    return res.status(201).json({ success: true, document });
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_CREATE_FAILED"); }
+});
+app.get('/api/v1/procarta/documents/:id', security.requireAuth(), (req, res) => {
+  const document = procartaTenantDocument(req, req.params.id);
+  if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  res.set("Cache-Control", "no-store");
+  return res.json({ success: true, document });
+});
+app.put('/api/v1/procarta/documents/:id/source', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  try {
+    const document = procartaDocumentService.updateSource({ id: req.params.id, source: req.body?.source, actor: runtimeAccountId(req) || "authenticated-operator" });
+    await runtimeConfig.flush();
+    return res.json({ success: true, document });
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_UPDATE_FAILED"); }
+});
+app.post('/api/v1/procarta/documents/:id/submit', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  try {
+    const document = procartaDocumentService.submitForApproval({ id: req.params.id, actor: runtimeAccountId(req) || "authenticated-operator" });
+    await runtimeConfig.flush();
+    return res.json({ success: true, document });
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_SUBMIT_FAILED"); }
+});
+app.post('/api/v1/procarta/documents/:id/approve', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  const document = procartaTenantDocument(req, req.params.id);
+  if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  const approverId = runtimeAccountId(req);
+  const liveLevel = Number(req.identity?.level ?? req.person?.level ?? 0);
+  const accountableOfficers = new Set(String(process.env.PROCARTA_ACCOUNTABLE_OFFICER_IDS || "")
+    .split(",").map((id) => id.trim()).filter(Boolean));
+  if (!req.identity || !approverId || !Number.isFinite(liveLevel) || liveLevel < 2 ||
+      accountableOfficers.size === 0 || !accountableOfficers.has(approverId) ||
+      !document.submittedBy || approverId === document.submittedBy) {
+    return res.status(403).json({ success: false, error: "PROCARTA_ACCOUNTABLE_OFFICER_APPROVAL_REQUIRED" });
+  }
+  try {
+    const approved = procartaDocumentService.approveDocument({ id: req.params.id, actor: approverId });
+    await runtimeConfig.flush();
+    return res.json({ success: true, document: approved });
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_APPROVAL_FAILED"); }
+});
+app.post('/api/v1/procarta/documents/:id/new-version', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  try {
+    const document = procartaDocumentService.newVersion({ id: req.params.id, actor: runtimeAccountId(req) || "authenticated-operator", bump: req.body?.bump || "minor" });
+    await runtimeConfig.flush();
+    return res.status(201).json({ success: true, document });
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_VERSION_FAILED"); }
+});
+app.get('/api/v1/procarta/documents/:id/pdf', security.requireLevel(1), async (req, res) => {
+  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
+  try {
+    const result = await procartaDocumentService.generatePdf(req.params.id);
+    if (!result.pdfAvailable) return res.status(503).json({ success: false, pdfAvailable: false, reason: "NO_RENDERER", note: result.note });
+    res.set("Content-Type", "application/pdf");
+    res.set("Content-Disposition", 'attachment; filename="procarta-' + result.id + '-' + result.version + '.pdf"');
+    return res.send(result.pdf);
+  } catch (error) { return procartaDocumentError(res, error, "PROCARTA_PDF_FAILED"); }
 });
 
 // L2: controlled document ingestion (metadata + provenance; extraction honest)

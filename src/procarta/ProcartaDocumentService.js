@@ -119,7 +119,7 @@ export class ProcartaDocumentService {
    * Create a new governed document in DRAFT state (version 1.0.0).
    * SOG, SOP and Operational Policy categories are distinct and governed alike.
    */
-  createDocument({ category, title, source = "", actor = "SYSTEM", caseId = null } = {}) {
+  createDocument({ category, title, source = "", actor = "SYSTEM", caseId = null, tenantScope = "default" } = {}) {
     this._assertHydrated();
     const cat = categoryFor(category);
     const id = `doc-${crypto.randomBytes(8).toString("hex")}`;
@@ -137,6 +137,7 @@ export class ProcartaDocumentService {
       status: "DRAFT",
       approvals: [],
       caseId: caseId || null,
+      tenantScope: String(tenantScope || "default").trim().slice(0, 80) || "default",
       createdBy: String(actor).slice(0, 120),
       createdAt: nowIso(),
       updatedAt: nowIso()
