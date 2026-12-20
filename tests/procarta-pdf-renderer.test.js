@@ -1,0 +1,87 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import ProcartaDocumentService from "../src/procarta/ProcartaDocumentService.js";
+import { renderProcartaDocumentPdf } from "../src/procarta/ProcartaPdfRenderer.js";
+
+function durableStore() {
+  const sections = {};
+  return {
+    readSection(name) { return structuredClone(sections[name] ?? null); },
+    writeSection(name, value) { sections[name] = structuredClone(value); },
+    async flush() {},
+    sections
+  };
+}
+
+test("PROCARTA serverless Chromium renders real, immutable, tenant-scoped PDF bytes", async () => {
+  const store = durableStore();
+  const service = new ProcartaDocumentService({ store, renderToPdf: renderProcartaDocumentPdf });
+  const document = service.createDocument({
+    category: "SOP",
+    title: "Approved Operations Procedure",
+    source: "Purpose\\nScope\\nAccountable role\\nProcedure and controls.",
+    actor: "reviewer-1",
+    tenantScope: "tenant-alpha"
+  });
+  service.submitForApproval({ id: document.id, actor: "reviewer-1" });
+  service.approveDocument({ id: document.id, actor: "approver-2" });
+
+  const result = await service.generatePdf(document.id, { tenantScope: "tenant-alpha" });
+  assert.equal(result.pdfAvailable, true);
+  assert.equal(result.contentType, "application/pdf");
+  assert.ok(Buffer.isBuffer(result.pdf));
+  assert.ok(result.pdf.length > 1000, "PDF must contain non-empty rendered document bytes");
+  assert.equal(result.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  assert.equal(result.artifact.immutable, true);
+  assert.equal(result.artifact.documentChecksum, document.checksum);
+  assert.equal(result.artifact.pdfChecksum.length, 64);
+  assert.equal(result.artifact.sizeBytes, result.pdf.length);
+
+  await assert.rejects(
+    service.generatePdf(document.id, { tenantScope: "tenant-beta" }),
+    /PROCARTA_DOCUMENT_NOT_FOUND/
+  );
+
+  const restarted = new ProcartaDocumentService({
+    store,
+    renderToPdf: async () => { throw new Error("cached immutable artifact should not be rendered again"); }
+  });
+  const restored = await restarted.generatePdf(document.id, { tenantScope: "tenant-alpha" });
+  assert.equal(restored.artifact.pdfChecksum, result.artifact.pdfChecksum);
+  assert.deepEqual(restored.pdf, result.pdf);
+});
+
+test("PROCARTA NO_RENDERER is reserved for an actual Chromium launch failure", async () => {
+  const makeApproved = (renderer) => {
+    const service = new ProcartaDocumentService({ store: durableStore(), renderToPdf: renderer });
+    const document = service.createDocument({
+      category: "SOP", title: "Failure classification", source: "Controlled content",
+      actor: "reviewer", tenantScope: "tenant-failure"
+    });
+    service.submitForApproval({ id: document.id, actor: "reviewer" });
+    service.approveDocument({ id: document.id, actor: "approver" });
+    return { service, document };
+  };
+  const launchFailure = new Error("Chromium executable could not launch");
+  launchFailure.code = "PROCARTA_CHROMIUM_LAUNCH_FAILED";
+  const unavailable = makeApproved(async () => { throw launchFailure; });
+  const noRenderer = await unavailable.service.generatePdf(unavailable.document.id, { tenantScope: "tenant-failure" });
+  assert.equal(noRenderer.reason, "NO_RENDERER");
+  assert.equal(noRenderer.pdf, undefined);
+
+  const renderFailure = makeApproved(async () => { throw new Error("page.pdf failed after browser launch"); });
+  const failedRender = await renderFailure.service.generatePdf(renderFailure.document.id, { tenantScope: "tenant-failure" });
+  assert.equal(failedRender.reason, "RENDER_FAILED");
+  assert.notEqual(failedRender.reason, "NO_RENDERER");
+});
+
+test("Vercel serverless function explicitly bundles Sparticuz Chromium assets", () => {
+  const config = JSON.parse(fs.readFileSync(new URL("../vercel.json", import.meta.url), "utf8"));
+  const apiBuild = config.builds.find((build) => build.src === "api/index.js");
+  assert.ok(apiBuild, "canonical Vercel API entrypoint must remain unchanged");
+  assert.ok(
+    apiBuild.config?.includeFiles?.includes("node_modules/@sparticuz/chromium/bin/**"),
+    "compressed Chromium binaries and runtime libraries must be included in the serverless function"
+  );
+});

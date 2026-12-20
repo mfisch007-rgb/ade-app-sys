@@ -141,22 +141,26 @@ test("Stage 2: verifyIntegrity reports valid checksum and flags tampering", () =
 test("Stage 2: generatePdf without a renderer is honest and does not claim a PDF", () => {
   const svc = new ProcartaDocumentService();
   const doc = svc.createDocument({ category: "CHANGE_MANAGEMENT_POLICY", title: "Change", source: "change", actor: "admin" });
+  svc.submitForApproval({ id: doc.id, actor: "admin" });
+  svc.approveDocument({ id: doc.id, actor: "approver" });
   return svc.generatePdf(doc.id).then((result) => {
     assert.equal(result.pdfAvailable, false);
-    assert.equal(result.reason, "NO_RENDERER");
-    assert.ok(/not claimed/.test(result.note || ""));
+    assert.equal(result.reason, "RENDERER_NOT_CONFIGURED");
+    assert.ok(/no PDF bytes were created/.test(result.note || ""));
     assert.equal(result.pdf, undefined);
   });
 });
 
 test("Stage 2: generatePdf with a renderer produces a PDF and reports availability", async () => {
-  const svc = new ProcartaDocumentService({ renderToPdf: async (doc) => ({ buffer: Buffer.from(`PDF-CONTENT-${doc.id}`) }) });
+  const svc = new ProcartaDocumentService({ renderToPdf: async (doc) => ({ buffer: Buffer.from(`%PDF-1.4\\n${doc.id}\\n%%EOF\\n`) }) });
   const doc = svc.createDocument({ category: "ESCALATION_POLICY", title: "Escalation", source: "esc", actor: "admin" });
+  svc.submitForApproval({ id: doc.id, actor: "admin" });
+  svc.approveDocument({ id: doc.id, actor: "approver" });
   const result = await svc.generatePdf(doc.id);
   assert.equal(result.pdfAvailable, true);
   assert.equal(result.contentType, "application/pdf");
   assert.ok(Buffer.isBuffer(result.pdf));
-  assert.equal(result.pdf.toString(), `PDF-CONTENT-${doc.id}`);
+  assert.equal(result.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
 });
 
 test("Stage 2: unknown document is rejected across operations", () => {

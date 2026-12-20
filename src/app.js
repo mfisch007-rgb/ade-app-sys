@@ -102,6 +102,7 @@ import { buildResendWebhookEvidence, verifyResendWebhook } from "./notification/
 import { appendResendTenantEvidence, readResendTenantEvidence } from "./notification/ResendTenantEvidence.js";
 import { ProcartaExecutionEngine } from "./procarta/ProcartaExecutionEngine.js";
 import { ProcartaDocumentService } from "./procarta/ProcartaDocumentService.js";
+import { renderProcartaDocumentPdf } from "./procarta/ProcartaPdfRenderer.js";
 import { calculateProcartaQuote, quoteAcceptanceMatches } from "./procarta/ProcartaPricing.js";
 import { PROCARTA_PRICING_DEFAULTS, PROCARTA_INDUSTRY_MULTIPLIERS } from "./procarta/ProcartaPricing.js";
 import {
@@ -452,7 +453,8 @@ const accountableOfficerRegistry = new AccountableOfficerRegistry({
 // One canonical PROCARTA document service; records share the existing runtime store.
 const procartaDocumentService = new ProcartaDocumentService({
   store: runtimeConfig,
-  eventBus: kernel?.eventBus || null
+  eventBus: kernel?.eventBus || null,
+  renderToPdf: renderProcartaDocumentPdf
 });
 
 // Central storage-readiness gate — distinguishes durable configured vs ephemeral.
@@ -3685,8 +3687,8 @@ const procartaTenantDocument = (req, id) => {
 const procartaDocumentError = (res, error, fallback) => {
   const code = error?.code || fallback;
   const status = code === "PROCARTA_DOCUMENT_NOT_FOUND" ? 404 :
-    code === "PROCARTA_DOCUMENT_VERSION_LOCKED" ? 409 :
-    code === "PROCARTA_DOCUMENT_STATE_UNAVAILABLE" || code === "PROCARTA_DOCUMENT_STORAGE_FAILED" ? 503 : 400;
+    code === "PROCARTA_DOCUMENT_VERSION_LOCKED" || code === "PROCARTA_DOCUMENT_NOT_APPROVED" || code === "PROCARTA_PDF_VERSION_IMMUTABLE" ? 409 :
+    code === "PROCARTA_DOCUMENT_STATE_UNAVAILABLE" || code === "PROCARTA_DOCUMENT_STORAGE_FAILED" || code === "PROCARTA_PDF_STORAGE_FAILED" || code === "PROCARTA_PDF_ARTIFACT_INTEGRITY_FAILED" ? 503 : 400;
   return res.status(status).json({ success: false, error: code });
 };
 app.get('/api/v1/procarta/documents/categories', security.requireAuth(), (_req, res) => {
@@ -3764,12 +3766,22 @@ app.post('/api/v1/procarta/documents/:id/new-version', security.requireLevel(1),
     return res.status(201).json({ success: true, document });
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_VERSION_FAILED"); }
 });
-app.get('/api/v1/procarta/documents/:id/pdf', security.requireLevel(1), async (req, res) => {
+app.get('/api/v1/procarta/documents/:id/pdf', security.requireLevel(1), requireDurableStorage, async (req, res) => {
   if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   try {
-    const result = await procartaDocumentService.generatePdf(req.params.id);
-    if (!result.pdfAvailable) return res.status(503).json({ success: false, pdfAvailable: false, reason: "NO_RENDERER", note: result.note });
+    const result = await procartaDocumentService.generatePdf(req.params.id, {
+      tenantScope: runtimeCommercialScope(req)
+    });
+    if (!result.pdfAvailable) {
+      const status = result.reason === "NO_RENDERER" ? 503 : 500;
+      return res.status(status).json({ success: false, pdfAvailable: false, reason: result.reason, note: result.note });
+    }
+    await runtimeConfig.flush();
     res.set("Content-Type", "application/pdf");
+    res.set("Content-Length", String(result.pdf.length));
+    res.set("Cache-Control", "private, no-store");
+    res.set("ETag", '"' + result.artifact.pdfChecksum + '"');
+    res.set("X-ADE-Document-Version", result.version);
     res.set("Content-Disposition", 'attachment; filename="procarta-' + result.id + '-' + result.version + '.pdf"');
     return res.send(result.pdf);
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_PDF_FAILED"); }

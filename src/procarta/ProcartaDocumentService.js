@@ -68,6 +68,7 @@ export class ProcartaDocumentService {
     // injectable PDF renderer: (html) => Promise<Buffer> | Buffer
     this.renderToPdf = typeof renderToPdf === "function" ? renderToPdf : null;
     this.documents = new Map(); // id -> document record
+    this.pdfArtifacts = new Map(); // tenant/document/version -> immutable PDF artifact
     this._hydrationError = null;
     this._hydrate();
   }
@@ -288,30 +289,127 @@ export class ProcartaDocumentService {
     return { id: document.id, version: document.version, status: document.status, checksum: document.checksum, currentChecksum: current, valid };
   }
 
+  _pdfArtifactKey(document) {
+    return JSON.stringify([document.tenantScope, document.id, document.version]);
+  }
+
+  _readPdfArtifacts() {
+    try {
+      const stored = this.store?.readSection?.("procartaPdfArtifacts");
+      if (stored && typeof stored === "object" && !Array.isArray(stored)) return stored;
+      return Object.fromEntries(this.pdfArtifacts);
+    } catch (error) {
+      throw fail("PROCARTA_PDF_STORAGE_FAILED", String(error?.message || error));
+    }
+  }
+
+  _restorePdfArtifact(document, artifact) {
+    if (!artifact || artifact.documentChecksum !== document.checksum ||
+        artifact.tenantScope !== document.tenantScope ||
+        artifact.documentId !== document.id ||
+        artifact.version !== document.version) {
+      throw fail("PROCARTA_PDF_VERSION_IMMUTABLE", "an artifact already exists for this document version with different source evidence.");
+    }
+    const buffer = Buffer.from(String(artifact.bytesBase64 || ""), "base64");
+    if (buffer.length <= 5 || buffer.length !== Number(artifact.sizeBytes) ||
+        buffer.subarray(0, 5).toString("ascii") !== "%PDF-" ||
+        sha256(buffer) !== artifact.pdfChecksum) {
+      throw fail("PROCARTA_PDF_ARTIFACT_INTEGRITY_FAILED");
+    }
+    return {
+      id: document.id,
+      version: document.version,
+      status: document.status,
+      pdfAvailable: true,
+      pdf: buffer,
+      contentType: "application/pdf",
+      artifact: {
+        storageKey: artifact.storageKey,
+        documentChecksum: artifact.documentChecksum,
+        pdfChecksum: artifact.pdfChecksum,
+        sizeBytes: artifact.sizeBytes,
+        createdAt: artifact.createdAt,
+        immutable: true
+      }
+    };
+  }
+
+  _persistPdfArtifact(document, buffer) {
+    const key = this._pdfArtifactKey(document);
+    const artifacts = this._readPdfArtifacts();
+    if (artifacts[key]) return this._restorePdfArtifact(document, artifacts[key]);
+    const artifact = {
+      storageKey: key,
+      tenantScope: document.tenantScope,
+      documentId: document.id,
+      version: document.version,
+      documentChecksum: document.checksum,
+      pdfChecksum: sha256(buffer),
+      contentType: "application/pdf",
+      sizeBytes: buffer.length,
+      bytesBase64: buffer.toString("base64"),
+      createdAt: nowIso(),
+      immutable: true
+    };
+    try {
+      if (this.store && typeof this.store.writeSection === "function") {
+        artifacts[key] = artifact;
+        this.store.writeSection("procartaPdfArtifacts", artifacts);
+      } else if (this.store) {
+        throw new Error("canonical document store does not support section writes");
+      }
+      this.pdfArtifacts.set(key, artifact);
+    } catch (error) {
+      throw fail("PROCARTA_PDF_STORAGE_FAILED", String(error?.message || error));
+    }
+    return this._restorePdfArtifact(document, artifact);
+  }
+
   /**
-   * Downloadable PDF. Honest about availability: produced only when a renderer
-   * is configured (Playwright/Chromium). Never fabricates a PDF or claims one
-   * exists when it does not.
+   * Publish only approved document versions. The tenant/document/version key
+   * is immutable and stores both the PDF bytes and their SHA-256 evidence in
+   * the existing canonical runtime store.
    */
   async generatePdf(id, options = {}) {
     const document = this.getDocument(id);
     if (!document) throw fail("PROCARTA_DOCUMENT_NOT_FOUND");
+    const tenantScope = String(options.tenantScope ?? document.tenantScope).trim();
+    if (!tenantScope || tenantScope !== document.tenantScope) throw fail("PROCARTA_DOCUMENT_NOT_FOUND");
+    if (document.status !== "APPROVED") throw fail("PROCARTA_DOCUMENT_NOT_APPROVED");
+
+    const key = this._pdfArtifactKey(document);
+    const artifacts = this._readPdfArtifacts();
+    if (artifacts[key]) return this._restorePdfArtifact(document, artifacts[key]);
+
     const render = options.renderToPdf || this.renderToPdf;
     if (typeof render !== "function") {
-      this._audit("PROCARTA_PDF_UNAVAILABLE", { documentId: id, reason: "NO_RENDERER" });
-      return { id, version: document.version, status: document.status, pdfAvailable: false, reason: "NO_RENDERER", note: "Playwright/Chromium renderer not configured; PDF not claimed." };
+      this._audit("PROCARTA_PDF_UNAVAILABLE", { documentId: id, reason: "RENDERER_NOT_CONFIGURED" });
+      return { id, version: document.version, status: document.status, pdfAvailable: false, reason: "RENDERER_NOT_CONFIGURED", note: "No PDF renderer is configured; no PDF bytes were created." };
     }
+
     let buffer;
     try {
       const result = await render(document);
       buffer = result && result.buffer ? result.buffer : result;
-      if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer || "");
+      if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer ?? "");
+      if (buffer.length <= 5 || buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
+        throw fail("PROCARTA_PDF_OUTPUT_INVALID", "renderer did not return a valid PDF file.");
+      }
     } catch (error) {
-      this._audit("PROCARTA_PDF_FAILED", { documentId: id, error: String(error?.message || error) });
-      return { id, version: document.version, status: document.status, pdfAvailable: false, reason: "RENDER_FAILED", error: String(error?.message || error) };
+      const reason = error?.code === "PROCARTA_CHROMIUM_LAUNCH_FAILED" ? "NO_RENDERER" : "RENDER_FAILED";
+      this._audit("PROCARTA_PDF_FAILED", { documentId: id, version: document.version, reason, error: String(error?.message || error) });
+      return { id, version: document.version, status: document.status, pdfAvailable: false, reason, error: String(error?.message || error) };
     }
-    this._audit("PROCARTA_PDF_GENERATED", { documentId: id, version: document.version, bytes: buffer.length });
-    return { id, version: document.version, status: document.status, pdfAvailable: true, pdf: buffer, contentType: "application/pdf" };
+
+    const persisted = this._persistPdfArtifact(document, buffer);
+    this._audit("PROCARTA_PDF_GENERATED", {
+      documentId: id,
+      version: document.version,
+      tenantScope,
+      bytes: persisted.pdf.length,
+      pdfChecksum: persisted.artifact.pdfChecksum
+    });
+    return persisted;
   }
 }
 
