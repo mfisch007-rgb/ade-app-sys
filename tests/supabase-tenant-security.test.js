@@ -44,14 +44,14 @@ test("neither file grants SELECT to anon", () => {
 
 test("anonymous access is revoked in both files", () => {
   for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
-    assert.match(sql, /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+FROM\s+PUBLIC,\s*anon,\s*authenticated/i, `${name}: revoke anon tables`);
-    assert.match(sql, /REVOKE\s+USAGE\s+ON\s+SCHEMA\s+public\s+FROM\s+PUBLIC,\s*anon,\s*authenticated/i, `${name}: revoke anon schema usage`);
+    assert.match(sql, /REVOKE\\s+ALL\\s+ON\\s+ALL\\s+TABLES\\s+IN\\s+SCHEMA\\s+public\\s+FROM\\s+PUBLIC,\\s*anon,\\s*authenticated/i, `${name}: revoke anon tables`);
+    assert.match(sql, /REVOKE\\s+USAGE\\s+ON\\s+SCHEMA\\s+public\\s+FROM\\s+PUBLIC,\\s*anon,\\s*authenticated/i, `${name}: revoke anon schema usage`);
   }
 });
 
 test("direct table access is withheld from authenticated", () => {
   for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
-    assert.match(sql, /REVOKE\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+FROM\s+PUBLIC,\s*anon,\s*authenticated/i, `${name}: revoke authenticated tables`);
+    assert.match(sql, /REVOKE\\s+ALL\\s+ON\\s+ALL\\s+TABLES\\s+IN\\s+SCHEMA\\s+public\\s+FROM\\s+PUBLIC,\\s*anon,\\s*authenticated/i, `${name}: revoke authenticated tables`);
   }
   assert.doesNotMatch(schema, /GRANT\s+SELECT[^;]*TO\s+authenticated/i);
   assert.doesNotMatch(migration, /GRANT\s+SELECT[^;]*TO\s+authenticated/i);
