@@ -195,8 +195,20 @@ export class ProcartaPaymentReceipt {
     let buffer;
     try {
       const rendered = await render(receipt.source);
-      buffer = rendered && rendered.buffer ? rendered.buffer : rendered;
-      if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer || "");
+      // Buffers and typed-array views expose an underlying .buffer too. Preserve
+      // their byteOffset/byteLength instead of returning the entire backing pool.
+      const candidate = Buffer.isBuffer(rendered) || ArrayBuffer.isView(rendered)
+        ? rendered
+        : rendered?.buffer ?? rendered;
+      if (Buffer.isBuffer(candidate)) {
+        buffer = candidate;
+      } else if (ArrayBuffer.isView(candidate)) {
+        buffer = Buffer.from(candidate.buffer, candidate.byteOffset, candidate.byteLength);
+      } else if (candidate instanceof ArrayBuffer) {
+        buffer = Buffer.from(candidate);
+      } else {
+        buffer = Buffer.from(candidate ?? "");
+      }
     } catch (error) {
       const rendererUnavailable = ["PROCARTA_CHROMIUM_LAUNCH_FAILED", "PROCARTA_PDF_RENDERER_DEPENDENCY_MISSING"].includes(error?.code);
       return {
