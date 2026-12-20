@@ -52,6 +52,30 @@ test("PROCARTA serverless Chromium renders real, immutable, tenant-scoped PDF by
   assert.deepEqual(restored.pdf, result.pdf);
 });
 
+test("PROCARTA PDF validation preserves Buffer and typed-array byte offsets", async () => {
+  const pdf = Buffer.from("%PDF-1.7\nADE offset-safe PDF\n%%EOF");
+  const padded = Buffer.concat([Buffer.from("prefix"), pdf, Buffer.from("suffix")]);
+  const bufferView = padded.subarray(6, padded.length - 6);
+  const typedView = new Uint8Array(padded.buffer, padded.byteOffset + 6, pdf.length);
+
+  for (const [name, renderToPdf] of [
+    ["Buffer", async () => bufferView],
+    ["wrapped Uint8Array", async () => ({ buffer: typedView })]
+  ]) {
+    const service = new ProcartaDocumentService({ store: durableStore(), renderToPdf });
+    const document = service.createDocument({
+      category: "SOP", title: name + " byte view", source: "Offset regression",
+      actor: "reviewer", tenantScope: "tenant-offset"
+    });
+    service.submitForApproval({ id: document.id, actor: "reviewer" });
+    service.approveDocument({ id: document.id, actor: "approver" });
+    const result = await service.generatePdf(document.id, { tenantScope: "tenant-offset" });
+    assert.equal(result.pdfAvailable, true, name + " must preserve the PDF view");
+    assert.deepEqual(result.pdf, pdf);
+    assert.equal(result.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  }
+});
+
 test("PROCARTA NO_RENDERER is reserved for an actual Chromium launch failure", async () => {
   const makeApproved = (renderer) => {
     const service = new ProcartaDocumentService({ store: durableStore(), renderToPdf: renderer });

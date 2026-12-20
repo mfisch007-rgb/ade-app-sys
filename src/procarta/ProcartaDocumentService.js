@@ -65,7 +65,7 @@ export class ProcartaDocumentService {
   constructor({ store = null, eventBus = null, renderToPdf = null } = {}) {
     this.store = store;
     this.eventBus = eventBus;
-    // injectable PDF renderer: (html) => Promise<Buffer> | Buffer
+    // injectable PDF renderer: (document) => Buffer, Uint8Array, ArrayBuffer, or { buffer }
     this.renderToPdf = typeof renderToPdf === "function" ? renderToPdf : null;
     this.documents = new Map(); // id -> document record
     this.pdfArtifacts = new Map(); // tenant/document/version -> immutable PDF artifact
@@ -390,8 +390,21 @@ export class ProcartaDocumentService {
     let buffer;
     try {
       const result = await render(document);
-      buffer = result && result.buffer ? result.buffer : result;
-      if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer ?? "");
+      // Buffers and typed-array views expose an underlying .buffer too. Do not
+      // unwrap those views: preserve their byteOffset/byteLength so the PDF
+      // header is read from the actual returned bytes, not the whole pool.
+      const candidate = Buffer.isBuffer(result) || ArrayBuffer.isView(result)
+        ? result
+        : result?.buffer ?? result;
+      if (Buffer.isBuffer(candidate)) {
+        buffer = candidate;
+      } else if (ArrayBuffer.isView(candidate)) {
+        buffer = Buffer.from(candidate.buffer, candidate.byteOffset, candidate.byteLength);
+      } else if (candidate instanceof ArrayBuffer) {
+        buffer = Buffer.from(candidate);
+      } else {
+        buffer = Buffer.from(candidate ?? "");
+      }
       if (buffer.length <= 5 || buffer.subarray(0, 5).toString("ascii") !== "%PDF-") {
         throw fail("PROCARTA_PDF_OUTPUT_INVALID", "renderer did not return a valid PDF file.");
       }
