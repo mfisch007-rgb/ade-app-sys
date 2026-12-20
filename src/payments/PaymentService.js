@@ -602,6 +602,7 @@ export class PaymentService {
       this.entitlements.set(scope, ent);
       intent.status = "GRANTED";
       intent.grantedAt = ent.at;
+      intent.grantedPlan = ent.plan;
       try {
         this._persist();
       } catch (error) {
@@ -620,19 +621,25 @@ export class PaymentService {
       // (safe, retryable) and the result reports engagementPending rather than
       // false success.
       try {
-        const provisioned = this.engagementOrchestrator?.provisionEngagement?.({
+        if (typeof this.engagementOrchestrator?.provisionEngagement !== "function") {
+          throw fail("ENGAGEMENT_ORCHESTRATOR_NOT_WIRED", "verified payment is retained, but engagement provisioning is unavailable.");
+        }
+        const provisioned = this.engagementOrchestrator.provisionEngagement({
           reference, caseId: intent.caseId || null, tenantScope: scope,
           quoteReference: intent.quoteReference || null, quoteVersion: intent.quoteVersion || null,
           amountKobo: intent.amountKobo, currency: intent.currency, plan: ent.plan
         });
-        if (provisioned) {
-          intent.engagementProvisioned = provisioned.engagement.engagementId;
-          intent.engagementDuplicate = provisioned.duplicate;
-          intent.engagementStatus = provisioned.engagement.status;
+        if (!provisioned?.engagement || provisioned.engagement.status !== "PROVISIONED") {
+          throw fail("ENGAGEMENT_PROVISIONING_INCOMPLETE");
         }
+        intent.engagementProvisioned = provisioned.engagement.engagementId;
+        intent.engagementDuplicate = Boolean(provisioned.duplicate);
+        intent.engagementStatus = "PROVISIONED";
+        delete intent.engagementLastErrorCode;
       } catch (provisionError) {
         intent.engagementStatus = "PENDING_RETRY";
-        this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: scope, reference, error: String(provisionError?.code || provisionError?.message) });
+        intent.engagementLastErrorCode = String(provisionError?.code || "ENGAGEMENT_PROVISION_FAILED").slice(0, 100);
+        this._audit("ENGAGEMENT_PROVISION_FAILED", { tenantScope: scope, reference, error: intent.engagementLastErrorCode });
       }
       return {
         success: true,
@@ -721,7 +728,10 @@ export class PaymentService {
     if (!verifiedEmail || !expectedEmail || verifiedEmail !== expectedEmail) {
       throw fail("PAYMENT_CUSTOMER_MISMATCH", "verified transaction customer identity is missing or does not match the issued checkout.");
     }
-    return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    const result = await this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    const engagementReconciliation = await this.reconcilePendingEngagements({ tenantScope: scope, actor: "provider:paystack" });
+    const engagementPending = this._pending.get(reference)?.engagementStatus === "PENDING_RETRY";
+    return { ...result, engagementPending, engagementReconciliation };
   }
 
   async handleWebhookAsync(args = {}) {
@@ -734,6 +744,97 @@ export class PaymentService {
       this.#restore(snapshot);
       throw error;
     }
+  }
+
+  pendingEngagementProvisioning({ tenantScope = null, reference = null } = {}) {
+    this._assertHydrated();
+    const scopeFilter = tenantScope == null ? null : String(tenantScope || "default");
+    const referenceFilter = reference == null ? null : String(reference || "").trim();
+    return [...this._pending.values()]
+      .filter((intent) =>
+        intent?.status === "GRANTED" &&
+        intent?.engagementStatus === "PENDING_RETRY" &&
+        (scopeFilter == null || String(intent.tenantScope || "default") === scopeFilter) &&
+        (referenceFilter == null || String(intent.reference || "") === referenceFilter)
+      )
+      .sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")))
+      .map((intent) => ({
+        reference: String(intent.reference || ""),
+        tenantScope: String(intent.tenantScope || "default"),
+        caseId: intent.caseId || null,
+        quoteReference: intent.quoteReference || null,
+        quoteVersion: intent.quoteVersion || null,
+        amountKobo: Number(intent.amountKobo || 0),
+        currency: String(intent.currency || "NGN"),
+        plan: intent.grantedPlan || null,
+        status: intent.status,
+        engagementStatus: intent.engagementStatus,
+        createdAt: intent.createdAt || null,
+        grantedAt: intent.grantedAt || null,
+        errorCode: intent.engagementLastErrorCode || null
+      }));
+  }
+
+  async reconcilePendingEngagements({ tenantScope = null, reference = null, actor = "system:payment-engagement-reconciler" } = {}) {
+    this._assertHydrated();
+    const pending = this.pendingEngagementProvisioning({ tenantScope, reference });
+    if (!pending.length) return { success: true, attempted: 0, provisioned: 0, pending: 0, results: [] };
+    if (typeof this.engagementOrchestrator?.provisionEngagement !== "function") {
+      return {
+        success: false, attempted: pending.length, provisioned: 0, pending: pending.length,
+        results: pending.map((item) => ({ reference: item.reference, success: false, status: "PENDING_RETRY", errorCode: "ENGAGEMENT_ORCHESTRATOR_NOT_WIRED" }))
+      };
+    }
+    const results = [];
+    for (const item of pending) {
+      const intent = this._pending.get(item.reference);
+      try {
+        if (!intent || intent.status !== "GRANTED" || String(intent.tenantScope || "default") !== item.tenantScope) {
+          throw fail("PAYMENT_INTENT_TENANT_MISMATCH");
+        }
+        const existing = this.engagementOrchestrator.getEngagement?.(item.reference) || null;
+        if (existing && (
+          String(existing.tenantScope || "default") !== item.tenantScope ||
+          String(existing.caseId || "") !== String(intent.caseId || null) ||
+          String(existing.quoteVersion || "") !== String(intent.quoteVersion || "")
+        )) throw fail("ENGAGEMENT_IDENTITY_MISMATCH");
+        let provisioned;
+        if (existing && ["PENDING_RETRY", "PROVISIONING"].includes(String(existing.status || ""))) {
+          provisioned = await this.engagementOrchestrator.retryProvisionEngagement(item.reference);
+        } else if (existing?.status === "PROVISIONED") {
+          provisioned = { success: true, duplicate: true, engagement: existing };
+        } else if (existing) {
+          throw fail("ENGAGEMENT_STATE_NOT_RETRYABLE");
+        } else {
+          const currentEntitlement = this.entitlements.get(item.tenantScope);
+          const plan = intent.grantedPlan || (currentEntitlement?.reference === item.reference ? currentEntitlement.plan : null);
+          if (!plan) throw fail("ENGAGEMENT_PLAN_MISSING", "the original granted plan is unavailable; manual review is required.");
+          provisioned = this.engagementOrchestrator.provisionEngagement({
+            reference: item.reference, caseId: intent.caseId || null, tenantScope: item.tenantScope,
+            quoteReference: intent.quoteReference || null, quoteVersion: intent.quoteVersion || null,
+            amountKobo: intent.amountKobo, currency: intent.currency, plan, actor
+          });
+        }
+        const engagement = provisioned?.engagement;
+        if (!engagement || engagement.status !== "PROVISIONED") throw fail("ENGAGEMENT_PROVISIONING_INCOMPLETE");
+        intent.engagementProvisioned = engagement.engagementId;
+        intent.engagementDuplicate = Boolean(provisioned.duplicate);
+        intent.engagementStatus = "PROVISIONED";
+        delete intent.engagementLastErrorCode;
+        results.push({ reference: item.reference, success: true, status: "PROVISIONED", engagementId: engagement.engagementId, duplicate: Boolean(provisioned.duplicate) });
+        this._audit("ENGAGEMENT_RECONCILED", { tenantScope: item.tenantScope, reference: item.reference, actor });
+      } catch (error) {
+        intent.engagementStatus = "PENDING_RETRY";
+        intent.engagementLastErrorCode = String(error?.code || "ENGAGEMENT_RECONCILIATION_FAILED").slice(0, 100);
+        results.push({ reference: item.reference, success: false, status: "PENDING_RETRY", errorCode: intent.engagementLastErrorCode });
+        this._audit("ENGAGEMENT_RECONCILIATION_FAILED", { tenantScope: item.tenantScope, reference: item.reference, actor, error: intent.engagementLastErrorCode });
+      }
+    }
+    await this._persistAsync();
+    const provisionedCount = results.filter((item) => item.success).length;
+    const pendingCount = results.length - provisionedCount;
+    this._audit("ENGAGEMENT_RECONCILIATION_COMPLETED", { tenantScope: tenantScope == null ? "ALL" : String(tenantScope), attempted: results.length, provisioned: provisionedCount, pending: pendingCount, actor });
+    return { success: pendingCount === 0, attempted: results.length, provisioned: provisionedCount, pending: pendingCount, results };
   }
 
   /** Resolve webhook tenant from server-created checkout state, never query/body hints. */

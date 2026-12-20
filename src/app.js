@@ -916,6 +916,10 @@ const storageHydration = (async () => {
   paymentService.reloadFromStore();
   engagementOrchestrator.reloadFromStore();
   paymentReceiptService.reloadFromStore();
+  const engagementRecovery = await paymentService.reconcilePendingEngagements({ actor: "system:startup" });
+  if (engagementRecovery.pending > 0) {
+    console.warn("[ENGAGEMENT][RECOVERY] pending engagements remain after startup reconciliation:", engagementRecovery.pending);
+  }
 })().catch((error) => {
   console.error("[STORAGE][FATAL] authoritative hydration failed; refusing ephemeral fallback:", error?.message || error);
   throw error;
@@ -3918,6 +3922,29 @@ app.post('/api/v1/admin/payments/customer-facing', security.requireLevel(2), req
     res.json({ success: true, payment: out });
   } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_CUSTOMER_FAILED", message: e.message }); }
 });
+app.get('/api/v1/admin/payments/engagements/pending', security.requireLevel(2), requirePaymentAdmin, requireDurableStorage, (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    res.json({ success: true, pending: paymentService.pendingEngagementProvisioning({ tenantScope }) });
+  } catch (error) {
+    res.status(503).json({ success: false, error: error.code || "ENGAGEMENT_PENDING_LIST_FAILED" });
+  }
+});
+app.post('/api/v1/admin/payments/engagements/reconcile', security.requireLevel(2), requirePaymentAdmin, requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const result = await paymentService.reconcilePendingEngagements({
+      tenantScope,
+      reference: req.body?.reference || null,
+      actor: req.person?.username || req.identity?.subject || "admin"
+    });
+    await runtimeConfig.flush?.();
+    res.status(result.success ? 200 : 202).json({ success: result.success, ...result });
+  } catch (error) {
+    res.status(503).json({ success: false, error: error.code || "ENGAGEMENT_RECONCILIATION_FAILED", message: error.message });
+  }
+});
+
 // Customer-facing availability gate (public; truthful; never leaks secrets)
 app.get('/api/v1/account/payments/availability', security.requireLevel(1), (req, res) => {
   try {
@@ -4041,10 +4068,20 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
       throw fe;
     }
     if (fin?.duplicate) {
-      // Replay: financial outcome already recorded AND entitlement already
-      // applied on first delivery — return both without re-executing.
+      // Financial dedupe must not suppress recovery of a previously verified
+      // payment whose engagement provisioning was left pending.
+      const engagementReconciliation = await paymentService.reconcilePendingEngagements({
+        tenantScope,
+        actor: "provider:paystack:duplicate"
+      });
       await runtimeConfig.flush?.();
-      return res.json({ success: true, duplicate: true, financial: fin.outcome, entitlement: paymentService.entitlementFor(tenantScope) });
+      return res.json({
+        success: true,
+        duplicate: true,
+        financial: fin.outcome,
+        entitlement: paymentService.entitlementFor(tenantScope),
+        engagementReconciliation
+      });
     }
     const out = await paymentService.handleProviderWebhookAsync({
       tenantScope, rawBody, signature, event: req.body && req.body.event ? req.body : null

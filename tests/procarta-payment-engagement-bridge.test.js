@@ -475,3 +475,113 @@ test("P0.1-BR-16 retryProvisionEngagement recovers a PENDING_RETRY engagement wi
 
 before(async () => { });
 after(async () => { });
+
+test("P0.1-BR-22 pending engagement is reconstructed from the durable payment intent after restart", async () => {
+  const paymentStore = stubStore();
+  const engagementStore = failingOrchestratorStore();
+  const secrets = secretsWith("sk_test_bridge");
+  const bus = stubBus();
+  const first = new PaymentService({ store: paymentStore, secrets, eventBus: bus });
+  const firstOrchestrator = new EngagementOrchestrator({ eventBus: bus, engagementStore });
+  first.engagementOrchestrator = firstOrchestrator;
+  first.configure({ tenantScope: "tenant-bridge", environment: "TEST", secretKey: "sk_test_bridge", actor: "admin", reason: "setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await first.verifyAsync({ tenantScope: "tenant-bridge", actor: "admin" });
+  first.setState({ tenantScope: "tenant-bridge", to: "TEST", actor: "admin", reason: "enable test" });
+  first.setCustomerFacing({ tenantScope: "tenant-bridge", on: true, actor: "admin", reason: "show test checkout" });
+  const { reference, amountKobo } = await issuePreparedIntent(first);
+  const body = chargeSuccessBody(reference, amountKobo);
+  engagementStore.setShouldFail(true);
+  const paid = await first.handleWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature: signed("sk_test_bridge", body) });
+  assert.equal(paid.outcome, "GRANT");
+  assert.equal(paid.engagementPending, true);
+  assert.equal(first.getIntent(reference).grantedPlan, "PROFESSIONAL");
+  assert.equal(paymentStore.readSection("paymentService").pending[reference].engagementStatus, "PENDING_RETRY");
+  assert.equal(engagementStore.readSection("engagements"), null);
+
+  engagementStore.setShouldFail(false);
+  const restarted = new PaymentService({ store: paymentStore, secrets, eventBus: bus });
+  const restartedOrchestrator = new EngagementOrchestrator({ eventBus: bus, engagementStore });
+  restarted.engagementOrchestrator = restartedOrchestrator;
+  assert.equal(restarted.getIntent(reference).engagementStatus, "PENDING_RETRY");
+  assert.equal(restartedOrchestrator.getEngagement(reference), null);
+  const recovery = await restarted.reconcilePendingEngagements({ tenantScope: "tenant-bridge", actor: "test:restart" });
+  assert.equal(recovery.provisioned, 1);
+  assert.equal(recovery.pending, 0);
+  assert.equal(restarted.getIntent(reference).engagementStatus, "PROVISIONED");
+  assert.equal(restartedOrchestrator.getEngagement(reference).status, "PROVISIONED");
+
+  const finalOrchestrator = new EngagementOrchestrator({ engagementStore });
+  assert.equal(finalOrchestrator.getEngagement(reference).status, "PROVISIONED");
+  assert.equal((await restarted.reconcilePendingEngagements({ tenantScope: "tenant-bridge" })).attempted, 0);
+});
+
+test("P0.1-BR-23 tenant filter cannot reconcile another tenant's pending engagement", async () => {
+  const paymentStore = stubStore();
+  const engagementStore = failingOrchestratorStore();
+  const secrets = secretsWith("sk_test_bridge");
+  const bus = stubBus();
+  const svc = new PaymentService({ store: paymentStore, secrets, eventBus: bus });
+  const orchestrator = new EngagementOrchestrator({ eventBus: bus, engagementStore });
+  svc.engagementOrchestrator = orchestrator;
+  svc.configure({ tenantScope: "tenant-bridge", environment: "TEST", secretKey: "sk_test_bridge", actor: "admin", reason: "setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope: "tenant-bridge", actor: "admin" });
+  svc.setState({ tenantScope: "tenant-bridge", to: "TEST", actor: "admin", reason: "enable test" });
+  svc.setCustomerFacing({ tenantScope: "tenant-bridge", on: true, actor: "admin", reason: "show test checkout" });
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  engagementStore.setShouldFail(true);
+  const body = chargeSuccessBody(reference, amountKobo);
+  await svc.handleWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature: signed("sk_test_bridge", body) });
+  const otherTenant = await svc.reconcilePendingEngagements({ tenantScope: "tenant-other" });
+  assert.equal(otherTenant.attempted, 0);
+  assert.equal(svc.getIntent(reference).engagementStatus, "PENDING_RETRY");
+  engagementStore.setShouldFail(false);
+  const ownTenant = await svc.reconcilePendingEngagements({ tenantScope: "tenant-bridge" });
+  assert.equal(ownTenant.provisioned, 1);
+  assert.equal(orchestrator.getEngagement(reference).tenantScope, "tenant-bridge");
+});
+
+test("P0.1-BR-24 duplicate verified provider webhook retries a previously pending engagement", async () => {
+  const paymentStore = stubStore();
+  const engagementStore = failingOrchestratorStore();
+  const secrets = secretsWith("sk_test_bridge");
+  const bus = stubBus();
+  const remote = { status: "success", reference: "", amount: 20962500, currency: "NGN", domain: "test", customer: { email: "buyer@example.test" } };
+  const svc = new PaymentService({ store: paymentStore, secrets, eventBus: bus, fetchImpl: bridgeFetch(remote) });
+  const orchestrator = new EngagementOrchestrator({ eventBus: bus, engagementStore });
+  svc.engagementOrchestrator = orchestrator;
+  svc.configure({ tenantScope: "tenant-bridge", environment: "TEST", secretKey: "sk_test_bridge", actor: "admin", reason: "setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope: "tenant-bridge", actor: "admin" });
+  svc.setState({ tenantScope: "tenant-bridge", to: "TEST", actor: "admin", reason: "enable test" });
+  svc.setCustomerFacing({ tenantScope: "tenant-bridge", on: true, actor: "admin", reason: "show test checkout" });
+  const { reference, amountKobo } = await issueInitializedIntent(svc, remote);
+  remote.reference = reference;
+  remote.amount = amountKobo;
+  const body = chargeSuccessBody(reference, amountKobo);
+  const args = { tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature: signed("sk_test_bridge", body), event: body };
+  engagementStore.setShouldFail(true);
+  const first = await svc.handleProviderWebhookAsync(args);
+  assert.equal(first.engagementPending, true);
+  assert.equal(first.engagementReconciliation.pending, 1);
+  engagementStore.setShouldFail(false);
+  const replay = await svc.handleProviderWebhookAsync(args);
+  assert.equal(replay.duplicate, true);
+  assert.equal(replay.engagementPending, false);
+  assert.equal(replay.engagementReconciliation.provisioned, 1);
+  assert.equal(orchestrator.engagements.size, 1);
+  assert.equal(orchestrator.getEngagement(reference).status, "PROVISIONED");
+});
+
+test("P0.1-BR-25 payment cannot report a completed engagement when the orchestrator is not wired", async () => {
+  const store = stubStore();
+  const svc = new PaymentService({ store, secrets: secretsWith("sk_test_bridge"), eventBus: stubBus() });
+  svc.configure({ tenantScope: "tenant-bridge", environment: "TEST", secretKey: "sk_test_bridge", actor: "admin", reason: "setup", planMappings: { PLN_bridge: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope: "tenant-bridge", actor: "admin" });
+  svc.setState({ tenantScope: "tenant-bridge", to: "TEST", actor: "admin", reason: "enable test" });
+  svc.setCustomerFacing({ tenantScope: "tenant-bridge", on: true, actor: "admin", reason: "show test checkout" });
+  const { reference, amountKobo } = await issuePreparedIntent(svc);
+  const body = chargeSuccessBody(reference, amountKobo);
+  const result = await svc.handleWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature: signed("sk_test_bridge", body) });
+  assert.equal(result.engagementPending, true);
+  assert.equal(svc.getIntent(reference).engagementStatus, "PENDING_RETRY");
+  assert.equal(svc.getIntent(reference).engagementLastErrorCode, "ENGAGEMENT_ORCHESTRATOR_NOT_WIRED");
+});

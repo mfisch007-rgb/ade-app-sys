@@ -91,3 +91,33 @@ test("feedback closes feedback-pending case", async () => {
   assert.equal(c.status, "CLOSED");
   assert.equal(c.feedback.length, 1);
 });
+
+test("interrupted PROVISIONING engagement is hydrated as retryable and completes without duplication", async () => {
+  const sections = {
+    engagements: {
+      "pay-ref-provisioning": {
+        engagementId: "ade-eng-interrupted",
+        reference: "pay-ref-provisioning",
+        tenantScope: "tenant-provisioning",
+        caseId: "CASE-PROVISIONING",
+        quoteReference: "QUOTE-PROVISIONING",
+        quoteVersion: "v1",
+        amountKobo: 10000,
+        currency: "NGN",
+        plan: "PROFESSIONAL",
+        status: "PROVISIONING",
+        provisionedAt: null
+      }
+    }
+  };
+  const store = {
+    readSection(key) { return sections[key] ?? null; },
+    writeSection(key, value) { sections[key] = structuredClone(value); }
+  };
+  const orchestrator = new EngagementOrchestrator({ engagementStore: store });
+  assert.deepEqual(orchestrator.pendingRetryReferences(), ["pay-ref-provisioning"]);
+  const retried = await orchestrator.retryProvisionEngagement("pay-ref-provisioning");
+  assert.equal(retried.success, true);
+  assert.equal(retried.engagement.status, "PROVISIONED");
+  assert.equal(orchestrator.listEngagements().length, 1);
+});

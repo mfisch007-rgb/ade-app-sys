@@ -43,7 +43,7 @@ export class EngagementOrchestrator {
       for (const [reference, engagement] of entries) {
         if (reference && engagement && typeof engagement === "object") {
           this.engagements.set(String(reference), { ...engagement });
-          if (engagement.status === "PENDING_RETRY") this._pendingRetries.add(String(reference));
+          if (["PENDING_RETRY", "PROVISIONING"].includes(String(engagement.status || ""))) this._pendingRetries.add(String(reference));
         }
       }
     } catch (error) { this._hydrationError = error; }
@@ -163,8 +163,11 @@ export class EngagementOrchestrator {
     if (!ref) throw fail("PAYMENT_REFERENCE_REQUIRED");
     const engagement = this.engagements.get(ref);
     if (!engagement) throw fail("ENGAGEMENT_NOT_FOUND", "no engagement record exists for this reference.");
-    if (engagement.status !== "PENDING_RETRY") {
+    if (engagement.status === "PROVISIONED") {
       return { success: true, duplicate: true, engagement: { ...engagement } };
+    }
+    if (!["PENDING_RETRY", "PROVISIONING"].includes(String(engagement.status || ""))) {
+      throw fail("ENGAGEMENT_STATE_NOT_RETRYABLE", "only PENDING_RETRY or interrupted PROVISIONING records may be retried.");
     }
     engagement.status = "PROVISIONING";
     try {
