@@ -251,3 +251,30 @@ test("Stage 2: missing reference and missing payment service are rejected", () =
 
 before(async () => { });
 after(async () => { });
+
+test("Receipt PDF renderer returns real PDF bytes and rejects cross-tenant, unpaid, missing and survives restart", async () => {
+  const sections = {};
+  const store = {
+    readSection(key) { return sections[key] ?? null; },
+    writeSection(key, value) { sections[key] = structuredClone(value); }
+  };
+  const intents = new Map([
+    ["paid-a", verifiedIntent({ reference: "paid-a", tenantScope: "tenant-a" })],
+    ["unpaid-a", verifiedIntent({ reference: "unpaid-a", tenantScope: "tenant-a", status: "PREPARED", amountKobo: 0 })]
+  ]);
+  const paymentService = {
+    getIntent: (reference) => intents.get(reference) || null,
+    entitlementFor: () => ({ plan: "PROFESSIONAL" })
+  };
+  const renderer = async () => Buffer.from("%PDF-1.4\\nreceipt\\n%%EOF\\n");
+  const service = new ProcartaPaymentReceipt({ paymentService, store, renderToPdf: renderer });
+  const pdf = await service.generatePdf("paid-a", { tenantScope: "tenant-a" });
+  assert.equal(pdf.pdfAvailable, true);
+  assert.equal(pdf.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  await assert.rejects(service.generatePdf("paid-a", { tenantScope: "tenant-b" }), /PAYMENT_INTENT_TENANT_MISMATCH/);
+  assert.equal((await service.generatePdf("unpaid-a", { tenantScope: "tenant-a" })).status, "RECEIPT_NOT_ELIGIBLE");
+  assert.equal((await service.generatePdf("missing-a", { tenantScope: "tenant-a" })).status, "RECEIPT_NOT_ELIGIBLE");
+  const restarted = new ProcartaPaymentReceipt({ paymentService, store, renderToPdf: renderer });
+  assert.equal(restarted.getReceipt("paid-a", "tenant-a").status, "PAID");
+  assert.equal(restarted.getReceipt("paid-a", "tenant-b"), null);
+});

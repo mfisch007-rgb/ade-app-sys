@@ -544,7 +544,7 @@ const whatsappNumbers = new WhatsAppNumberRegistry({ store: runtimeConfig, event
 // no new bus, engine, registry, or isolation mechanism.
 const dataGovernance = new DataGovernance({ eventBus: kernel?.eventBus });
 const paymentService = new PaymentService({ store: runtimeConfig, secrets, eventBus: kernel?.eventBus, editionPolicy });
-const paymentReceiptService = new ProcartaPaymentReceipt({ paymentService, store: runtimeConfig, eventBus: kernel?.eventBus });
+const paymentReceiptService = new ProcartaPaymentReceipt({ paymentService, store: runtimeConfig, eventBus: kernel?.eventBus, renderToPdf: renderProcartaDocumentPdf });
 const accessAdministration = new AccessAdministration({ store: runtimeConfig, eventBus: kernel?.eventBus });
 const commercialEntitlement = new CommercialEntitlement({ editionPolicy, paymentService, accessAdministration });
 const commercialOps = new CommercialOperations({ store: runtimeConfig, eventBus: kernel?.eventBus });
@@ -4039,6 +4039,38 @@ app.get('/api/v1/payments/:reference/receipt', security.requireLevel(1), require
       error.code === "PAYMENT_INTENT_TENANT_MISMATCH" ? 404 :
       error.code === "PAYMENT_RECEIPT_STORAGE_FAILED" || error.code === "PAYMENT_RECEIPT_STATE_UNAVAILABLE" ? 503 : 400;
     return res.status(status).json({ success: false, error: error.code || "PAYMENT_RECEIPT_FAILED", message: error.message });
+  }
+});
+
+// Authenticated, tenant-bound receipt PDF. Chromium is the only renderer; no synthetic PDF fallback.
+app.get('/api/v1/payments/:reference/receipt/pdf', security.requireLevel(1), requireDurableStorage, async (req, res) => {
+  try {
+    const result = await paymentReceiptService.generatePdf(String(req.params.reference || "").trim(), {
+      tenantScope: runtimeCommercialScope(req)
+    });
+    if (result.status !== "PAID") return res.status(409).json({ success: false, ...result });
+    if (!result.pdfAvailable) {
+      const noRenderer = result.reason === "NO_RENDERER";
+      return res.status(noRenderer ? 503 : 500).json({
+        success: false, pdfAvailable: false, reason: result.reason,
+        error: result.error || result.reason, note: result.note
+      });
+    }
+    const pdf = Buffer.isBuffer(result.pdf) ? result.pdf : Buffer.from(result.pdf.buffer, result.pdf.byteOffset || 0, result.pdf.byteLength);
+    if (pdf.subarray(0, 5).toString("ascii") !== "%PDF-") {
+      return res.status(500).json({ success: false, error: "PAYMENT_RECEIPT_PDF_INVALID" });
+    }
+    await runtimeConfig.flush?.();
+    res.set("Content-Type", "application/pdf");
+    res.set("Content-Length", String(pdf.length));
+    res.set("Cache-Control", "private, no-store");
+    res.set("Content-Disposition", 'attachment; filename="ade-receipt-' + String(result.id).replace(/[^a-zA-Z0-9_-]/g, "") + '.pdf"');
+    return res.send(pdf);
+  } catch (error) {
+    const status = error.code === "PAYMENT_REFERENCE_REQUIRED" ? 400 :
+      error.code === "PAYMENT_INTENT_TENANT_MISMATCH" ? 404 :
+      error.code === "PAYMENT_RECEIPT_STORAGE_FAILED" || error.code === "PAYMENT_RECEIPT_STATE_UNAVAILABLE" ? 503 : 400;
+    return res.status(status).json({ success: false, error: error.code || "PAYMENT_RECEIPT_PDF_FAILED", message: error.message });
   }
 });
 

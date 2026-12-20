@@ -198,7 +198,12 @@ export class ProcartaPaymentReceipt {
       buffer = rendered && rendered.buffer ? rendered.buffer : rendered;
       if (!Buffer.isBuffer(buffer)) buffer = Buffer.from(buffer || "");
     } catch (error) {
-      return { id: receipt.id, reference, status: "PAID", pdfAvailable: false, reason: "RENDER_FAILED", error: String(error?.message || error), receipt };
+      const rendererUnavailable = ["PROCARTA_CHROMIUM_LAUNCH_FAILED", "PROCARTA_PDF_RENDERER_DEPENDENCY_MISSING"].includes(error?.code);
+      return {
+        id: receipt.id, reference, status: "PAID", pdfAvailable: false,
+        reason: rendererUnavailable ? "NO_RENDERER" : "RENDER_FAILED",
+        error: String(error?.message || error), receipt
+      };
     }
     return { id: receipt.id, reference, status: "PAID", pdfAvailable: true, pdf: buffer, contentType: "application/pdf", receipt };
   }
