@@ -249,18 +249,12 @@ test("HOME-NARRATIVE-1 — positioning, the named operating loop and System Expl
   }
 });
 
-test("ENGINES-24-1 — Node engines >= 24 is locked across package.json and deployment targets", () => {
+test("ENGINES-26-1 — Node 26 is locked across package.json and deployment targets", () => {
   const pkg = JSON.parse(read("package.json"));
-  assert.ok(pkg.engines && typeof pkg.engines.node === "string", "package.json declares engines.node");
-  const m = /^>=\s*(\d+)/.exec(pkg.engines.node.trim());
-  assert.ok(m, "engines.node uses a >= range");
-  assert.ok(Number(m[1]) >= 24, "engines.node requires Node 24+");
+  assert.equal(pkg.engines?.node, "26.x", "Vercel selects the supported Node 26 major");
 
   const dockerfile = read("Dockerfile");
-  const from = /FROM\s+node:(\d+)/i.exec(dockerfile);
-  assert.ok(from, "Dockerfile pins a node base image");
-  assert.ok(Number(from[1]) >= 24, `Dockerfile base image ${from[1]} satisfies engines >= 24`);
-
+  assert.match(dockerfile, /FROM\s+node:26\.15\.1/i, "Docker uses patched Node 26.15.1");
   const nvmrc = read(".nvmrc").trim();
-  assert.equal(nvmrc, "24", ".nvmrc pins the release Node major");
+  assert.equal(nvmrc, "26.15.1", ".nvmrc pins patched Node 26.15.1");
 });

@@ -28,7 +28,7 @@ test("PROCARTA serverless Chromium renders real, immutable, tenant-scoped PDF by
   service.approveDocument({ id: document.id, actor: "approver-2" });
 
   const result = await service.generatePdf(document.id, { tenantScope: "tenant-alpha" });
-  assert.equal(result.pdfAvailable, true);
+  assert.equal(result.pdfAvailable, true, "PDF render failed: " + (result.reason || "unknown") + "; " + (result.error || "no renderer error supplied"));
   assert.equal(result.contentType, "application/pdf");
   assert.ok(Buffer.isBuffer(result.pdf));
   assert.ok(result.pdf.length > 1000, "PDF must contain non-empty rendered document bytes");

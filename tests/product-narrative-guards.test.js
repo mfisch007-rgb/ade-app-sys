@@ -101,10 +101,11 @@ test("NO-BANNED-CLAIMS-2 — public narrative avoids unsupported claims", () => 
   }
 });
 
-test("CI-NODE-24-1 — GitHub Actions workflows match the Node 24 engines lock", () => {
+test("CI-NODE-26-1 — GitHub Actions use patched Node 26.15.1", () => {
   for (const f of [".github/workflows/ci-cd.yml", ".github/workflows/production-verification.yml"]) {
     const y = read(f);
-    assert.ok(/node-version:\s*24/.test(y), `${f} pins node-version 24`);
-    assert.ok(!/node-version:\s*22/.test(y), `${f} no longer pins node 22`);
+    assert.ok(/node-version:\s*26\.15\.1/.test(y), f + " pins node-version 26.15.1");
+    assert.ok(y.includes("actions/checkout@v7.0.1"), f + " uses current checkout action");
+    assert.ok(y.includes("actions/setup-node@v7.2.0"), f + " uses current setup-node action");
   }
 });
