@@ -707,16 +707,19 @@ export class PaymentService {
     }
     const expectedCurrency = String(intent.currency || "NGN").toUpperCase();
     const actualCurrency = String(tx.currency || "").toUpperCase();
-    const webhookCurrency = String(verifiedEvent.data?.currency || expectedCurrency).toUpperCase();
+    const webhookCurrency = String(verifiedEvent.data?.currency || "").toUpperCase();
     if (actualCurrency !== expectedCurrency || webhookCurrency !== expectedCurrency) throw fail("PAYMENT_CURRENCY_MISMATCH");
-    // Merchant/domain binding: the verified transaction must belong to the
-    // same environment (test/live merchant context) as the issued intent.
+    // Merchant/domain and customer identity are mandatory evidence. Missing
+    // provider fields must fail closed just like explicit mismatches.
     const actualDomain = String(tx.domain || "").toLowerCase();
     const expectedDomain = String(intent.merchantDomain || "test").toLowerCase();
-    if (actualDomain && actualDomain !== expectedDomain) throw fail("PAYMENT_MERCHANT_MISMATCH", "verified transaction merchant context does not match the issued intent.");
+    if (!actualDomain || actualDomain !== expectedDomain) {
+      throw fail("PAYMENT_MERCHANT_MISMATCH", "verified transaction merchant context is missing or does not match the issued intent.");
+    }
     const verifiedEmail = String(tx.customer?.email || "").trim().toLowerCase();
-    if (verifiedEmail && verifiedEmail !== String(intent.email || "").trim().toLowerCase()) {
-      throw fail("PAYMENT_CUSTOMER_MISMATCH");
+    const expectedEmail = String(intent.email || "").trim().toLowerCase();
+    if (!verifiedEmail || !expectedEmail || verifiedEmail !== expectedEmail) {
+      throw fail("PAYMENT_CUSTOMER_MISMATCH", "verified transaction customer identity is missing or does not match the issued checkout.");
     }
     return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
   }

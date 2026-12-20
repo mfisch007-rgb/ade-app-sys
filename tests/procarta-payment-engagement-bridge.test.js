@@ -229,6 +229,71 @@ test("P0.1-BR-07 verified merchant/domain mismatch is rejected before entitlemen
   assert.equal(orchestrator.engagements.size, 0);
 });
 
+test("P0.1-BR-18 missing remote merchant domain is rejected before entitlement mutation", async () => {
+  const { svc, orchestrator } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 20962500, currency: "NGN", customer: { email: "buyer@example.test" } };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 20962500);
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_MERCHANT_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(orchestrator.engagements.size, 0);
+});
+
+test("P0.1-BR-19 missing remote customer email is rejected before entitlement mutation", async () => {
+  const { svc, orchestrator } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 20962500, currency: "NGN", customer: {}, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 20962500);
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_CUSTOMER_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(orchestrator.engagements.size, 0);
+});
+
+test("P0.1-BR-20 mismatched remote customer email is rejected before entitlement mutation", async () => {
+  const { svc, orchestrator } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 20962500, currency: "NGN", customer: { email: "other@example.test" }, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 20962500);
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_CUSTOMER_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(orchestrator.engagements.size, 0);
+});
+
+test("P0.1-BR-21 missing webhook currency is rejected before entitlement mutation", async () => {
+  const { svc, orchestrator } = await readyService();
+  const verifyData = { reference: "", status: "success", amount: 20962500, currency: "NGN", customer: { email: "buyer@example.test" }, domain: "test" };
+  svc.fetchImpl = bridgeFetch(verifyData);
+  const { reference } = await issueInitializedIntent(svc, verifyData);
+  verifyData.reference = reference;
+  const body = chargeSuccessBody(reference, 20962500);
+  delete body.data.currency;
+  const signature = signed("sk_test_bridge", body);
+  await assert.rejects(
+    svc.handleProviderWebhookAsync({ tenantScope: "tenant-bridge", rawBody: JSON.stringify(body), signature }),
+    /PAYMENT_CURRENCY_MISMATCH/
+  );
+  assert.equal(svc.entitlementFor("tenant-bridge").plan, "COMMUNITY");
+  assert.equal(orchestrator.engagements.size, 0);
+});
+
 test("P0.1-BR-08 failed transaction (charge.failed) grants nothing and provisions no engagement", async () => {
   const { svc, orchestrator } = await readyService();
   const { reference } = await issuePreparedIntent(svc);
