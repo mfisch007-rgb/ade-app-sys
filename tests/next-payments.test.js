@@ -264,7 +264,7 @@ test("PAY-18 production webhook re-verifies the transaction with Paystack before
       return { ok: true, status: 200, async json() { return { status: true, data: { reference: body.reference, authorization_url: "https://checkout.paystack.com/test", access_code: "access_test" } }; } };
     }
     if (String(url).includes("/transaction/verify/")) {
-      return { ok: true, status: 200, async json() { return { status: true, data: { reference: intentRef, status: "success", amount: 250000, currency: "NGN", customer: { email: "buyer@example.com" } } }; } };
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: intentRef, status: "success", amount: 250000, currency: "NGN", customer: { email: "buyer@example.com" }, domain: "test" } }; } };
     }
     throw new Error("UNEXPECTED_PAYSTACK_URL");
   };
