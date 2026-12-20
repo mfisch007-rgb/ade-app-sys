@@ -57,6 +57,31 @@ test("direct table access is withheld from authenticated", () => {
   assert.doesNotMatch(migration, /GRANT\s+SELECT[^;]*TO\s+authenticated/i);
 });
 
+test("schema and migration revoke PUBLIC, anon, and authenticated function/schema access", () => {
+  for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
+    assert.match(sql, /REVOKE\\s+ALL\\s+ON\\s+ALL\\s+FUNCTIONS\\s+IN\\s+SCHEMA\\s+public\\s+FROM\\s+PUBLIC,\\s*anon,\\s*authenticated/i, `${name}: revoke function execution`);
+    assert.match(sql, /REVOKE\\s+USAGE\\s+ON\\s+SCHEMA\\s+public\\s+FROM\\s+PUBLIC,\\s*anon,\\s*authenticated/i, `${name}: revoke public schema usage`);
+    assert.match(sql, /GRANT\\s+USAGE\\s+ON\\s+SCHEMA\\s+public\\s+TO\\s+service_role/i, `${name}: service_role schema usage`);
+  }
+});
+
+test("future postgres-created public objects default to deny for client roles", () => {
+  for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
+    assert.match(sql, /ALTER\\s+DEFAULT\\s+PRIVILEGES\\s+FOR\\s+ROLE\\s+postgres\\s+IN\\s+SCHEMA\\s+public\\s+REVOKE\\s+ALL\\s+ON\\s+TABLES\\s+FROM\\s+anon,\\s*authenticated/i, `${name}: future tables`);
+    assert.match(sql, /ALTER\\s+DEFAULT\\s+PRIVILEGES\\s+FOR\\s+ROLE\\s+postgres\\s+IN\\s+SCHEMA\\s+public\\s+REVOKE\\s+ALL\\s+ON\\s+SEQUENCES\\s+FROM\\s+anon,\\s*authenticated/i, `${name}: future sequences`);
+    assert.match(sql, /ALTER\\s+DEFAULT\\s+PRIVILEGES\\s+FOR\\s+ROLE\\s+postgres\\s+IN\\s+SCHEMA\\s+public\\s+REVOKE\\s+ALL\\s+ON\\s+FUNCTIONS\\s+FROM\\s+anon,\\s*authenticated/i, `${name}: future functions`);
+    assert.match(sql, /ALTER\\s+DEFAULT\\s+PRIVILEGES\\s+FOR\\s+ROLE\\s+postgres\\s+REVOKE\\s+EXECUTE\\s+ON\\s+FUNCTIONS\\s+FROM\\s+PUBLIC/i, `${name}: global PUBLIC function default`);
+  }
+});
+
+test("mutable trigger function search paths are fixed", () => {
+  for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
+    assert.match(sql, /ALTER\\s+FUNCTION\\s+public\\.ade_set_created_at\\s*\\(\\s*\\)\\s+SET\\s+search_path\\s*=\\s*pg_catalog,\\s*public/i, `${name}: created_at search path`);
+    assert.match(sql, /ALTER\\s+FUNCTION\\s+public\\.ade_set_updated_at\\s*\\(\\s*\\)\\s+SET\\s+search_path\\s*=\\s*pg_catalog,\\s*public/i, `${name}: updated_at search path`);
+    assert.match(sql, /SET\\s+search_path\\s*=\\s*pg_catalog,\\s*public,\\s*pg_temp/i, `${name}: tenant helper search path`);
+  }
+});
+
 test("service_role remains the single persistence authority", () => {
   for (const [name, sql] of [["schema", schema], ["migration", migration]]) {
     assert.match(sql, /GRANT\s+ALL\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+TO\s+service_role/i, `${name}: service_role tables`);

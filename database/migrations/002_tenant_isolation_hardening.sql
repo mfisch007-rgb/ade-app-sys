@@ -22,8 +22,8 @@
 --     - replaces `USING (TRUE)` with tenant-scoped policies ONLY where a
 --       tenant column actually exists,
 --     - leaves every other table deny-by-default (RLS enabled, no policy),
---     - withholds direct table access from `authenticated` entirely so a
---       future policy mistake cannot leak rows or credential hashes,
+--     - withholds direct schema, table, sequence, and function access from
+--       PUBLIC/anon/authenticated so future policy mistakes cannot leak rows,
 --     - keeps `service_role` as the single server-side persistence authority.
 --
 -- This migration is non-destructive: it does not drop tables, delete rows,
@@ -35,10 +35,27 @@ BEGIN;
 -- ---------------------------------------------------------------------------
 -- 1. Remove anonymous access completely.
 -- ---------------------------------------------------------------------------
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
-REVOKE USAGE ON SCHEMA public FROM anon;
+-- Remove inherited PUBLIC and explicit Data API grants from existing objects.
+-- The canonical runtime uses the server-side service_role only.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon, authenticated;
+
+-- Prevent postgres-created public objects from silently re-exposing the Data API.
+-- service_role defaults are intentionally retained for the server persistence adapter.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
+
+-- Remove mutable search paths from the existing trigger functions.
+ALTER FUNCTION public.ade_set_created_at() SET search_path = pg_catalog, public;
+ALTER FUNCTION public.ade_set_updated_at() SET search_path = pg_catalog, public;
 
 -- ---------------------------------------------------------------------------
 -- 2. Drop the broad `USING (TRUE)` policies created by migration 001 and the
@@ -91,7 +108,7 @@ RETURNS UUID
 LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
-SET search_path = public, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   claims JSONB;
@@ -116,7 +133,7 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION ade_current_organization_id() FROM PUBLIC;
+REVOKE ALL ON FUNCTION ade_current_organization_id() FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION ade_current_organization_id() TO authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
@@ -127,9 +144,8 @@ GRANT EXECUTE ON FUNCTION ade_current_organization_id() TO authenticated, servic
 --      ade_invitations         -> organization_id
 --      ade_pilot_registrations -> organization_id
 --
---    These policies are the intended mechanism for direct client reads.
---    They remain dormant until the owner explicitly re-grants table SELECT
---    (see section 5, which currently withholds it).
+--    These policies are dormant while the owner withholds schema USAGE and table
+--    privileges. A future client API must explicitly grant both, after review.
 -- ---------------------------------------------------------------------------
 DROP POLICY IF EXISTS "ade_organizations_tenant_select" ON ade_organizations;
 CREATE POLICY "ade_organizations_tenant_select"
@@ -175,8 +191,11 @@ CREATE POLICY "ade_pilot_registrations_tenant_select"
 --    future grant, so credential hashes in ade_persons cannot leak through a
 --    row policy alone. The server (service_role) is the only reader/writer.
 -- ---------------------------------------------------------------------------
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM authenticated;
+-- Reassert the complete client deny boundary after policy creation.
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon, authenticated;
 
 -- Explicit deny list documented for auditability (subset that is most
 -- sensitive and has no tenant column):
@@ -201,10 +220,10 @@ COMMIT;
 -- ============================================================================
 -- Post-apply verification (run manually, read-only):
 --
---   -- 1. No anonymous table privileges:
---   SELECT table_name, privilege_type
+--   -- 1. No anonymous or authenticated table privileges:
+--   SELECT grantee, table_name, privilege_type
 --   FROM information_schema.role_table_grants
---   WHERE grantee = 'anon';
+--   WHERE grantee IN ('anon', 'authenticated');
 --   -- expected: zero rows
 --
 --   -- 2. No broad USING (TRUE) policies:
@@ -213,7 +232,15 @@ COMMIT;
 --   WHERE schemaname = 'public' AND qual = 'true';
 --   -- expected: zero rows
 --
---   -- 3. Tenant policies exist only on tenant-bearing tables:
+--   -- 3. No PUBLIC/anon/authenticated function execution grants:
+--   SELECT p.proname, a.grantee::regrole
+--   FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+--   CROSS JOIN LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+--   WHERE n.nspname = 'public'
+--     AND a.grantee IN (0, 'anon'::regrole, 'authenticated'::regrole);
+--   -- expected: only the explicitly granted ade_current_organization_id helper
+--
+--   -- 4. Tenant policies exist only on tenant-bearing tables:
 --   SELECT tablename, policyname, qual
 --   FROM pg_policies
 --   WHERE schemaname = 'public'
@@ -222,7 +249,15 @@ COMMIT;
 --   -- expected: ade_organizations, ade_persons, ade_invitations,
 --   --           ade_pilot_registrations
 --
---   -- 4. service_role retains full access:
+--   -- 4. Future defaults do not re-expose public objects:
+--   SELECT d.defaclobjtype, a.grantee::regrole, a.privilege_type
+--   FROM pg_default_acl d CROSS JOIN LATERAL aclexplode(d.defaclacl) a
+--   WHERE d.defaclrole = 'postgres'::regrole
+--     AND d.defaclnamespace = 'public'::regnamespace
+--     AND a.grantee IN ('anon'::regrole, 'authenticated'::regrole);
+--   -- expected: zero rows
+--
+--   -- 6. service_role retains full access:
 --   SELECT table_name, privilege_type
 --   FROM information_schema.role_table_grants
 --   WHERE grantee = 'service_role' AND privilege_type = 'SELECT'

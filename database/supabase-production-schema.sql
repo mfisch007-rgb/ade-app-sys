@@ -645,7 +645,7 @@ RETURNS UUID
 LANGUAGE plpgsql
 STABLE
 SECURITY INVOKER
-SET search_path = public, pg_temp
+SET search_path = pg_catalog, public, pg_temp
 AS $$
 DECLARE
   claims JSONB;
@@ -741,17 +741,30 @@ ON CONFLICT (feature_name, edition) DO NOTHING;
 -- `authenticated` as well: the server (service_role) is the single persistence
 -- authority and enforces tenant scoping. Tenant policies in section 3 are the
 -- intended mechanism if the owner later provisions a column-safe client API
--- and explicitly re-grants table SELECT.
+-- and explicitly re-grants schema USAGE and table SELECT.
 -- ============================================================================
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM anon;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
-REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
-REVOKE USAGE ON SCHEMA public FROM anon;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC, anon, authenticated;
+REVOKE USAGE ON SCHEMA public FROM PUBLIC, anon, authenticated;
 
-REVOKE ALL ON ALL TABLES IN SCHEMA public FROM authenticated;
-REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM authenticated;
+-- Keep future postgres-created objects private until explicitly granted.
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public
+  REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres
+  REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC;
 
+ALTER FUNCTION public.ade_set_created_at() SET search_path = pg_catalog, public;
+ALTER FUNCTION public.ade_set_updated_at() SET search_path = pg_catalog, public;
+
+-- The tenant helper is the only function intentionally available to
+-- authenticated when a future client API is explicitly re-enabled.
+GRANT EXECUTE ON FUNCTION ade_current_organization_id() TO authenticated, service_role;
 GRANT USAGE ON SCHEMA public TO service_role;
 GRANT ALL ON ALL TABLES IN SCHEMA public TO service_role;
 GRANT ALL ON ALL SEQUENCES IN SCHEMA public TO service_role;
