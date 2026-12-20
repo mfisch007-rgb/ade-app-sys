@@ -585,3 +585,43 @@ test("P0.1-BR-25 payment cannot report a completed engagement when the orchestra
   assert.equal(svc.getIntent(reference).engagementStatus, "PENDING_RETRY");
   assert.equal(svc.getIntent(reference).engagementLastErrorCode, "ENGAGEMENT_ORCHESTRATOR_NOT_WIRED");
 });
+
+test("P0.1-BR-26 null optional engagement identifiers compare consistently during recovery", async () => {
+  const paymentStore = stubStore();
+  const engagementStore = stubStore();
+  const reference = "ade-pay-null-identifiers";
+  const svc = new PaymentService({ store: paymentStore, secrets: secretsWith("sk_test_bridge"), eventBus: stubBus() });
+  svc._pending.set(reference, {
+    reference,
+    tenantScope: "tenant-null",
+    caseId: null,
+    quoteReference: null,
+    quoteVersion: null,
+    amountKobo: 10000,
+    currency: "NGN",
+    grantedPlan: "PROFESSIONAL",
+    status: "GRANTED",
+    engagementStatus: "PENDING_RETRY",
+    createdAt: new Date().toISOString(),
+    grantedAt: new Date().toISOString()
+  });
+  const orchestrator = new EngagementOrchestrator({ engagementStore });
+  orchestrator.engagements.set(reference, {
+    engagementId: "ade-eng-null-identifiers",
+    reference,
+    tenantScope: "tenant-null",
+    caseId: null,
+    quoteReference: null,
+    quoteVersion: null,
+    amountKobo: 10000,
+    currency: "NGN",
+    plan: "PROFESSIONAL",
+    status: "PENDING_RETRY",
+    provisionedAt: null
+  });
+  svc.engagementOrchestrator = orchestrator;
+  const result = await svc.reconcilePendingEngagements({ tenantScope: "tenant-null" });
+  assert.equal(result.provisioned, 1);
+  assert.equal(result.pending, 0);
+  assert.equal(orchestrator.getEngagement(reference).status, "PROVISIONED");
+});

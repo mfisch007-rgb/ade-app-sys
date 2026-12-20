@@ -795,8 +795,8 @@ export class PaymentService {
         const existing = this.engagementOrchestrator.getEngagement?.(item.reference) || null;
         if (existing && (
           String(existing.tenantScope || "default") !== item.tenantScope ||
-          String(existing.caseId || "") !== String(intent.caseId || null) ||
-          String(existing.quoteVersion || "") !== String(intent.quoteVersion || "")
+          String(existing.caseId ?? "") !== String(intent.caseId ?? "") ||
+          String(existing.quoteVersion ?? "") !== String(intent.quoteVersion ?? "")
         )) throw fail("ENGAGEMENT_IDENTITY_MISMATCH");
         let provisioned;
         if (existing && ["PENDING_RETRY", "PROVISIONING"].includes(String(existing.status || ""))) {
