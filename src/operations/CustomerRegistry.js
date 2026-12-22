@@ -88,8 +88,14 @@ export class CustomerRegistry {
       history: [{ to: "LEAD", actor: String(actor).slice(0, 120), at: nowIso() }],
       createdAt: nowIso(), updatedAt: nowIso()
     };
-    this.customers.set(`${scope}::${customerId}`, rec);
-    this._persist();
+    const storageKey = `${scope}::${customerId}`;
+    this.customers.set(storageKey, rec);
+    try {
+      this._persist();
+    } catch (error) {
+      this.customers.delete(storageKey);
+      throw error;
+    }
     this._audit("CUSTOMER_REGISTERED", { customerId, tenantScope: scope, actor: rec.history[0].actor });
     try { this.eventBus?.publish?.("customer.registered", { customerId, tenantScope: scope }); } catch {}
     return { ...rec };
@@ -124,7 +130,10 @@ export class CustomerRegistry {
     if (!actor) throw fail("CUSTOMER_ACTOR_REQUIRED");
     const from = r.state;
     const priorState = r.state;
+    const priorUpdatedAt = r.updatedAt;
+    const priorHistory = [...(r.history || [])];
     const priorCaseIds = r.caseIds ? [...r.caseIds] : null;
+    let createdCaseId = null;
     r.state = target;
     r.updatedAt = nowIso();
     r.history = [...(r.history || []), { from, to: target, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500), at: nowIso() }].slice(-50);
@@ -140,13 +149,35 @@ export class CustomerRegistry {
           organization: r.organization, description: `Customer case for ${r.name}.`,
           contact: { name: r.name, phone: r.phone, email: r.email }, kind: "CUSTOMER_CASE"
         }, { source: "CUSTOMER_REGISTRY", authenticated: true });
-        if (c?.case?.id && !r.caseIds?.includes(c.case.id)) r.caseIds = [...(r.caseIds || []), c.case.id];
+        if (c?.case?.id && !r.caseIds?.includes(c.case.id)) {
+          createdCaseId = c.case.id;
+          r.caseIds = [...(r.caseIds || []), c.case.id];
+        }
       }
     }
     try { this._persist(); } catch (error) {
       r.state = priorState;
+      r.updatedAt = priorUpdatedAt;
       r.caseIds = priorCaseIds;
-      r.history = r.history.slice(0, -1);
+      r.history = priorHistory;
+      if (createdCaseId) {
+        // Remove the canonical intake case if its customer link cannot persist.
+        const caseManager = this.intake?.caseManager;
+        try {
+          if (!(caseManager?.cases instanceof Map) || !caseManager.cases.has(createdCaseId)) {
+            throw fail("CUSTOMER_CASE_COMPENSATION_UNAVAILABLE", createdCaseId);
+          }
+          caseManager.cases.delete(createdCaseId);
+          if (typeof caseManager.persist !== "function") {
+            throw fail("CUSTOMER_CASE_COMPENSATION_UNAVAILABLE", createdCaseId);
+          }
+          caseManager.persist();
+          if (caseManager.lastPersistError) throw caseManager.lastPersistError;
+        } catch (compensationError) {
+          error.compensationError = compensationError;
+          error.code = "CUSTOMER_CASE_COMPENSATION_FAILED";
+        }
+      }
       throw error;
     }
     this._audit("CUSTOMER_TRANSITION", { customerId, from, to: target, tenantScope });
