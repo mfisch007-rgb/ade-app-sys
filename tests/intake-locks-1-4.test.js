@@ -157,20 +157,35 @@ test("LOCK-2 intake-to-case link error is NOT silently swallowed", () => {
   assert.throws(() => r.transition(a.customerId, "CASE", { tenantScope: "acme", actor: "rep" }), /INTAKE_DOWN/);
 });
 
-test("LOCK-2 storage write failure rolls back in-memory customer mutation", () => {
+test("LOCK-2 failed register removes the newly inserted in-memory customer", () => {
   const store = throwingStore();
-  const bus = stubBus();
-  const intake = { ingest: () => ({ case: { id: "CASE-X" } }) };
-  const r = new CustomerRegistry({ store, eventBus: bus, intake });
+  const r = new CustomerRegistry({ store, eventBus: stubBus() });
+  store.setFailWrite(true);
+  assert.throws(() => r.register({ name: "Jane", tenantScope: "acme", actor: "rep" }), /STORE_WRITE_FAILED/);
+  assert.equal(r.list({ tenantScope: "acme" }).length, 0, "failed registration leaves no in-memory customer");
+});
+
+test("LOCK-2 storage write failure rolls back transition and compensates the created case", () => {
+  const customerStore = throwingStore();
+  const caseStore = stubStore();
+  const caseManager = {
+    cases: new Map(),
+    createCase(input) { const record = { id: "CASE-X", ...input }; this.cases.set(record.id, record); this.persist(); return record; },
+    persist() { caseStore.writeSection("cases", [...this.cases.values()]); }
+  };
+  const intake = { caseManager, ingest: (channel, payload, meta) => ({ case: caseManager.createCase({ channel, ...payload, ...meta }) }) };
+  const r = new CustomerRegistry({ store: customerStore, eventBus: stubBus(), intake });
   const a = r.register({ name: "Jane", tenantScope: "acme", actor: "rep" });
   r.transition(a.customerId, "CONTACT", { tenantScope: "acme", actor: "rep" });
   r.transition(a.customerId, "QUALIFIED", { tenantScope: "acme", actor: "rep" });
-  store.setFailWrite(true);
+  const prior = r.get(a.customerId, { tenantScope: "acme" });
+  customerStore.setFailWrite(true);
   assert.throws(() => r.transition(a.customerId, "CASE", { tenantScope: "acme", actor: "rep" }), /STORE_WRITE_FAILED/);
-  assert.equal(r.get(a.customerId, { tenantScope: "acme" }).state, "QUALIFIED", "rolled back: CASE was not committed");
-  store.setFailWrite(false);
-  const again = r.register({ name: "Jane Doe", phone: "+2348012345678", tenantScope: "acme", actor: "rep" });
-  assert.equal(again.state, "LEAD", "no poisoned state after rollback");
+  const rolledBack = r.get(a.customerId, { tenantScope: "acme" });
+  assert.equal(rolledBack.state, "QUALIFIED");
+  assert.deepEqual(rolledBack.caseIds, prior.caseIds);
+  assert.equal(caseManager.cases.size, 0, "compensation removes the newly created case");
+  assert.deepEqual(caseStore.sections.cases, [], "no orphan/unlinked case remains in storage");
 });
 
 test("LOCK-2 org unit create and setStatus roll back on storage write failure", () => {
