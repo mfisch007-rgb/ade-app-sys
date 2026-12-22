@@ -82,7 +82,7 @@ test("G19: async production intake persists the authenticated tenant scope acros
   );
   assert.equal(result.case.tenantScope, "tenant-test-001");
   const restarted = new CaseManager({ store });
-  const loaded = restarted.get(result.case.id);
+  const loaded = restarted.get(result.case.id, { tenantScope: "tenant-test-001" });
   assert.ok(loaded, "case must restore after restart");
   assert.equal(loaded.tenantScope, "tenant-test-001");
   assert.equal(loaded.organization, "Tenant Test Ltd");
