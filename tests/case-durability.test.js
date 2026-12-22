@@ -70,3 +70,20 @@ test("G19: intake case survives restart when wired to a durable store", () => {
   assert.ok(loaded, "intake case must restore after restart");
   assert.equal(loaded.organization, "Gamma Inc");
 });
+
+test("G19: async production intake persists the authenticated tenant scope across restart", async () => {
+  const store = tempStore();
+  const first = new CaseManager({ store });
+  const intake = new UnifiedIntakeEngine({ caseManager: first });
+  const result = await intake.ingestAsync(
+    "WEB",
+    { text: "We use Odoo and need procurement, inventory and production workflows integrated", organization: "Tenant Test Ltd" },
+    { source: "WEB", authenticated: true, tenantId: "tenant-test-001" }
+  );
+  assert.equal(result.case.tenantScope, "tenant-test-001");
+  const restarted = new CaseManager({ store });
+  const loaded = restarted.get(result.case.id);
+  assert.ok(loaded, "case must restore after restart");
+  assert.equal(loaded.tenantScope, "tenant-test-001");
+  assert.equal(loaded.organization, "Tenant Test Ltd");
+});

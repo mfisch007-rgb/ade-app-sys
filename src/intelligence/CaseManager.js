@@ -346,23 +346,29 @@ export class CaseManager {
     return this.cases.size;
   }
 
-  // Canonical cross-instance refresh. Re-pulls the authoritative case
-  // collection (durable store where configured) before reads/mutations so
-  // every serverless instance serves the same case truth. Never throws —
-  // callers fall back to the in-memory snapshot.
+  // Canonical cross-instance refresh. A failed authoritative read must
+  // fail the request; serving a stale in-memory snapshot can hide durable
+  // records and falsely report an empty case list.
   async refresh() {
-    try {
-      const loaded =
-        this.store && typeof this.store.readSectionAsync === "function"
-          ? await this.store.readSectionAsync("cases")
-          : this.store?.readSection?.("cases");
-      if (Array.isArray(loaded)) {
-        this.cases.clear();
-        for (const c of loaded) {
-          if (c?.id) this.cases.set(c.id, c.tenantScope ? c : { ...c, tenantScope: "default" });
-        }
-      }
-    } catch (_) {}
+    let loaded;
+    if (typeof this.store?.readSectionStrictAsync === "function") {
+      loaded = await this.store.readSectionStrictAsync("cases");
+    } else if (typeof this.store?.readSectionAsync === "function") {
+      loaded = await this.store.readSectionAsync("cases");
+    } else {
+      loaded = this.store?.readSection?.("cases");
+    }
+    if (loaded !== undefined && loaded !== null && !Array.isArray(loaded)) {
+      throw new Error("CASE_STORE_CORRUPT");
+    }
+    if (!Array.isArray(loaded)) {
+      this.cases.clear();
+      return 0;
+    }
+    this.cases.clear();
+    for (const c of loaded) {
+      if (c?.id) this.cases.set(c.id, c.tenantScope ? c : { ...c, tenantScope: "default" });
+    }
     return this.cases.size;
   }
 

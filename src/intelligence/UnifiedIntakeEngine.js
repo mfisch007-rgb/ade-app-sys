@@ -240,4 +240,25 @@ export class UnifiedIntakeEngine {
     try { this.eventBus?.publish?.('intake.case.created', result); } catch (_) {}
     return result;
   }
+
+  // Production intake path: await the CaseManager's durable write and
+  // rollback semantics before reporting a successful case creation.
+  async ingestAsync(channel, payload, meta = {}) {
+    const normalized = this.normalize(channel, payload, meta);
+    const honestConfidence = Number(Math.min(normalized.request.confidence, normalized.request.assessment.confidence).toFixed(2));
+    const record = await this.caseManager.createCaseAsync({
+      source: normalized.source,
+      channel: normalized.channel,
+      tenantScope: meta.tenantId === "default_tenant" ? "default" : (meta.tenantId || "default"),
+      organization: normalized.organization,
+      contact: normalized.contact,
+      request: normalized.request,
+      confidence: honestConfidence,
+      authorization: normalized.authorization,
+      nextAction: normalized.request.needsDiscovery ? 'DISCOVERY' : 'HUMAN_REVIEW'
+    });
+    const result = { success: true, intake: normalized, case: record };
+    try { this.eventBus?.publish?.('intake.case.created', result); } catch (_) {}
+    return result;
+  }
 }
