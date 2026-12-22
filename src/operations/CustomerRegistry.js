@@ -49,14 +49,12 @@ export class CustomerRegistry {
   }
 
   _hydrate() {
-    try {
-      const saved = this.store?.readSection?.(SECTION);
-      const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
-      for (const r of rows) if (r?.customerId) this.customers.set(`${r.tenantScope}::${r.customerId}`, r);
-    } catch {}
+    const saved = this.store?.readSection?.(SECTION);
+    const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
+    for (const r of rows) if (r?.customerId) this.customers.set(`${r.tenantScope}::${r.customerId}`, r);
   }
   _persist() {
-    try { this.store?.writeSection?.(SECTION, Object.fromEntries(this.customers)); } catch {}
+    this.store?.writeSection?.(SECTION, Object.fromEntries(this.customers));
   }
   _audit(action, fields = {}) {
     try { this.eventBus?.publish?.("audit.log.created", { category: "CUSTOMERS", action, at: nowIso(), ...fields }); } catch {}
@@ -90,8 +88,14 @@ export class CustomerRegistry {
       history: [{ to: "LEAD", actor: String(actor).slice(0, 120), at: nowIso() }],
       createdAt: nowIso(), updatedAt: nowIso()
     };
-    this.customers.set(`${scope}::${customerId}`, rec);
-    this._persist();
+    const storageKey = `${scope}::${customerId}`;
+    this.customers.set(storageKey, rec);
+    try {
+      this._persist();
+    } catch (error) {
+      this.customers.delete(storageKey);
+      throw error;
+    }
     this._audit("CUSTOMER_REGISTERED", { customerId, tenantScope: scope, actor: rec.history[0].actor });
     try { this.eventBus?.publish?.("customer.registered", { customerId, tenantScope: scope }); } catch {}
     return { ...rec };
@@ -125,20 +129,57 @@ export class CustomerRegistry {
     if (!(TRANSITIONS[r.state] || []).includes(target)) throw fail("CUSTOMER_TRANSITION_FORBIDDEN", `${r.state} -> ${target}`);
     if (!actor) throw fail("CUSTOMER_ACTOR_REQUIRED");
     const from = r.state;
+    const priorState = r.state;
+    const priorUpdatedAt = r.updatedAt;
+    const priorHistory = [...(r.history || [])];
+    const priorCaseIds = r.caseIds ? [...r.caseIds] : null;
+    let createdCaseId = null;
     r.state = target;
     r.updatedAt = nowIso();
     r.history = [...(r.history || []), { from, to: target, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500), at: nowIso() }].slice(-50);
-    // CASE state opens a canonical intake case (best-effort link, never a second case system).
+    // CASE state opens a canonical intake case (best-effort link, never a second
+    // case system). Idempotent: if a case is already linked (non-empty caseIds)
+    // do NOT call intake.ingest again — reuse the existing linked case so zero
+    // duplicate cases are ever created on re-entered CASE transitions.
     if (target === "CASE" && (openCase || openCase === undefined) && this.intake?.ingest) {
-      try {
+      if (r.caseIds && r.caseIds.length > 0) {
+        // Case already linked; reuse without calling intake again.
+      } else {
         const c = this.intake.ingest("API", {
           organization: r.organization, description: `Customer case for ${r.name}.`,
           contact: { name: r.name, phone: r.phone, email: r.email }, kind: "CUSTOMER_CASE"
         }, { source: "CUSTOMER_REGISTRY", authenticated: true });
-        if (c?.case?.id) r.caseIds = [...(r.caseIds || []), c.case.id];
-      } catch {}
+        if (c?.case?.id && !r.caseIds?.includes(c.case.id)) {
+          createdCaseId = c.case.id;
+          r.caseIds = [...(r.caseIds || []), c.case.id];
+        }
+      }
     }
-    this._persist();
+    try { this._persist(); } catch (error) {
+      r.state = priorState;
+      r.updatedAt = priorUpdatedAt;
+      r.caseIds = priorCaseIds;
+      r.history = priorHistory;
+      if (createdCaseId) {
+        // Remove the canonical intake case if its customer link cannot persist.
+        const caseManager = this.intake?.caseManager;
+        try {
+          if (!(caseManager?.cases instanceof Map) || !caseManager.cases.has(createdCaseId)) {
+            throw fail("CUSTOMER_CASE_COMPENSATION_UNAVAILABLE", createdCaseId);
+          }
+          caseManager.cases.delete(createdCaseId);
+          if (typeof caseManager.persist !== "function") {
+            throw fail("CUSTOMER_CASE_COMPENSATION_UNAVAILABLE", createdCaseId);
+          }
+          caseManager.persist();
+          if (caseManager.lastPersistError) throw caseManager.lastPersistError;
+        } catch (compensationError) {
+          error.compensationError = compensationError;
+          error.code = "CUSTOMER_CASE_COMPENSATION_FAILED";
+        }
+      }
+      throw error;
+    }
     this._audit("CUSTOMER_TRANSITION", { customerId, from, to: target, tenantScope });
     try { this.eventBus?.publish?.("customer.transitioned", { customerId, from, to: target, tenantScope }); } catch {}
     return { ...r };
