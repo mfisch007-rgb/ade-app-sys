@@ -77,6 +77,7 @@ export class CaseManager {
       source: input.source || "UNKNOWN",
       channel: input.channel || "UNKNOWN",
       organization: input.organization || null,
+      tenantScope: input.tenantScope || "default",
       contact: input.contact || null,
       request: input.request || {},
       confidence: Number(input.confidence ?? 0),
@@ -136,13 +137,23 @@ export class CaseManager {
     });
   }
 
-  list() {
-    return Array.from(this.cases.values())
-      .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  list({ tenantScope } = {}) {
+    const out = Array.from(this.cases.values());
+    if (tenantScope != null) {
+      const scope = String(tenantScope);
+      return out.filter((c) => String(c.tenantScope || "default") === scope)
+        .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+    }
+    return out.sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
   }
 
-  get(id) {
-    return this.cases.get(id) || null;
+  get(id, { tenantScope = "default" } = {}) {
+    const c = this.cases.get(id) || null;
+    if (!c) return null;
+    // Tenant-scope enforcement: fail-closed — a case is only visible within its
+    // owning tenant scope (default "default"). Cross-tenant lookups miss.
+    if (String(c.tenantScope || "default") !== String(tenantScope)) return null;
+    return c;
   }
 
   #nextTransition(id, targetStatus, context = {}) {

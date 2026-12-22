@@ -22,7 +22,7 @@ export class UnifiedIntakeEngine {
     // delays") — classifying without it silently drops the strongest signal.
     if (outcome && !lowerBase.includes(outcome.toLowerCase().slice(0, 24))) bits.push('Stated outcome: ' + outcome + '.');
     const text = bits.filter(Boolean).join(' ');
-    const organization = payload.organization || payload.company || payload.businessName || null;
+    const organization = this.resolveOrganization(payload);
     const contact = payload.contact || { email: payload.email || null, phone: payload.phone || payload.sender || null, name: payload.name || null };
     const request = this.classify(text, payload);
     return {
@@ -59,6 +59,36 @@ export class UnifiedIntakeEngine {
   extractUseCase(payload = {}) {
     const raw = String(payload.useCase || payload.use_case || payload.focus || payload.businessArea || payload.business_area || payload.department || payload.area || '').trim();
     return raw || null;
+  }
+
+  // Deterministic organization readback. Accepts string-shaped and object-shaped
+  // ERP/Odoo company payloads (e.g. { name: "Acme", id: "odoo-123" }). Fail-closed:
+  // an object-shaped company with no usable name is never coerced to "[object
+  // Object]" and never silently relabeled "Unknown organization"; valid org data
+  // wins and there is no "Unknown organization" fallback.
+  resolveOrganization(payload = {}) {
+    const candidates = [
+      payload.organization,
+      payload.company,
+      payload.businessName,
+      payload.org,
+      payload.account
+    ];
+    for (const c of candidates) {
+      if (c === null || c === undefined) continue;
+      if (typeof c === 'string') {
+        const s = String(c).trim();
+        if (s) return s;
+        continue;
+      }
+      if (typeof c === 'object' && !Array.isArray(c)) {
+        const name = c.name || c.organization || c.title || c.label || c.legalName;
+        if (typeof name === 'string' && name.trim()) return name.trim();
+        // object-shaped company without a usable name: fail-closed, skip
+        continue;
+      }
+    }
+    return null;
   }
 
   _candidateNextStep({ area, integrationSignals, manual, orgSize }) {
@@ -229,11 +259,12 @@ export class UnifiedIntakeEngine {
       source: normalized.source,
       channel: normalized.channel,
       organization: normalized.organization,
+      tenantScope: normalized.tenantId || "default",
       contact: normalized.contact,
       request: normalized.request,
       confidence: honestConfidence,
       authorization: normalized.authorization,
-      nextAction: normalized.request.needsDiscovery ? 'DISCOVERY' : 'HUMAN_REVIEW'
+      nextAction: normalized.request.needsDiscovery ? "DISCOVERY" : "HUMAN_REVIEW"
     });
     const result = { success: true, intake: normalized, case: record };
     try { this.eventBus?.publish?.('intake.case.created', result); } catch (_) {}

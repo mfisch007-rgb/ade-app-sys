@@ -56,7 +56,9 @@ export class CustomerRegistry {
     } catch {}
   }
   _persist() {
-    try { this.store?.writeSection?.(SECTION, Object.fromEntries(this.customers)); } catch {}
+    // Storage write failures must surface (never silently swallowed) so callers
+    // can roll back in-memory state instead of pretending data was durably kept.
+    this.store?.writeSection?.(SECTION, Object.fromEntries(this.customers));
   }
   _audit(action, fields = {}) {
     try { this.eventBus?.publish?.("audit.log.created", { category: "CUSTOMERS", action, at: nowIso(), ...fields }); } catch {}
@@ -91,7 +93,10 @@ export class CustomerRegistry {
       createdAt: nowIso(), updatedAt: nowIso()
     };
     this.customers.set(`${scope}::${customerId}`, rec);
-    this._persist();
+    try { this._persist(); } catch (error) {
+      this.customers.delete(`${scope}::${customerId}`);
+      throw error;
+    }
     this._audit("CUSTOMER_REGISTERED", { customerId, tenantScope: scope, actor: rec.history[0].actor });
     try { this.eventBus?.publish?.("customer.registered", { customerId, tenantScope: scope }); } catch {}
     return { ...rec };
@@ -125,20 +130,25 @@ export class CustomerRegistry {
     if (!(TRANSITIONS[r.state] || []).includes(target)) throw fail("CUSTOMER_TRANSITION_FORBIDDEN", `${r.state} -> ${target}`);
     if (!actor) throw fail("CUSTOMER_ACTOR_REQUIRED");
     const from = r.state;
+    const prior = { ...r, history: Array.isArray(r.history) ? [...r.history] : [] };
     r.state = target;
     r.updatedAt = nowIso();
     r.history = [...(r.history || []), { from, to: target, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500), at: nowIso() }].slice(-50);
-    // CASE state opens a canonical intake case (best-effort link, never a second case system).
+    // CASE state opens a canonical intake case (best-effort link, never a second
+    // case system). Intake/linking errors are NOT silently swallowed: they
+    // surface to the caller, and a storage write failure rolls back the in-memory
+    // mutation so the registry never commits a case link it did not persist.
     if (target === "CASE" && (openCase || openCase === undefined) && this.intake?.ingest) {
-      try {
-        const c = this.intake.ingest("API", {
-          organization: r.organization, description: `Customer case for ${r.name}.`,
-          contact: { name: r.name, phone: r.phone, email: r.email }, kind: "CUSTOMER_CASE"
-        }, { source: "CUSTOMER_REGISTRY", authenticated: true });
-        if (c?.case?.id) r.caseIds = [...(r.caseIds || []), c.case.id];
-      } catch {}
+      const c = this.intake.ingest("API", {
+        organization: r.organization, description: `Customer case for ${r.name}.`,
+        contact: { name: r.name, phone: r.phone, email: r.email }, kind: "CUSTOMER_CASE"
+      }, { source: "CUSTOMER_REGISTRY", authenticated: true });
+      if (c?.case?.id && !r.caseIds?.includes(c.case.id)) r.caseIds = [...(r.caseIds || []), c.case.id];
     }
-    this._persist();
+    try { this._persist(); } catch (error) {
+      this.customers.set(key, prior);
+      throw error;
+    }
     this._audit("CUSTOMER_TRANSITION", { customerId, from, to: target, tenantScope });
     try { this.eventBus?.publish?.("customer.transitioned", { customerId, from, to: target, tenantScope }); } catch {}
     return { ...r };

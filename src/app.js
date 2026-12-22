@@ -759,7 +759,8 @@ const engagementOrchestrator = new EngagementOrchestrator({
   feedbackPipeline,
   publicDiscovery,
   kernel,
-  eventBus: kernel?.eventBus
+  eventBus: kernel?.eventBus,
+  engagementStore: runtimeConfig
 });
 paymentService.engagementOrchestrator = engagementOrchestrator;
 
@@ -1969,28 +1970,29 @@ app.get('/api/v1/attention', security.requireLevel(2), async(req,res)=>{
     res.json({success:true, attention:{intakes,candidates,pilots,partners:parts,connections:conns,cases,notifications:notifs,stats}, time:new Date().toISOString()});
   }catch(e){ res.status(500).json({success:false, error:'ATTENTION_FAILED', message:e.message}); }
 });
-app.post('/api/v1/intake/:channel',requireDurableStorage,async(req,res)=>{ try { await refreshCases(); try { await notificationEngine.getRecentEventsAsync(1); } catch(_){} const result=intake.ingest(req.params.channel,req.body||{},{source:req.body?.source||req.params.channel,authenticated:Boolean(req.headers.authorization)}); await caseManager.persistAsync(); try { const body=req.body||{}; const q=result?.intake?.request; if(String(body.kind||'').toUpperCase()==='BUSINESS_PROCESS' && q && q.needsDiscovery && Number(q.confidence||0)>=0.6){ communityProgression.captureIntake({type:'USE_CASE',organization:result.intake.organization||'',contactHint:'',useCaseDescription:String(result.intake.text||'').slice(0,5000),currentEdition:editionPolicy.getEdition(),metadata:{procarta:true,caseId:result.case.id,intakeId:result.intake.intakeId,intent:q.intent}}); } } catch(_){} logEvent('INTAKE',`Created ${result.case.id} from ${req.params.channel}`); try { const body=req.body||{}; const kind=String(body.kind||'INTEREST').toUpperCase(); const org=String(result?.intake?.organization||body.organization||'').slice(0,120); const intent=String(result?.intake?.request?.intent||body.useCase||body.intent||'').slice(0,200); notificationEngine.generateInternalEvent("notification.request_status",{channel:"INTAKE",kind,caseId:result?.case?.id||null,intakeId:result?.intake?.intakeId||null,organization:org,intent,source:req.params.channel,recommendedAction:"REVIEW",at:new Date().toISOString()}); } catch(_){} res.status(201).json(result); } catch(e){res.status(400).json({success:false,error:e.message});} });
+app.post('/api/v1/intake/:channel',requireDurableStorage,async(req,res)=>{ try { const tenantScope=String(req.query.tenant||req.body?.tenantScope||'default').slice(0,80); try { await refreshCases(); } catch(e){return res.status(503).json({success:false,error:'CASE_REFRESH_FAILED',message:e.message});} try { await notificationEngine.getRecentEventsAsync(1); } catch(_){} const result=intake.ingest(req.params.channel,req.body||{},{source:req.body?.source||req.params.channel,authenticated:Boolean(req.headers.authorization),tenantId:tenantScope}); await caseManager.persistAsync(); try { const body=req.body||{}; const q=result?.intake?.request; if(String(body.kind||'').toUpperCase()==='BUSINESS_PROCESS' && q && q.needsDiscovery && Number(q.confidence||0)>=0.6){ communityProgression.captureIntake({type:'USE_CASE',organization:result.intake.organization||'',contactHint:'',useCaseDescription:String(result.intake.text||'').slice(0,5000),currentEdition:editionPolicy.getEdition(),metadata:{procarta:true,caseId:result.case.id,intakeId:result.intake.intakeId,intent:q.intent}}); } } catch(_){} logEvent('INTAKE',`Created ${result.case.id} from ${req.params.channel}`); try { const body=req.body||{}; const kind=String(body.kind||'INTEREST').toUpperCase(); const org=String(result?.intake?.organization||body.organization||'').slice(0,120); const intent=String(result?.intake?.request?.intent||body.useCase||body.intent||'').slice(0,200); notificationEngine.generateInternalEvent("notification.request_status",{channel:"INTAKE",kind,caseId:result?.case?.id||null,intakeId:result?.intake?.intakeId||null,organization:org,intent,source:req.params.channel,recommendedAction:"REVIEW",at:new Date().toISOString()}); } catch(_){} res.status(201).json(result); } catch(e){res.status(400).json({success:false,error:e.message});} });
 // Demonstration runs persist cases with source DEMO_ORCHESTRATOR. Human
 // operational views exclude them by default so synthetic demo actors never
 // pollute Founder/Worker case lists; ?includeDemo=true opts back in and the
 // demo result still deep-links via GET /cases/:id. No second store, no flags.
 const DEMO_CASE_SOURCE = "DEMO_ORCHESTRATOR";
-function visibleCases(includeDemo){
-  const all = caseManager.list();
+function visibleCases(includeDemo, tenantScope){
+  const all = caseManager.list({ tenantScope });
   if (String(includeDemo).toLowerCase() === "true") return { cases: all, demoExcluded: 0 };
   const human = all.filter((c) => c?.source !== DEMO_CASE_SOURCE);
   return { cases: human, demoExcluded: all.length - human.length };
 }
 // Canonical-read helper: refresh the case collection from the authoritative
 // store before serving, so every instance (serverless included) converges on
-// the same case truth. Never throws — falls back to the in-memory snapshot.
+// the same case truth. Storage/refresh failures surface explicitly as 503 so
+// operators never mistake stale in-memory data for the durable truth.
 const refreshCases = async () => { try { await caseManager.refresh(); } catch (_) {} };
-app.get('/api/v1/cases', security.requireAuth(),async(req,res)=>{ await refreshCases(); const { cases, demoExcluded } = visibleCases(req.query.includeDemo); res.json({success:true,count:cases.length,cases,demoExcluded}); });
+app.get('/api/v1/cases', security.requireAuth(),async(req,res)=>{ const tenantScope=_govTenant(req); try { await refreshCases(); } catch(e){return res.status(503).json({success:false,error:'CASE_REFRESH_FAILED',message:e.message});} const { cases, demoExcluded } = visibleCases(req.query.includeDemo, tenantScope); res.json({success:true,count:cases.length,cases,demoExcluded}); });
 app.post('/api/v1/cases/:id/process', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.process(req.params.id,req.body||{});await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.post('/api/v1/cases/:id/execute', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.executeCase(req.params.id);await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.post('/api/v1/cases/:id/feedback', security.requireAuth(),requireDurableStorage,async(req,res)=>{try{await refreshCases();const result=await engagementOrchestrator.ingestFeedback(req.params.id,req.body||{});await caseManager.persistAsync();res.json({success:true,case:result});}catch(e){res.status(e.message==='CASE_NOT_FOUND'?404:400).json({success:false,error:e.message});}});
 app.get('/api/v1/cases/:id/transitions', security.requireAuth(),async(req,res)=>{await refreshCases();const c=caseManager.get(req.params.id);if(!c)return res.status(404).json({success:false,error:'CASE_NOT_FOUND'});res.json({success:true,status:c.status,allowedTransitions:caseManager.getAllowedTransitions(req.params.id)});});
-app.get('/api/v1/cases/:id', security.requireAuth(),async(req,res)=>{await refreshCases();const c=caseManager.get(req.params.id); if(!c)return res.status(404).json({success:false,error:'CASE_NOT_FOUND'}); res.json({success:true,case:c});});
+app.get('/api/v1/cases/:id', security.requireAuth(),async(req,res)=>{const tenantScope=_govTenant(req);try{await refreshCases();}catch(e){return res.status(503).json({success:false,error:'CASE_REFRESH_FAILED',message:e.message});}const c=caseManager.get(req.params.id,{tenantScope}); if(!c)return res.status(404).json({success:false,error:'CASE_NOT_FOUND'}); res.json({success:true,case:c});});
 app.patch('/api/v1/cases/:id', security.requireAuth(),requireDurableStorage,async(req,res)=>{await refreshCases();try{
   // Canonical case-to-account claim. The account is derived server-side from
   // the verified session (requireAuth exposes req.identity claims; workforce

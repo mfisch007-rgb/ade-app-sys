@@ -40,7 +40,9 @@ export class OrgUnitRegistry {
     } catch {}
   }
   _persist() {
-    try { this.store?.writeSection?.(SECTION, Object.fromEntries(this.units)); } catch {}
+    // Storage write failures surface (never silently swallowed) so callers can
+    // roll back in-memory state instead of pretending data was durably kept.
+    this.store?.writeSection?.(SECTION, Object.fromEntries(this.units));
   }
   _audit(action, fields = {}) {
     try { this.eventBus?.publish?.("audit.log.created", { category: "ORG_UNITS", action, at: nowIso(), ...fields }); } catch {}
@@ -67,7 +69,10 @@ export class OrgUnitRegistry {
       createdBy: String(actor).slice(0, 120), createdAt: nowIso(), updatedAt: nowIso()
     };
     this.units.set(`${scope}::${unitId}`, rec);
-    this._persist();
+    try { this._persist(); } catch (error) {
+      this.units.delete(`${scope}::${unitId}`);
+      throw error;
+    }
     this._audit("ORG_UNIT_CREATED", { unitId, type: t, tenantScope: scope, actor: rec.createdBy });
     return { ...rec };
   }
@@ -110,9 +115,13 @@ export class OrgUnitRegistry {
     if (!["ACTIVE", "SUSPENDED"].includes(to)) throw fail("ORG_STATUS_INVALID", to);
     if (!actor || !reason) throw fail("APPROVAL_IDENTITY_AND_REASON_REQUIRED");
     const from = r.status;
+    const priorStatus = r.status;
     r.status = to;
     r.updatedAt = nowIso();
-    this._persist();
+    try { this._persist(); } catch (error) {
+      r.status = priorStatus;
+      throw error;
+    }
     this._audit("ORG_UNIT_STATUS", { unitId, from, to, tenantScope, actor: String(actor).slice(0, 120) });
     return { ...r };
   }
