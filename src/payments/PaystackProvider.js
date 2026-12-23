@@ -167,7 +167,29 @@ export class PaystackProvider extends PaymentProvider {
     return { provider: "PAYSTACK", environment: this.environment, verified: true, transaction: result.data };
   }
 
-  /** Verify a refund directly with the provider (GET /refund/:id). */
+  /** Initiate a refund directly with Paystack (POST /refund). */
+async initiateRefundRemote({ transaction = "", amountKobo = null, currency = "NGN", customerNote = "", merchantNote = "" } = {}) {
+  if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+  if (!transaction) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a transaction reference is required to initiate a provider refund.");
+  const payload = { transaction: String(transaction).trim() };
+  if (Number.isInteger(Number(amountKobo)) && Number(amountKobo) > 0) payload.amount = Number(amountKobo);
+  if (currency) payload.currency = String(currency).toUpperCase();
+  if (customerNote) payload.customer_note = String(customerNote).slice(0, 250);
+  if (merchantNote) payload.merchant_note = String(merchantNote).slice(0, 250);
+  const response = await this.fetch("https://api.paystack.co/refund", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + this._secretKey, "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || result?.status !== true || !result?.data) {
+    throw fail("PAYSTACK_REFUND_INITIATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+  }
+  const refundId = result.data.id ?? result.data.transaction?.reference ?? null;
+  return { provider: "PAYSTACK", environment: this.environment, refundId, refund: result.data };
+}
+
+/** Verify a refund directly with the provider (GET /refund/:id). */
   async verifyRefundRemote({ refundReference = "", reference = "" } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
     if (!refundReference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a provider refund reference is required to verify a refund.");

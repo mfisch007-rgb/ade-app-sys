@@ -436,7 +436,35 @@ export class PaymentService {
    * PENDING (honest, retryable); a provider error marks FAILED. All transitions
    * are persisted durably and audited.
    */
-  async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler" } = {}) {
+  async initiateRefundAsync({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM" } = {}) {
+  const record = this.initiateRefund({ tenantScope, reference, amountKobo, reason, actor });
+  const scope = String(tenantScope || "default");
+  const cfg = this._config(scope);
+  const secret = this._secretFor(scope);
+  const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+  const remote = await provider.initiateRefundRemote({
+    transaction: record.reference,
+    amountKobo: record.amountKobo,
+    currency: record.currency,
+    merchantNote: record.reason
+  });
+  const stored = this._refunds.get(record.refundReference);
+  if (stored) {
+    stored.providerRefundId = remote.refundId != null ? String(remote.refundId) : null;
+    stored.providerStatus = String(remote.refund?.status || "pending").toLowerCase();
+    await this._persistAsync();
+  }
+  this._audit("PAYMENT_REFUND_PROVIDER_INITIATED", {
+    tenantScope: scope,
+    reference: record.reference,
+    refundReference: record.refundReference,
+    providerRefundId: remote.refundId ?? null,
+    actor
+  });
+  return { ...this._refunds.get(record.refundReference) };
+}
+
+async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler" } = {}) {
     this._assertHydrated();
     const scopeFilter = tenantScope == null ? null : String(tenantScope || "default");
     const referenceFilter = reference == null ? null : String(reference || "").trim();
@@ -455,7 +483,8 @@ export class PaymentService {
         // A refund is marked REFUNDED only when the provider confirms the
         // refund itself; verifying the original transaction alone is not
         // sufficient confirmation of a refund.
-        const refundRemote = await provider.verifyRefundRemote({ refundReference: refund.refundReference, reference: refund.reference });
+        const lookupRef = refund.providerRefundId || refund.refundReference;
+      const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference });
         const refundData = refundRemote.refund || {};
         const refundStatus = String(refundData.status || "").toLowerCase();
         if (refundStatus !== "success" && refundStatus !== "sent") {
