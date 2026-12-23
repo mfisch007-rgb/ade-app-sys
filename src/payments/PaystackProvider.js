@@ -41,6 +41,33 @@ export function verifyPaystackSignature(rawBody, signatureHeader, secretKey) {
   } catch { return false; }
 }
 
+/** Separate Paystack webhook-signing secret: HMAC-SHA512 over the raw body. */
+export function verifyPaystackWebhookSignature(rawBody, signatureHeader, webhookSecret) {
+  if (!webhookSecret || !signatureHeader) return false;
+  try {
+    const digest = crypto.createHmac("sha512", String(webhookSecret)).update(String(rawBody ?? "")).digest("hex");
+    return timingSafeEqualStr(digest, String(signatureHeader).replace(/^sha512=/i, "").trim());
+  } catch { return false; }
+}
+
+/**
+ * Bounded timestamp replay check for Paystack webhooks.
+ * `timestamp` may be unix seconds or milliseconds. Returns validation evidence
+ * or throws PAYSTACK_TIMESTAMP_MISSING / INVALID / STALE / FUTURE.
+ */
+export function validatePaystackTimestamp(timestamp, toleranceMs = 300000) {
+  const nowMs = Date.now();
+  const t = Number(timestamp);
+  if (!Number.isFinite(t)) throw fail("PAYSTACK_TIMESTAMP_INVALID", "webhook timestamp is not a finite number.");
+  let tsMs = t < 1e12 ? t * 1000 : t;
+  if (!Number.isFinite(tsMs) || tsMs <= 0) throw fail("PAYSTACK_TIMESTAMP_INVALID", "webhook timestamp is out of range.");
+  const ageMs = nowMs - tsMs;
+  const tol = Number.isFinite(Number(toleranceMs)) ? Number(toleranceMs) : 300000;
+  if (ageMs > tol) throw fail("PAYSTACK_TIMESTAMP_STALE", `webhook event timestamp is ${Math.round(ageMs / 1000)}s old, exceeding ${Math.round(tol / 1000)}s replay tolerance.`);
+  if (ageMs < -tol) throw fail("PAYSTACK_TIMESTAMP_INVALID", "webhook event timestamp is in the future beyond tolerance.");
+  return { ok: true, nowMs, eventMs: tsMs, ageMs, toleranceMs: tol };
+}
+
 const GRANTING_EVENTS = Object.freeze(["charge.success", "subscription.create", "invoice.success"]);
 const FAILING_EVENTS = Object.freeze(["charge.failed", "invoice.payment_failed", "payment.failed"]);
 const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "subscription.cancel", "refund.processed", "chargeback", "transfer.reversed"]);
@@ -139,18 +166,34 @@ export class PaystackProvider extends PaymentProvider {
     if (String(result.data.reference || "") !== String(reference)) throw fail("PAYSTACK_REFERENCE_MISMATCH");
     return { provider: "PAYSTACK", environment: this.environment, verified: true, transaction: result.data };
   }
-  /** Authenticate + classify an inbound webhook. Raw body required. */
-  verifyWebhook({ rawBody = "", signature = "", event = null } = {}) {
+  /** Authenticate + classify an inbound webhook. Raw body required.
+   * Supports the legacy x-paystack-signature (server secret) and a separate
+   * webhook-signing secret (x-paystack-webhook-signature). Bounded timestamp
+   * replay checks are applied when a timestamp is supplied. */
+  verifyWebhook({ rawBody = "", signature = "", webhookSignature = "", webhookSecret = null, event = null, timestamp = null, timestampToleranceMs = 300000, eventId = null } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
-    const ok = verifyPaystackSignature(rawBody, signature, this._secretKey);
+    let ok = false;
+    let signatureScheme = "legacy";
+    const webhookSig = String(webhookSignature || "").trim();
+    if (webhookSig) {
+      if (!webhookSecret) throw fail("PAYSTACK_WEBHOOK_SECRET_REQUIRED", "a webhook-signing secret is required to verify x-paystack-webhook-signature.");
+      ok = verifyPaystackWebhookSignature(rawBody, webhookSig, webhookSecret);
+      signatureScheme = "webhook-secret";
+    } else {
+      ok = verifyPaystackSignature(rawBody, signature, this._secretKey);
+    }
     if (!ok) throw fail("PAYSTACK_SIGNATURE_INVALID", "webhook signature did not verify.");
+    let timestampEvidence = null;
+    if (timestamp != null && String(timestamp).trim() !== "") {
+      timestampEvidence = validatePaystackTimestamp(timestamp, timestampToleranceMs);
+    }
     let evt = event;
     if (!evt) {
       try { evt = JSON.parse(String(rawBody || "{}")); }
       catch { throw fail("PAYSTACK_EVENT_MALFORMED", "body is not valid JSON."); }
     }
     const type = String(evt?.event || evt?.type || "unknown");
-    return { verified: true, event: type, data: evt?.data || {}, raw: evt };
+    return { verified: true, event: type, data: evt?.data || {}, raw: evt, signatureScheme, timestamp: timestampEvidence, eventId: String(eventId || "").trim() || null };
   }
 
   /** Descriptor for the server-side transaction verification call. */

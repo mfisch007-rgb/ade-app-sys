@@ -48,6 +48,7 @@ function ngnToKobo(ngn) {
 
 const SECTION = "paymentService";
 const VALID_STATES = Object.freeze(["DISABLED", "TEST", "LIVE"]);
+const DELEGATION_SEP = "\u0000";
 
 export class PaymentService {
   constructor({ store = null, secrets = null, eventBus = null, editionPolicy = null, fetchImpl = globalThis.fetch, engagementOrchestrator = null } = {}) {
@@ -61,6 +62,9 @@ export class PaymentService {
     this.entitlements = new Map(); // tenantScope -> { plan, ... }
     this._pending = new Map(); // reference -> checkout intent
     this._quotes = new Map(); // quoteReference -> server-issued quote (case/tenant/quote-version/amount/currency bound)
+    this._delegations = new Map(); // `${scope}${DELEGATION_SEP}${actor}` -> Founder delegation for Admin TEST checkout
+    this._refunds = new Map(); // refundReference -> refund record
+    this._processedEvents = new Map(); // eventId -> { at } durable webhook idempotency
     this._hydrationError = null;
     this._hydrate();
   }
@@ -84,6 +88,9 @@ export class PaymentService {
       for (const [tenant, ent] of Object.entries(obj.entitlements || {})) this.entitlements.set(tenant, ent);
       for (const [reference, intent] of Object.entries(obj.pending || {})) this._pending.set(reference, intent);
       for (const [quoteReference, quote] of Object.entries(obj.quotes || {})) this._quotes.set(quoteReference, quote);
+      for (const [key, delegation] of Object.entries(obj.delegations || {})) this._delegations.set(key, delegation);
+      for (const [refundReference, refund] of Object.entries(obj.refunds || {})) this._refunds.set(refundReference, refund);
+      for (const [eventId, at] of Object.entries(obj.processedEvents || {})) this._processedEvents.set(eventId, { at });
     } catch (error) {
       this._hydrationError = error;
     }
@@ -109,7 +116,10 @@ export class PaymentService {
       tenants: new Map(this.tenants),
       entitlements: new Map(this.entitlements),
       pending: new Map([...this._pending].map(([reference, intent]) => [reference, { ...intent }])),
-      quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }]))
+      quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }])),
+      delegations: new Map(this._delegations),
+      refunds: new Map(this._refunds),
+      processedEvents: new Map(this._processedEvents)
     };
   }
 
@@ -126,7 +136,10 @@ export class PaymentService {
       tenants: Object.fromEntries(this.tenants),
       entitlements: Object.fromEntries(this.entitlements),
       pending: Object.fromEntries(this._pending),
-      quotes: Object.fromEntries(this._quotes)
+      quotes: Object.fromEntries(this._quotes),
+      delegations: Object.fromEntries(this._delegations),
+      refunds: Object.fromEntries(this._refunds),
+      processedEvents: Object.fromEntries([...this._processedEvents].map(([eventId, { at }]) => [eventId, at]))
     });
   }
 
@@ -136,7 +149,10 @@ export class PaymentService {
         tenants: Object.fromEntries(this.tenants),
         entitlements: Object.fromEntries(this.entitlements),
         pending: Object.fromEntries(this._pending),
-        quotes: Object.fromEntries(this._quotes)
+        quotes: Object.fromEntries(this._quotes),
+        delegations: Object.fromEntries(this._delegations),
+        refunds: Object.fromEntries(this._refunds),
+        processedEvents: Object.fromEntries([...this._processedEvents].map(([eventId, { at }]) => [eventId, at]))
       });
       if (typeof this.store.flush === "function") await this.store.flush();
       return;
@@ -174,6 +190,10 @@ export class PaymentService {
     cfg.history = [...(cfg.history || []), { at: nowIso(), actor: String(actor).slice(0, 120), reason: String(reason || "").slice(0, 500), ...extra }].slice(-50);
     cfg.updatedBy = String(actor).slice(0, 120);
     cfg.updatedAt = nowIso();
+  }
+
+  #markProcessed(eventId) {
+    if (eventId) this._processedEvents.set(eventId, { at: nowIso() });
   }
 
   /** Public, safe snapshot: masked credentials, no secrets. */
@@ -300,6 +320,174 @@ export class PaymentService {
     return this.status({ tenantScope: scope });
   }
 
+  delegationKey({ tenantScope = "default", actor } = {}) {
+    return `${String(tenantScope || "default")}${DELEGATION_SEP}${String(actor || "")}`;
+  }
+
+  /**
+   * Founder-delegates an Actor (Admin) for TEST checkout on a tenant scope.
+   * Only a FOUNDER may grant or revoke; the grant/revoke is audited.
+   */
+  delegateTestCheckout({ tenantScope = "default", actor, by, actorRole, reason } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    if (!actor) throw fail("PAYMENT_DELEGATION_ACTOR_REQUIRED", "the delegated actor is required.");
+    if (!by) throw fail("PAYMENT_DELEGATION_AUTH_REQUIRED", "an authenticated delegator is required.");
+    if (!reason) throw fail("APPROVAL_IDENTITY_AND_REASON_REQUIRED");
+    if (String(actorRole || "").toUpperCase() !== "FOUNDER") {
+      throw fail("PAYMENT_DELEGATION_FOUNDER_ONLY", "only a Founder may delegate TEST checkout authority.");
+    }
+    const key = this.delegationKey({ tenantScope: scope, actor });
+    const existing = this._delegations.get(key);
+    const delegation = {
+      actor: String(actor).slice(0, 120),
+      scope,
+      environment: "TEST",
+      grantedAt: existing ? existing.grantedAt : nowIso(),
+      grantedBy: String(by).slice(0, 120),
+      revokedAt: null,
+      revokedBy: null,
+      active: true
+    };
+    this._delegations.set(key, delegation);
+    try { this._persist(); } catch (error) { if (existing) this._delegations.set(key, existing); else this._delegations.delete(key); throw error; }
+    this._audit("PAYMENT_TEST_CHECKOUT_DELEGATED", { tenantScope: scope, actor: delegation.actor, grantedBy: delegation.grantedBy, reason: String(reason).slice(0, 500) });
+    return { ...delegation };
+  }
+
+  /**
+   * Revokes a Founder delegation for Admin TEST checkout. Only a FOUNDER may revoke.
+   */
+  revokeTestCheckout({ tenantScope = "default", actor, by, actorRole, reason } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    if (!actor) throw fail("PAYMENT_DELEGATION_ACTOR_REQUIRED", "the delegated actor is required.");
+    if (!by) throw fail("PAYMENT_DELEGATION_AUTH_REQUIRED", "an authenticated delegator is required.");
+    if (!reason) throw fail("APPROVAL_IDENTITY_AND_REASON_REQUIRED");
+    if (String(actorRole || "").toUpperCase() !== "FOUNDER") {
+      throw fail("PAYMENT_DELEGATION_FOUNDER_ONLY", "only a Founder may revoke TEST checkout authority.");
+    }
+    const key = this.delegationKey({ tenantScope: scope, actor });
+    const existing = this._delegations.get(key);
+    if (!existing || !existing.active) throw fail("PAYMENT_DELEGATION_NOT_FOUND", "no active TEST checkout delegation exists for this actor.");
+    existing.revokedAt = nowIso();
+    existing.revokedBy = String(by).slice(0, 120);
+    existing.active = false;
+    try { this._persist(); } catch (error) { existing.active = true; existing.revokedAt = null; existing.revokedBy = null; throw error; }
+    this._audit("PAYMENT_TEST_CHECKOUT_REVOKED", { tenantScope: scope, actor: String(actor).slice(0, 120), revokedBy: existing.revokedBy, reason: String(reason).slice(0, 500) });
+    return { ...existing };
+  }
+
+  getDelegation({ tenantScope = "default", actor } = {}) {
+    const d = this._delegations.get(this.delegationKey({ tenantScope, actor }));
+    return d ? { ...d } : null;
+  }
+
+  listDelegations({ tenantScope = "default", activeOnly = true } = {}) {
+    const scope = String(tenantScope || "default");
+    return [...this._delegations.values()]
+      .filter((d) => d.scope === scope && (!activeOnly || d.active))
+      .map((d) => ({ ...d }));
+  }
+
+  isDelegationActive({ tenantScope = "default", actor } = {}) {
+    const d = this._delegations.get(this.delegationKey({ tenantScope, actor }));
+    return Boolean(d && d.active && !d.revokedAt);
+  }
+
+  /** Initiate a merchant refund for a granted checkout intent. Persisted durably. */
+  initiateRefund({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM" } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    if (!reference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a payment reference is required to initiate a refund.");
+    const amount = Number(amountKobo);
+    if (!Number.isInteger(amount) || amount <= 0) throw fail("PAYMENT_REFUND_AMOUNT_INVALID", "refund amount must be a positive integer in kobo.");
+    if (!reason) throw fail("PAYMENT_REFUND_REASON_REQUIRED", "a refund reason is required.");
+    if (!actor) throw fail("PAYMENT_REFUND_ACTOR_REQUIRED", "an authenticated actor is required to initiate a refund.");
+    const intent = this._pending.get(String(reference).trim());
+    if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_REFUND_INTENT_NOT_FOUND", "no checkout intent matches this reference and tenant.");
+    if (intent.status !== "GRANTED") throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment can be refunded.");
+    if (amount > Number(intent.amountKobo || 0)) throw fail("PAYMENT_REFUND_EXCEEDS", "refund amount exceeds the original payment amount.");
+    const refundReference = `ade-refund-${crypto.randomBytes(8).toString("hex")}`;
+    const record = {
+      refundReference,
+      reference: String(reference).trim(),
+      tenantScope: scope,
+      amountKobo: amount,
+      currency: String(intent.currency || "NGN").toUpperCase(),
+      reason: String(reason).slice(0, 500),
+      status: "PENDING",
+      actor: String(actor).slice(0, 120),
+      createdAt: nowIso(),
+      resolvedAt: null,
+      providerReference: null,
+      errorCode: null
+    };
+    this._refunds.set(refundReference, record);
+    try { this._persist(); } catch (error) { this._refunds.delete(refundReference); throw error; }
+    this._audit("PAYMENT_REFUND_INITIATED", { tenantScope: scope, reference, refundReference, amountKobo: amount, currency: record.currency, actor: record.actor });
+    return { ...record };
+  }
+
+  /**
+   * Reconcile pending refunds against the provider. A verified provider
+   * transaction marks the refund REFUNDED; a provider error marks it FAILED
+   * (left retryable). All transitions are persisted durably and audited.
+   */
+  async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler" } = {}) {
+    this._assertHydrated();
+    const scopeFilter = tenantScope == null ? null : String(tenantScope || "default");
+    const referenceFilter = reference == null ? null : String(reference || "").trim();
+    const refunds = [...this._refunds.values()].filter((r) =>
+      r.status === "PENDING" &&
+      (scopeFilter == null || String(r.tenantScope || "default") === scopeFilter) &&
+      (referenceFilter == null || String(r.reference || "") === referenceFilter)
+    ).sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
+    const results = [];
+    for (const refund of refunds) {
+      const scope = String(refund.tenantScope || "default");
+      const cfg = this._config(scope);
+      const secret = this._secretFor(scope);
+      const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+      try {
+        const remote = await provider.verifyTransactionRemote({ reference: refund.reference });
+        const tx = remote.transaction || {};
+        if (String(tx.status || "").toLowerCase() !== "success") {
+          throw fail("PAYMENT_REFUND_PROVIDER_NOT_SUCCESS", "provider has not confirmed the refunded transaction.");
+        }
+        refund.status = "REFUNDED";
+        refund.resolvedAt = nowIso();
+        refund.providerReference = String(tx.reference || refund.reference);
+        delete refund.errorCode;
+        this._audit("PAYMENT_REFUND_RECONCILED", { tenantScope: scope, refundReference: refund.refundReference, reference: refund.reference, actor });
+        results.push({ refundReference: refund.refundReference, reference: refund.reference, success: true, status: "REFUNDED" });
+      } catch (error) {
+        refund.status = "FAILED";
+        refund.errorCode = String(error?.code || "PAYMENT_REFUND_RECONCILIATION_FAILED").slice(0, 100);
+        this._audit("PAYMENT_REFUND_RECONCILIATION_FAILED", { tenantScope: scope, refundReference: refund.refundReference, reference: refund.reference, actor, error: refund.errorCode });
+        results.push({ refundReference: refund.refundReference, reference: refund.reference, success: false, status: "FAILED", errorCode: refund.errorCode });
+      }
+    }
+    await this._persistAsync();
+    const reconciled = results.filter((r) => r.status === "REFUNDED").length;
+    const failed = results.filter((r) => r.status === "FAILED").length;
+    this._audit("PAYMENT_REFUND_RECONCILIATION_COMPLETED", { tenantScope: tenantScope == null ? "ALL" : String(tenantScope), attempted: results.length, reconciled, failed, actor });
+    return { success: failed === 0, attempted: results.length, reconciled, failed, results };
+  }
+
+  getRefund({ refundReference } = {}) {
+    const r = this._refunds.get(String(refundReference || "").trim());
+    return r ? { ...r } : null;
+  }
+
+  listRefunds({ tenantScope = "default", status = null } = {}) {
+    const scope = String(tenantScope || "default");
+    return [...this._refunds.values()]
+      .filter((r) => String(r.tenantScope || "default") === scope && (status == null || String(r.status).toUpperCase() === String(status).toUpperCase()))
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+      .map((r) => ({ ...r }));
+  }
+
   /**
    * Customer-facing availability gate. Truthful presentation only:
    * - DISABLED or customerFacing OFF -> no payment button; contact-admin message.
@@ -324,13 +512,23 @@ export class PaymentService {
   }
 
   /** Prepare a server-side checkout intent. No provider network call is made. */
-  startPayment({ tenantScope = "default", amountKobo = 0, email = "", planCode = null, callbackUrl = null, metadata = {} } = {}) {
+  startPayment({ tenantScope = "default", amountKobo = 0, email = "", planCode = null, callbackUrl = null, metadata = {}, actor = null, actorRole = null } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
     const cfg = this._config(scope);
     if (cfg.state === "DISABLED") throw fail("PAYMENT_DISABLED", "payments are disabled for this tenant.");
     if (cfg.customerFacing !== "ON" && !metadata?.adminInitiated) {
       throw fail("PAYMENT_CUSTOMER_BLOCKED", "customer-facing payments are OFF.");
+    }
+    // Founder-delegated Admin TEST checkout permission. When an explicit role
+    // is presented, TEST checkout is fail-closed: an unauthenticated or
+    // un-delegated non-Founder actor is rejected; a Founder always bypasses.
+    if (String(cfg.environment).toUpperCase() === "TEST" && actorRole) {
+      const role = String(actorRole).toUpperCase();
+      if (!actor) throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated actor is required for TEST checkout.");
+      if (role !== "FOUNDER" && !this.isDelegationActive({ tenantScope: scope, actor })) {
+        throw fail("PAYMENT_TEST_CHECKOUT_NOT_DELEGATED", "actor is not Founder-delegated for TEST checkout.");
+      }
     }
     const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings });
@@ -545,19 +743,26 @@ export class PaymentService {
    * Webhook handler - the ONLY path that mutates entitlements.
    * Client redirects/success URLs never grant anything.
    */
-  handleWebhook({ tenantScope = "default", rawBody = "", signature = "", event = null } = {}) {
+  handleWebhook({ tenantScope = "default", rawBody = "", signature = "", webhookSignature = "", webhookSecret = null, event = null, timestamp = null, timestampToleranceMs = 300000, eventId = null } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
+    const normalizedEventId = String(eventId || "").trim();
+    if (normalizedEventId && this._processedEvents.has(normalizedEventId)) {
+      const prior = this._processedEvents.get(normalizedEventId);
+      this._audit("PAYMENT_DUPLICATE_EVENT", { tenantScope: scope, eventId: normalizedEventId, seenAt: prior?.at });
+      return { success: true, duplicate: true, outcome: "DUPLICATE_EVENT", eventId: normalizedEventId, entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null } };
+    }
     const secret = this._secretFor(scope);
     const cfg = this._config(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings });
     let verified;
     try {
-      verified = provider.verifyWebhook({ rawBody, signature, event });
+      verified = provider.verifyWebhook({ rawBody, signature, webhookSignature, webhookSecret, event, timestamp, timestampToleranceMs, eventId: normalizedEventId || null });
     } catch (e) {
-      this._audit("PAYMENT_FAILED", { tenantScope: scope, error: e.code || "SIGNATURE_INVALID" });
+      this._audit("PAYMENT_FAILED", { tenantScope: scope, error: e.code || "SIGNATURE_INVALID", eventId: normalizedEventId || null });
       throw e;
     }
+    this.#markProcessed(normalizedEventId);
     const mapping = provider.mapEventToEntitlement(verified);
     if (mapping.outcome === "GRANT") {
       const reference = mapping.reference;
