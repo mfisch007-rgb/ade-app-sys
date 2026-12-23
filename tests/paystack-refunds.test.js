@@ -80,6 +80,9 @@ test("refunds: reconciliation marks provider-confirmed refunds REFUNDED and pers
   const store = memoryStore();
   const secrets = { getSecret: () => "sk_test_ref" };
   const fetchImpl = async (url) => {
+    if (String(url).includes("/refund/")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: refund.refundReference, status: "sent", amount: 10000, currency: "NGN" } }; } };
+    }
     if (String(url).includes("/transaction/verify/")) {
       const ref = decodeURIComponent(String(url).split("/transaction/verify/")[1]);
       return { ok: true, status: 200, async json() { return { status: true, data: { reference: ref, status: "success", amount: 250000, currency: "NGN" } }; } };
@@ -99,6 +102,31 @@ test("refunds: reconciliation marks provider-confirmed refunds REFUNDED and pers
   assert.ok(svc.getRefund({ refundReference: refund.refundReference }).resolvedAt);
   const reloaded = new PaymentService({ store, secrets, fetchImpl });
   assert.equal(reloaded.getRefund({ refundReference: refund.refundReference }).status, "REFUNDED");
+});
+
+test("refunds: reconciliation keeps provider-unconfirmed refunds PENDING (not REFUNDED, not FAILED)", async () => {
+  const store = memoryStore();
+  const secrets = { getSecret: () => "sk_test_ref" };
+  const fetchImpl = async (url) => {
+    if (String(url).includes("/refund/")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: refund.refundReference, status: "processing", amount: 10000, currency: "NGN" } }; } };
+    }
+    throw new Error("UNEXPECTED_PAYSTACK_URL");
+  };
+  const svc = new PaymentService({ store, secrets, fetchImpl });
+  enableTest(svc, "org-a");
+  const intent = grantPayment(svc, "org-a");
+  const refund = svc.initiateRefund({ tenantScope: "org-a", reference: intent.reference, amountKobo: 10000, reason: "r", actor: "admin" });
+  const result = await svc.reconcileRefunds({ tenantScope: "org-a", actor: "admin" });
+  assert.equal(result.attempted, 1);
+  assert.equal(result.reconciled, 0);
+  assert.equal(result.failed, 0);
+  assert.equal(result.results[0].status, "PENDING");
+  const stored = svc.getRefund({ refundReference: refund.refundReference });
+  assert.equal(stored.status, "PENDING");
+  assert.equal(stored.errorCode, null);
+  assert.equal(svc.listRefunds({ tenantScope: "org-a", status: "PENDING" }).length, 1);
+  assert.equal(svc.listRefunds({ tenantScope: "org-a", status: "REFUNDED" }).length, 0);
 });
 
 test("refunds: reconciliation marks provider failures FAILED", async () => {
@@ -122,10 +150,15 @@ test("refunds: reconciliation marks provider failures FAILED", async () => {
 test("refunds: reconciliation scopes by tenant and reference", async () => {
   const store = memoryStore();
   const secrets = { getSecret: () => "sk_test_ref" };
+  let refundCalls = 0;
   let verifyCalls = 0;
   const fetchImpl = async (url) => {
-    verifyCalls += 1;
+    if (String(url).includes("/refund/")) {
+      refundCalls += 1;
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: "ref-x", status: "sent", amount: 1000, currency: "NGN" } }; } };
+    }
     if (String(url).includes("/transaction/verify/")) {
+      verifyCalls += 1;
       const ref = decodeURIComponent(String(url).split("/transaction/verify/")[1]);
       return { ok: true, status: 200, async json() { return { status: true, data: { reference: ref, status: "success", amount: 250000, currency: "NGN" } }; } };
     }
@@ -144,5 +177,6 @@ test("refunds: reconciliation scopes by tenant and reference", async () => {
   const onlyB = await svc.reconcileRefunds({ reference: b.reference, actor: "admin" });
   assert.equal(onlyB.reconciled, 1);
   assert.equal(onlyB.attempted, 1);
+  assert.equal(refundCalls, 2);
   assert.equal(verifyCalls, 2);
 });

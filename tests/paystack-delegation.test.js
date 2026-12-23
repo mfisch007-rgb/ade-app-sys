@@ -114,6 +114,15 @@ test("checkout: legacy caller without explicit role is unaffected by delegation 
   assert.equal(svc.isDelegationActive({ tenantScope: "org-a", actor: "anyone" }), false);
 });
 
+test("checkout: TEST mode legacy caller with an actor but no explicit role is not delegation-gated (documented legacy exception)", () => {
+  const store = memoryStore();
+  const svc = new PaymentService({ store, secrets: { getSecret: () => "sk_test_leg" } });
+  enableTest(svc, "org-a");
+  const checkout = svc.startPayment({ tenantScope: "org-a", amountKobo: 1000, email: "a@b.co", actor: "admin-1", metadata: { adminInitiated: true } });
+  assert.equal(checkout.environment, "TEST");
+  assert.equal(svc.isDelegationActive({ tenantScope: "org-a", actor: "admin-1" }), false);
+});
+
 test("delegation: grant/revoke audit trail is recorded", () => {
   const bus = { published: [], publish(t, p) { this.published.push({ topic: t, payload: p }); } };
   const svc = new PaymentService({ store: memoryStore(), secrets: { getSecret: () => null }, eventBus: bus });

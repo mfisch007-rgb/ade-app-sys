@@ -430,9 +430,11 @@ export class PaymentService {
   }
 
   /**
-   * Reconcile pending refunds against the provider. A verified provider
-   * transaction marks the refund REFUNDED; a provider error marks it FAILED
-   * (left retryable). All transitions are persisted durably and audited.
+   * Reconcile pending refunds against the provider. A refund is marked REFUNDED
+   * only when the provider confirms the refund itself (refund status); verifying
+   * the original transaction alone is insufficient. Unconfirmed refunds stay
+   * PENDING (honest, retryable); a provider error marks FAILED. All transitions
+   * are persisted durably and audited.
    */
   async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler" } = {}) {
     this._assertHydrated();
@@ -450,10 +452,25 @@ export class PaymentService {
       const secret = this._secretFor(scope);
       const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
       try {
+        // A refund is marked REFUNDED only when the provider confirms the
+        // refund itself; verifying the original transaction alone is not
+        // sufficient confirmation of a refund.
+        const refundRemote = await provider.verifyRefundRemote({ refundReference: refund.refundReference, reference: refund.reference });
+        const refundData = refundRemote.refund || {};
+        const refundStatus = String(refundData.status || "").toLowerCase();
+        if (refundStatus !== "success" && refundStatus !== "sent") {
+          // Provider has not confirmed the refund yet: keep PENDING (honest,
+          // retryable). Do not mark REFUNDED or FAILED on an unconfirmed refund.
+          results.push({ refundReference: refund.refundReference, reference: refund.reference, success: false, status: "PENDING", note: "provider refund not yet confirmed" });
+          continue;
+        }
         const remote = await provider.verifyTransactionRemote({ reference: refund.reference });
         const tx = remote.transaction || {};
         if (String(tx.status || "").toLowerCase() !== "success") {
-          throw fail("PAYMENT_REFUND_PROVIDER_NOT_SUCCESS", "provider has not confirmed the refunded transaction.");
+          throw fail("PAYMENT_REFUND_TRANSACTION_NOT_SUCCESS", "the original transaction was not successful.");
+        }
+        if (String(tx.reference || "") !== String(refund.reference)) {
+          throw fail("PAYMENT_REFUND_REFERENCE_MISMATCH", "verified transaction reference does not match the refunded payment reference.");
         }
         refund.status = "REFUNDED";
         refund.resolvedAt = nowIso();
@@ -520,14 +537,21 @@ export class PaymentService {
     if (cfg.customerFacing !== "ON" && !metadata?.adminInitiated) {
       throw fail("PAYMENT_CUSTOMER_BLOCKED", "customer-facing payments are OFF.");
     }
-    // Founder-delegated Admin TEST checkout permission. When an explicit role
-    // is presented, TEST checkout is fail-closed: an unauthenticated or
-    // un-delegated non-Founder actor is rejected; a Founder always bypasses.
-    if (String(cfg.environment).toUpperCase() === "TEST" && actorRole) {
-      const role = String(actorRole).toUpperCase();
-      if (!actor) throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated actor is required for TEST checkout.");
-      if (role !== "FOUNDER" && !this.isDelegationActive({ tenantScope: scope, actor })) {
-        throw fail("PAYMENT_TEST_CHECKOUT_NOT_DELEGATED", "actor is not Founder-delegated for TEST checkout.");
+    // TEST checkout permission (server-authoritative).
+    // - Founder always bypasses delegation.
+    // - Any explicit actorRole (non-legacy explicit-admin / delegated path)
+    //   requires an authenticated actor with an active Founder delegation on
+    //   this tenant; unauthenticated or un-delegated actors are rejected.
+    // - A legacy caller with no explicit actorRole is an explicit, documented
+    //   exception: it remains unauthenticated and is not subject to Founder
+    //   delegation (callers presenting an explicit admin role are gated above).
+    if (String(cfg.environment).toUpperCase() === "TEST") {
+      const role = String(actorRole || "").toUpperCase();
+      if (role) {
+        if (!actor) throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated actor is required for TEST checkout.");
+        if (role !== "FOUNDER" && !this.isDelegationActive({ tenantScope: scope, actor })) {
+          throw fail("PAYMENT_TEST_CHECKOUT_NOT_DELEGATED", "actor is not Founder-delegated for TEST checkout.");
+        }
       }
     }
     const secret = this._secretFor(scope);
@@ -762,8 +786,12 @@ export class PaymentService {
       this._audit("PAYMENT_FAILED", { tenantScope: scope, error: e.code || "SIGNATURE_INVALID", eventId: normalizedEventId || null });
       throw e;
     }
-    this.#markProcessed(normalizedEventId);
-    const mapping = provider.mapEventToEntitlement(verified);
+    let mapping = null;
+    let markedEventId = null;
+    try {
+      this.#markProcessed(normalizedEventId);
+      markedEventId = normalizedEventId || null;
+      mapping = provider.mapEventToEntitlement(verified);
     if (mapping.outcome === "GRANT") {
       const reference = mapping.reference;
       if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED", "verified grant carries no transaction reference.");
@@ -878,6 +906,11 @@ export class PaymentService {
     }
     this._audit("PAYMENT_FAILED", { tenantScope: scope, event: verified.event, reference: mapping.reference });
     return { success: true, outcome: mapping.outcome, entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null } };
+    } catch (error) {
+      if (markedEventId) this._processedEvents.delete(markedEventId);
+      this._audit("PAYMENT_FAILED", { tenantScope: scope, event: verified?.event, reference: mapping?.reference, error: error.code || "WEBHOOK_HANDLING_FAILED", eventId: normalizedEventId || null });
+      throw error;
+    }
   }
 
   /**

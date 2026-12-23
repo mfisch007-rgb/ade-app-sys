@@ -89,6 +89,35 @@ test("webhook: handleWebhook enforces timestamp replay when a timestamp is suppl
   );
 });
 
+test("webhook: a handling failure does not mark the event processed, so it can be retried", async () => {
+  const store = memoryStore();
+  const secrets = { getSecret: () => "sk_test_retry" };
+  const svc = new PaymentService({ store, secrets });
+  svc.configure({ tenantScope: "org-a", environment: "TEST", actor: "admin", reason: "setup", planMappings: { PLN_gold: "PROFESSIONAL" } });
+  await svc.verifyAsync({ tenantScope: "org-a", actor: "admin" });
+  svc.setState({ tenantScope: "org-a", to: "TEST", actor: "admin", reason: "enable" });
+  svc.setCustomerFacing({ tenantScope: "org-a", on: true, actor: "admin", reason: "show" });
+  const intent = svc.startPayment({ tenantScope: "org-a", amountKobo: 250000, email: "a@b.co", planCode: "PLN_gold", metadata: { adminInitiated: true } });
+  // valid signature, but amount mismatch: handling fails after verification
+  const badBody = JSON.stringify({ event: "charge.success", data: { reference: intent.reference, amount: 999999, plan: { plan_code: "PLN_gold" } } });
+  const badSig = crypto.createHmac("sha512", "sk_test_retry").update(badBody).digest("hex");
+  assert.throws(
+    () => svc.handleWebhook({ tenantScope: "org-a", rawBody: badBody, signature: badSig, eventId: "evt-retry-1" }),
+    /PAYMENT_AMOUNT_MISMATCH/
+  );
+  // the failed event must not be marked processed: it remains retryable
+  assert.equal(svc._processedEvents.has("evt-retry-1"), false);
+  // retry with the correct amount -> grant
+  const goodBody = JSON.stringify({ event: "charge.success", data: { reference: intent.reference, amount: 250000, plan: { plan_code: "PLN_gold" } } });
+  const goodSig = crypto.createHmac("sha512", "sk_test_retry").update(goodBody).digest("hex");
+  const granted = svc.handleWebhook({ tenantScope: "org-a", rawBody: goodBody, signature: goodSig, eventId: "evt-retry-1" });
+  assert.equal(granted.outcome, "GRANT");
+  assert.equal(svc.entitlementFor("org-a").plan, "PROFESSIONAL");
+  // a true replay of the same event is then idempotent
+  const replay = svc.handleWebhook({ tenantScope: "org-a", rawBody: goodBody, signature: goodSig, eventId: "evt-retry-1" });
+  assert.equal(replay.duplicate, true);
+});
+
 test("webhook: duplicate event id is idempotent (fail-closed replay)", async () => {
   const store = memoryStore();
   const secrets = { getSecret: () => "sk_test_idem" };

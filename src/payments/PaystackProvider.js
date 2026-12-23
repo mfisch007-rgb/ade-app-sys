@@ -166,6 +166,16 @@ export class PaystackProvider extends PaymentProvider {
     if (String(result.data.reference || "") !== String(reference)) throw fail("PAYSTACK_REFERENCE_MISMATCH");
     return { provider: "PAYSTACK", environment: this.environment, verified: true, transaction: result.data };
   }
+
+  /** Verify a refund directly with the provider (GET /refund/:id). */
+  async verifyRefundRemote({ refundReference = "", reference = "" } = {}) {
+    if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    if (!refundReference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a provider refund reference is required to verify a refund.");
+    const response = await this.fetch("https://api.paystack.co/refund/" + encodeURIComponent(String(refundReference)), { method: "GET", headers: { Authorization: "Bearer " + this._secretKey, Accept: "application/json" } });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== true || !result?.data) throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+    return { provider: "PAYSTACK", environment: this.environment, verified: true, refund: result.data };
+  }
   /** Authenticate + classify an inbound webhook. Raw body required.
    * Supports the legacy x-paystack-signature (server secret) and a separate
    * webhook-signing secret (x-paystack-webhook-signature). Bounded timestamp
