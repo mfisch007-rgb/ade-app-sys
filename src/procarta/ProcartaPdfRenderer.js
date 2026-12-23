@@ -67,15 +67,36 @@ export async function renderProcartaDocumentPdf(document) {
     throw error;
   }
 
-  const chromium = serverlessChromium.default || serverlessChromium;
+  const isServerless = Boolean(
+    process.env.VERCEL ||
+    process.env.AWS_LAMBDA_FUNCTION_VERSION ||
+    process.env.LAMBDA_TASK_ROOT
+  );
+  const chromium = serverlessChromium?.default || serverlessChromium;
   let browser;
   try {
-    const executablePath = await chromium.executablePath();
-    browser = await playwright.chromium.launch({
-      args: chromium.args,
-      executablePath,
-      headless: true
-    });
+    let executablePath =
+      process.env.CHROME_EXECUTABLE_PATH ||
+      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH ||
+      "";
+    let launchArgs = ["--no-sandbox", "--disable-setuid-sandbox"];
+
+    if (isServerless) {
+      if (!chromium || typeof chromium.executablePath !== "function") {
+        throw new Error("SPARTICUZ_CHROMIUM_UNAVAILABLE");
+      }
+      executablePath = await chromium.executablePath();
+      launchArgs = chromium.args;
+    } else if (executablePath && !fs.existsSync(executablePath)) {
+      throw new Error(`CHROME_EXECUTABLE_NOT_FOUND: ${executablePath}`);
+    }
+
+    const launchOptions = {
+      headless: true,
+      ...(executablePath ? { executablePath } : {}),
+      ...(isServerless ? { args: launchArgs } : {})
+    };
+    browser = await playwright.chromium.launch(launchOptions);
   } catch (error) {
     error.code = "PROCARTA_CHROMIUM_LAUNCH_FAILED";
     throw error;
