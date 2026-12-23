@@ -117,9 +117,9 @@ export class PaymentService {
       entitlements: new Map(this.entitlements),
       pending: new Map([...this._pending].map(([reference, intent]) => [reference, { ...intent }])),
       quotes: new Map([...this._quotes].map(([quoteReference, quote]) => [quoteReference, { ...quote }])),
-      delegations: new Map(this._delegations),
-      refunds: new Map(this._refunds),
-      processedEvents: new Map(this._processedEvents)
+      delegations: new Map([...this._delegations].map(([k, v]) => [k, { ...v }])),
+      refunds: new Map([...this._refunds].map(([k, v]) => [k, { ...v }])),
+      processedEvents: new Map([...this._processedEvents].map(([k, v]) => [k, { ...v }]))
     };
   }
 
@@ -128,6 +128,9 @@ export class PaymentService {
     this.entitlements = snapshot.entitlements;
     this._pending = snapshot.pending;
     this._quotes = snapshot.quotes;
+    this._delegations = snapshot.delegations;
+    this._refunds = snapshot.refunds;
+    this._processedEvents = snapshot.processedEvents;
   }
 
   _persist() {
@@ -501,6 +504,16 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
         if (String(tx.reference || "") !== String(refund.reference)) {
           throw fail("PAYMENT_REFUND_REFERENCE_MISMATCH", "verified transaction reference does not match the refunded payment reference.");
         }
+        const providerAmount = Number(refundData.amount);
+        const storedAmount = Number(refund.amountKobo);
+        const providerCurrency = String(refundData.currency || "").toUpperCase();
+        const storedCurrency = String(refund.currency || "").toUpperCase();
+        if (refundData.amount != null && (!Number.isSafeInteger(providerAmount) || providerAmount !== storedAmount)) {
+          throw fail("PAYMENT_REFUND_AMOUNT_MISMATCH", "provider refund amount does not match stored refund.");
+        }
+        if (refundData.currency != null && (!providerCurrency || providerCurrency !== storedCurrency)) {
+          throw fail("PAYMENT_REFUND_CURRENCY_MISMATCH", "provider refund currency does not match stored refund.");
+        }
         refund.status = "REFUNDED";
         refund.resolvedAt = nowIso();
         refund.providerReference = String(tx.reference || refund.reference);
@@ -576,9 +589,12 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
     //   delegation (callers presenting an explicit admin role are gated above).
     if (String(cfg.environment).toUpperCase() === "TEST") {
       const role = String(actorRole || "").toUpperCase();
-      if (role) {
+      if (role === "FOUNDER" && !actor) {
+        throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated actor is required for TEST checkout.");
+      }
+      if (role && role !== "FOUNDER") {
         if (!actor) throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated actor is required for TEST checkout.");
-        if (role !== "FOUNDER" && !this.isDelegationActive({ tenantScope: scope, actor })) {
+        if (!this.isDelegationActive({ tenantScope: scope, actor })) {
           throw fail("PAYMENT_TEST_CHECKOUT_NOT_DELEGATED", "actor is not Founder-delegated for TEST checkout.");
         }
       }

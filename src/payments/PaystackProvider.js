@@ -202,23 +202,27 @@ async initiateRefundRemote({ transaction = "", amountKobo = null, currency = "NG
    * Supports the legacy x-paystack-signature (server secret) and a separate
    * webhook-signing secret (x-paystack-webhook-signature). Bounded timestamp
    * replay checks are applied when a timestamp is supplied. */
-  verifyWebhook({ rawBody = "", signature = "", webhookSignature = "", webhookSecret = null, event = null, timestamp = null, timestampToleranceMs = 300000, eventId = null } = {}) {
+  verifyWebhook({ rawBody = "", signature = "", webhookSignature = "", webhookSecret = null, event = null, timestamp = null, timestampToleranceMs = 300000, eventId = null, strictTimestampBinding = false } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    let timestampEvidence = null;
+    if (strictTimestampBinding || (timestamp != null && String(timestamp).trim() !== "")) {
+      if (timestamp == null || String(timestamp).trim() === "") {
+        throw fail("PAYSTACK_TIMESTAMP_MISSING", "webhook timestamp is required in strict mode.");
+      }
+      timestampEvidence = validatePaystackTimestamp(timestamp, timestampToleranceMs);
+    }
+    const payloadToSign = strictTimestampBinding ? `${String(timestamp).trim()}.${String(rawBody ?? "")}` : rawBody;
     let ok = false;
-    let signatureScheme = "legacy";
+    let signatureScheme = strictTimestampBinding ? "strict-bound" : "legacy";
     const webhookSig = String(webhookSignature || "").trim();
     if (webhookSig) {
       if (!webhookSecret) throw fail("PAYSTACK_WEBHOOK_SECRET_REQUIRED", "a webhook-signing secret is required to verify x-paystack-webhook-signature.");
-      ok = verifyPaystackWebhookSignature(rawBody, webhookSig, webhookSecret);
-      signatureScheme = "webhook-secret";
+      ok = verifyPaystackWebhookSignature(payloadToSign, webhookSig, webhookSecret);
+      signatureScheme = strictTimestampBinding ? "webhook-secret-bound" : "webhook-secret";
     } else {
-      ok = verifyPaystackSignature(rawBody, signature, this._secretKey);
+      ok = verifyPaystackSignature(payloadToSign, signature, this._secretKey);
     }
     if (!ok) throw fail("PAYSTACK_SIGNATURE_INVALID", "webhook signature did not verify.");
-    let timestampEvidence = null;
-    if (timestamp != null && String(timestamp).trim() !== "") {
-      timestampEvidence = validatePaystackTimestamp(timestamp, timestampToleranceMs);
-    }
     let evt = event;
     if (!evt) {
       try { evt = JSON.parse(String(rawBody || "{}")); }
