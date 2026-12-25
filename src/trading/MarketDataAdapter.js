@@ -63,7 +63,8 @@ function redactSensitiveValue(value, secrets, key = "", seen = new WeakSet()) {
     for (const secret of secrets) safe = safe.split(secret).join(REDACTED);
     safe = safe
       .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, "$1" + REDACTED)
-      .replace(/((?:ssid|access[_-]?token|token|password|cookie|set-cookie|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^;,\s]+)/gi, "$1" + REDACTED);
+      .replace(/((?:cookie|set-cookie)\s*[:=]\s*)[^\r\n]+/gi, "$1" + REDACTED)
+      .replace(/((?:ssid|session(?:[_-]?id)?|access[_-]?token|token|password|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^;,\s]+)/gi, "$1" + REDACTED);
     return safe;
   }
   if (Array.isArray(value)) return value.map((item) => redactSensitiveValue(item, secrets, "", seen));
