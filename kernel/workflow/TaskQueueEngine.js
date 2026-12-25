@@ -24,7 +24,7 @@ class TaskQueueEngine {
     }
     return processed;
   }
-  getDLQ() { return this.deadLetterQueue.map((task) => ({ ...task })); }
+  getDLQ() { return this.deadLetterQueue; }
   acknowledgeDLQ(taskId) {
     const index = this.deadLetterQueue.findIndex((task) => String(task.id) === String(taskId));
     if (index < 0) return { acknowledged: false, reason: "DLQ_TASK_NOT_FOUND" };
