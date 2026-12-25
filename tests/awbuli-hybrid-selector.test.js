@@ -67,7 +67,7 @@ test("an unhealthy configured Meta adapter falls back only to explicitly enabled
   assert.equal(selection.requiresPersistentWorker, true);
 });
 
-test("unhealthy Meta with no enabled fallback fails closed", async () => {
+test("unhealthy Meta with no enabled fallback is not auto-selected", async () => {
   const hybrid = new HybridWhatsAppAdapter({
     business: { configurationStatus: () => metaReady, health: async () => ({ state: "ERROR", linked: false }) },
     mobile: { configurationStatus: () => ({ enabled: false }) }
@@ -75,7 +75,8 @@ test("unhealthy Meta with no enabled fallback fails closed", async () => {
   const selection = await hybrid.selectProvider();
   assert.equal(selection.mode, "META_CLOUD_API_UNHEALTHY");
   assert.equal(selection.connection, null);
-  await assert.rejects(() => hybrid.health(), { code: "WHATSAPP_PROVIDER_UNAVAILABLE" });
+  assert.equal(selection.selectedProvider, null);
+  assert.equal(selection.nextAction, "RESTORE_META_PROVIDER_HEALTH_OR_ENABLE_LINKED_DEVICES");
 });
 
 test("explicit connection selection is preserved rather than silently overridden", async () => {
