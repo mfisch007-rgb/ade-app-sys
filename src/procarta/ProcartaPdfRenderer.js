@@ -1,3 +1,5 @@
+import fs from "node:fs";
+
 /**
  * Serverless-safe PROCARTA PDF renderer.
  * The HTML shell is the canonical ADE document template; source content is
