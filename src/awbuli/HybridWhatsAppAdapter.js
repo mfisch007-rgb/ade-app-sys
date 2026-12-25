@@ -54,7 +54,7 @@ export class HybridWhatsAppAdapter {
     try { health = await this.business?.health?.(); }
     catch (error) { health = { state: "ERROR", linked: false, error: error?.code || "META_HEALTH_CHECK_FAILED" }; }
 
-    if (health?.linked === true && String(health.state || "").toUpperCase() === "CONNECTED") {
+    if (health?.linked === true && (!health.state || String(health.state).toUpperCase() === "CONNECTED")) {
       return { ...configured, providerHealth: health.state, healthChecked: true };
     }
 
@@ -88,8 +88,10 @@ export class HybridWhatsAppAdapter {
     let selected = connection;
     if (!selected) {
       const choice = await this.selectProvider();
-      selected = choice.connection;
-      if (!selected) throw fail("WHATSAPP_PROVIDER_UNAVAILABLE", choice.nextAction);
+      // Preserve the historical Business API default as a safe probe path.
+      // With no provider configured its adapter still returns NOT_CONFIGURED;
+      // session creation remains blocked by the canonical service diagnostics.
+      selected = choice.connection || WHATSAPP_CONNECTIONS.BUSINESS_API;
     }
     if (selected === WHATSAPP_CONNECTIONS.BUSINESS_API) {
       if (!this.business) throw fail("BUSINESS_ADAPTER_UNAVAILABLE");
