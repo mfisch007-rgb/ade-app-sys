@@ -2501,16 +2501,26 @@ app.get('/api/v1/admin/awbuli/sessions', security.requireLevel(2), (req, res) =>
 app.get('/api/v1/admin/awbuli/provider-config', security.requireLevel(2), async (req, res) => {
   try {
     const config = await whatsappSessions.configurationStatus();
-    res.json({ success: true, config, env: {
-      mobile: "ADE_WHATSAPP_MOBILE_ENABLED",
-      business: {
-        phoneNumberId: "ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID",
-        accessToken: "ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN",
-        appSecret: "ADE_WHATSAPP_BUSINESS_APP_SECRET",
-        verifyToken: "ADE_WHATSAPP_BUSINESS_VERIFY_TOKEN",
-        apiVersion: "ADE_WHATSAPP_BUSINESS_API_VERSION"
+    res.json({
+      success: true,
+      config,
+      mode: config.mode,
+      selectedProvider: config.selectedProvider,
+      fallbackAvailable: config.fallbackAvailable,
+      nextAction: config.nextAction,
+      missingConfigKeys: config.missingConfigKeys,
+      requiresPersistentWorker: config.requiresPersistentWorker,
+      env: {
+        mobile: "ADE_WHATSAPP_MOBILE_ENABLED",
+        business: {
+          phoneNumberId: "ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID",
+          accessToken: "ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN",
+          appSecret: "ADE_WHATSAPP_BUSINESS_APP_SECRET",
+          verifyToken: "ADE_WHATSAPP_BUSINESS_VERIFY_TOKEN",
+          apiVersion: "ADE_WHATSAPP_BUSINESS_API_VERSION"
+        }
       }
-    } });
+    });
   } catch (error) { return _waSessionFail(res, error); }
 });
 app.post('/api/v1/admin/awbuli/sessions', security.requireLevel(2), security.requireConfigAction("provider-configure"), requireDurableStorage, (req, res) => {
@@ -2518,7 +2528,7 @@ app.post('/api/v1/admin/awbuli/sessions', security.requireLevel(2), security.req
   return _waSessionRun(res, () => whatsappSessions.create({
     numberId: body.numberId,
     tenantScope: _waSessionTenant(req),
-    connection: body.connection || "MOBILE",
+    connection: body.connection || null,
     method: body.method || (String(body.connection || "").toUpperCase() === "BUSINESS_API" ? "BUSINESS_API" : "QR"),
     phoneNumber: body.phoneNumber,
     actor: _govActor(req),

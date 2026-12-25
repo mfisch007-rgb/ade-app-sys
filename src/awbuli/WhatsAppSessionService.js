@@ -347,15 +347,18 @@ export class WhatsAppSessionService {
     tenantScope = "default",
     method = "QR",
     phoneNumber = null,
-    connection = WHATSAPP_CONNECTIONS.MOBILE,
+    connection = null,
     actor = "SYSTEM",
     accountId = null
   } = {}) {
-    const normalizedConnection = String(connection || WHATSAPP_CONNECTIONS.MOBILE).trim().toUpperCase();
+    const adapter = await this._getAdapter();
+    const selection = !connection && typeof adapter?.selectProvider === "function" ? await adapter.selectProvider() : null;
+    if (selection && !selection.connection) throw fail("WHATSAPP_PROVIDER_UNAVAILABLE", selection.nextAction);
+    const selectedConnection = connection || selection?.connection || adapter?.selectionDiagnostics?.().connection || WHATSAPP_CONNECTIONS.MOBILE;
+    const normalizedConnection = String(selectedConnection).trim().toUpperCase();
     if (!Object.values(WHATSAPP_CONNECTIONS).includes(normalizedConnection)) {
       throw fail("CONNECTION_METHOD_INVALID", normalizedConnection);
     }
-    const adapter = await this._getAdapter();
     const scope = String(tenantScope || "default").slice(0, 80);
     const number = this.numberRegistry?.get?.(String(numberId || ""));
     if (!number) throw fail("NUMBER_NOT_FOUND", String(numberId));
@@ -969,8 +972,19 @@ export class WhatsAppSessionService {
 
   async configurationStatus() {
     const adapter = await this._getAdapter();
+    const adapters = adapter?.configurationStatus?.() || null;
+    const selection = typeof adapter?.selectProvider === "function"
+      ? await adapter.selectProvider()
+      : typeof adapter?.selectionDiagnostics === "function" ? adapter.selectionDiagnostics() : null;
     return {
-      adapters: adapter?.configurationStatus?.() || null,
+      adapters,
+      selection,
+      mode: selection?.mode || "EXPLICIT_PROVIDER_SELECTION",
+      selectedProvider: selection?.selectedProvider || null,
+      fallbackAvailable: selection?.fallbackAvailable === true,
+      nextAction: selection?.nextAction || "SELECT_PROVIDER_EXPLICITLY",
+      missingConfigKeys: Array.isArray(selection?.missingConfigKeys) ? selection.missingConfigKeys : [],
+      requiresPersistentWorker: selection?.requiresPersistentWorker === true,
       activeSessions: this.sessions.size,
       published: this.getPublished() ? true : false
     };
