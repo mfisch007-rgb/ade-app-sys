@@ -171,7 +171,7 @@ test("venue catalogue accurately describes retained operator-configured browser 
 
   assert.match(SEED_VENUES.find((venue) => venue.id === "fbs").note, /web-terminal session fallback/i);
   assert.match(SEED_VENUES.find((venue) => venue.id === "iq-option").note, /browser fallback/i);
-  assert.match(SEED_VENUES.find((venue) => venue.id === "expert-option").note, /browser-session extraction metadata/i);
+  assert.match(SEED_VENUES.find((venue) => venue.id === "expert-option").note, /explicit operator-consented browser-session token fallback/i);
 
   assert.equal(typeof fbs._authenticateWebTerminal, "function");
   assert.equal(typeof iq._extractSSIDViaBrowser, "function");
