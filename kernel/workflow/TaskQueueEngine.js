@@ -1,4 +1,4 @@
-class TaskQueueEngine {
+export default class TaskQueueEngine {
   constructor(maxRetries = 3) {
     this.queue = [];
     this.deadLetterQueue = [];
@@ -32,4 +32,4 @@ class TaskQueueEngine {
     return { acknowledged: true, task: { ...task }, acknowledgedAt: Date.now() };
   }
 }
-module.exports = TaskQueueEngine;
+export { TaskQueueEngine };
