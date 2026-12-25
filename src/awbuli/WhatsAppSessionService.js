@@ -352,7 +352,9 @@ export class WhatsAppSessionService {
     accountId = null
   } = {}) {
     const adapter = await this._getAdapter();
-    const selectedConnection = connection || adapter?.selectionDiagnostics?.().connection || WHATSAPP_CONNECTIONS.MOBILE;
+    const selection = !connection && typeof adapter?.selectProvider === "function" ? await adapter.selectProvider() : null;
+    if (selection && !selection.connection) throw fail("WHATSAPP_PROVIDER_UNAVAILABLE", selection.nextAction);
+    const selectedConnection = connection || selection?.connection || adapter?.selectionDiagnostics?.().connection || WHATSAPP_CONNECTIONS.MOBILE;
     const normalizedConnection = String(selectedConnection).trim().toUpperCase();
     if (!Object.values(WHATSAPP_CONNECTIONS).includes(normalizedConnection)) {
       throw fail("CONNECTION_METHOD_INVALID", normalizedConnection);
@@ -971,7 +973,9 @@ export class WhatsAppSessionService {
   async configurationStatus() {
     const adapter = await this._getAdapter();
     const adapters = adapter?.configurationStatus?.() || null;
-    const selection = typeof adapter?.selectionDiagnostics === "function" ? adapter.selectionDiagnostics() : null;
+    const selection = typeof adapter?.selectProvider === "function"
+      ? await adapter.selectProvider()
+      : typeof adapter?.selectionDiagnostics === "function" ? adapter.selectionDiagnostics() : null;
     return {
       adapters,
       selection,
