@@ -27,7 +27,18 @@ test("PROCARTA serverless Chromium renders real, immutable, tenant-scoped PDF by
   service.submitForApproval({ id: document.id, actor: "reviewer-1" });
   service.approveDocument({ id: document.id, actor: "approver-2" });
 
-  const result = await service.generatePdf(document.id, { tenantScope: "tenant-alpha" });
+  // GitHub's Linux runner has no locally installed Playwright browser. Exercise
+  // the same Sparticuz path used by Vercel there; Windows developer runs keep
+  // using their locally installed Chromium.
+  const priorVercel = process.env.VERCEL;
+  if (process.env.CI === "true" && process.platform !== "win32") process.env.VERCEL = "1";
+  let result;
+  try {
+    result = await service.generatePdf(document.id, { tenantScope: "tenant-alpha" });
+  } finally {
+    if (priorVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = priorVercel;
+  }
   assert.equal(result.pdfAvailable, true, "PDF render failed: " + (result.reason || "unknown") + "; " + (result.error || "no renderer error supplied"));
   assert.equal(result.contentType, "application/pdf");
   assert.ok(Buffer.isBuffer(result.pdf));
@@ -50,6 +61,39 @@ test("PROCARTA serverless Chromium renders real, immutable, tenant-scoped PDF by
   const restored = await restarted.generatePdf(document.id, { tenantScope: "tenant-alpha" });
   assert.equal(restored.artifact.pdfChecksum, result.artifact.pdfChecksum);
   assert.deepEqual(restored.pdf, result.pdf);
+});
+
+test("PROCARTA local Chromium path rejects a missing executable before launch", async () => {
+  const previous = {
+    vercel: process.env.VERCEL,
+    awsLambda: process.env.AWS_LAMBDA_FUNCTION_VERSION,
+    lambdaRoot: process.env.LAMBDA_TASK_ROOT,
+    chrome: process.env.CHROME_EXECUTABLE_PATH,
+    playwrightChrome: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH
+  };
+  try {
+    process.env.VERCEL = "";
+    delete process.env.AWS_LAMBDA_FUNCTION_VERSION;
+    delete process.env.LAMBDA_TASK_ROOT;
+    process.env.CHROME_EXECUTABLE_PATH = "__ADE_MISSING_CHROMIUM_EXECUTABLE__";
+    delete process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    await assert.rejects(
+      () => renderProcartaDocumentPdf({ title: "Missing executable path" }),
+      (error) => error?.code === "PROCARTA_CHROMIUM_LAUNCH_FAILED"
+        && String(error?.message || "").includes("CHROME_EXECUTABLE_NOT_FOUND")
+    );
+  } finally {
+    for (const [key, value] of [
+      ["VERCEL", previous.vercel],
+      ["AWS_LAMBDA_FUNCTION_VERSION", previous.awsLambda],
+      ["LAMBDA_TASK_ROOT", previous.lambdaRoot],
+      ["CHROME_EXECUTABLE_PATH", previous.chrome],
+      ["PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH", previous.playwrightChrome]
+    ]) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test("PROCARTA PDF validation preserves Buffer and typed-array byte offsets", async () => {
