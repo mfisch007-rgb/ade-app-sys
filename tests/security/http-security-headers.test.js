@@ -35,6 +35,38 @@ test("canonical responses carry baseline security headers and a restrictive CSP"
   assert.doesNotMatch(csp, /script-src[^;]*\*/);
 });
 
+test("report-only CSP is opt-in and leaves the enforcing policy unchanged", async () => {
+  const previousEnabled = process.env.ADE_CSP_REPORT_ONLY;
+  const previousPolicy = process.env.ADE_CSP_REPORT_ONLY_POLICY;
+  try {
+    process.env.ADE_CSP_REPORT_ONLY = "1";
+    process.env.ADE_CSP_REPORT_ONLY_POLICY = "default-src 'self'; script-src 'self'";
+    const response = await fetch(`${baseUrl}/api/v1/health`);
+    const enforced = response.headers.get("content-security-policy") || "";
+    const reportOnly = response.headers.get("content-security-policy-report-only") || "";
+    assert.match(enforced, /script-src 'self' 'unsafe-inline' 'unsafe-eval' https:\/\/unpkg\.com/);
+    assert.match(enforced, /style-src 'self' 'unsafe-inline' https:\/\/unpkg\.com/);
+    assert.equal(reportOnly, "default-src 'self'; script-src 'self'");
+  } finally {
+    if (previousEnabled === undefined) delete process.env.ADE_CSP_REPORT_ONLY;
+    else process.env.ADE_CSP_REPORT_ONLY = previousEnabled;
+    if (previousPolicy === undefined) delete process.env.ADE_CSP_REPORT_ONLY_POLICY;
+    else process.env.ADE_CSP_REPORT_ONLY_POLICY = previousPolicy;
+  }
+});
+
+test("report-only CSP is absent unless explicitly enabled", async () => {
+  const previous = process.env.ADE_CSP_REPORT_ONLY;
+  try {
+    delete process.env.ADE_CSP_REPORT_ONLY;
+    const response = await fetch(`${baseUrl}/api/v1/health`);
+    assert.equal(response.headers.get("content-security-policy-report-only"), null);
+  } finally {
+    if (previous === undefined) delete process.env.ADE_CSP_REPORT_ONLY;
+    else process.env.ADE_CSP_REPORT_ONLY = previous;
+  }
+});
+
 test("HSTS is emitted for HTTPS-forwarded requests and omitted for plain local HTTP", async () => {
   const plain = await fetch(`${baseUrl}/api/v1/health`);
   assert.equal(plain.headers.get("strict-transport-security"), null);
