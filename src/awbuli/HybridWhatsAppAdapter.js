@@ -9,7 +9,8 @@ function fail(code, detail) {
 }
 
 function connectionOf(input = {}) {
-  const value = String(input.connection || WHATSAPP_CONNECTIONS.BUSINESS_API).trim().toUpperCase();
+  if (input.connection === undefined || input.connection === null || input.connection === "") return null;
+  const value = String(input.connection).trim().toUpperCase();
   return Object.values(WHATSAPP_CONNECTIONS).includes(value) ? value : WHATSAPP_CONNECTIONS.BUSINESS_API;
 }
 
@@ -19,8 +20,35 @@ export class HybridWhatsAppAdapter {
     this.business = business;
   }
 
+  selectionDiagnostics() {
+    const status = this.configurationStatus();
+    const metaConfigured = status.BUSINESS_API?.configured === true;
+    const mobileEnabled = status.MOBILE?.enabled === true;
+    const missingConfigKeys = [];
+    const business = status.BUSINESS_API || {};
+    if (!business.hasPhoneNumberId) missingConfigKeys.push("ADE_WHATSAPP_BUSINESS_PHONE_NUMBER_ID");
+    if (!business.hasAccessToken) missingConfigKeys.push("ADE_WHATSAPP_BUSINESS_ACCESS_TOKEN");
+    if (!business.hasAppSecret) missingConfigKeys.push("ADE_WHATSAPP_BUSINESS_APP_SECRET");
+    if (!business.hasVerifyToken) missingConfigKeys.push("ADE_WHATSAPP_BUSINESS_VERIFY_TOKEN");
+    const connection = metaConfigured ? WHATSAPP_CONNECTIONS.BUSINESS_API
+      : mobileEnabled ? WHATSAPP_CONNECTIONS.MOBILE : null;
+    return {
+      mode: metaConfigured ? "META_CLOUD_API" : mobileEnabled ? "LINKED_DEVICES_UNOFFICIAL" : "CONFIGURATION_REQUIRED",
+      selectedProvider: metaConfigured ? "META_CLOUD_API" : mobileEnabled ? "BAILEYS_LINKED_DEVICES" : null,
+      connection,
+      fallbackAvailable: metaConfigured ? mobileEnabled : false,
+      nextAction: metaConfigured ? "VERIFY_META_WEBHOOK_AND_COMPLETE_REAL_MESSAGE_TEST"
+        : mobileEnabled ? "PAIR_LINKED_DEVICE_ON_PERSISTENT_WORKER"
+          : "CONFIGURE_META_CREDENTIALS_OR_ENABLE_LINKED_DEVICES",
+      missingConfigKeys: metaConfigured ? [] : missingConfigKeys,
+      requiresPersistentWorker: connection === WHATSAPP_CONNECTIONS.MOBILE,
+      providerExecutionClaim: "NOT_VERIFIED_BY_CONFIGURATION_ALONE"
+    };
+  }
+
   _resolve(connection) {
-    if (connection === WHATSAPP_CONNECTIONS.BUSINESS_API) {
+    const selected = connection || this.selectionDiagnostics().connection || WHATSAPP_CONNECTIONS.BUSINESS_API;
+    if (selected === WHATSAPP_CONNECTIONS.BUSINESS_API) {
       if (!this.business) throw fail("BUSINESS_ADAPTER_UNAVAILABLE");
       return this.business;
     }
