@@ -46,8 +46,51 @@ export class HybridWhatsAppAdapter {
     };
   }
 
-  _resolve(connection) {
-    const selected = connection || this.selectionDiagnostics().connection || WHATSAPP_CONNECTIONS.BUSINESS_API;
+  async selectProvider() {
+    const configured = this.selectionDiagnostics();
+    if (configured.connection !== WHATSAPP_CONNECTIONS.BUSINESS_API) return configured;
+
+    let health = null;
+    try { health = await this.business?.health?.(); }
+    catch (error) { health = { state: "ERROR", linked: false, error: error?.code || "META_HEALTH_CHECK_FAILED" }; }
+
+    if (health?.linked === true && String(health.state || "").toUpperCase() === "CONNECTED") {
+      return { ...configured, providerHealth: health.state, healthChecked: true };
+    }
+
+    const mobileEnabled = this.configurationStatus().MOBILE?.enabled === true;
+    if (mobileEnabled) {
+      return {
+        ...configured,
+        mode: "LINKED_DEVICES_UNOFFICIAL",
+        selectedProvider: "BAILEYS_LINKED_DEVICES",
+        connection: WHATSAPP_CONNECTIONS.MOBILE,
+        fallbackAvailable: false,
+        nextAction: "PAIR_LINKED_DEVICE_ON_PERSISTENT_WORKER",
+        requiresPersistentWorker: true,
+        metaHealth: { state: health?.state || "UNKNOWN", linked: health?.linked === true, error: health?.error || null },
+        healthChecked: true
+      };
+    }
+    return {
+      ...configured,
+      mode: "META_CLOUD_API_UNHEALTHY",
+      selectedProvider: null,
+      connection: null,
+      nextAction: "RESTORE_META_PROVIDER_HEALTH_OR_ENABLE_LINKED_DEVICES",
+      requiresPersistentWorker: false,
+      metaHealth: { state: health?.state || "UNKNOWN", linked: health?.linked === true, error: health?.error || null },
+      healthChecked: true
+    };
+  }
+
+  async _resolve(connection) {
+    let selected = connection;
+    if (!selected) {
+      const choice = await this.selectProvider();
+      selected = choice.connection;
+      if (!selected) throw fail("WHATSAPP_PROVIDER_UNAVAILABLE", choice.nextAction);
+    }
     if (selected === WHATSAPP_CONNECTIONS.BUSINESS_API) {
       if (!this.business) throw fail("BUSINESS_ADAPTER_UNAVAILABLE");
       return this.business;
@@ -64,47 +107,47 @@ export class HybridWhatsAppAdapter {
   }
 
   async startPairing(input = {}) {
-    return this._resolve(connectionOf(input)).startPairing(input);
+    return (await this._resolve(connectionOf(input))).startPairing(input);
   }
 
   async confirmPairing(input = {}) {
-    return this._resolve(connectionOf(input)).confirmPairing(input);
+    return (await this._resolve(connectionOf(input))).confirmPairing(input);
   }
 
   async getSession(input = {}) {
-    return this._resolve(connectionOf(input)).getSession(input);
+    return (await this._resolve(connectionOf(input))).getSession(input);
   }
 
   async prepareInboundTest(input = {}) {
-    const adapter = this._resolve(connectionOf(input));
+    const adapter = await this._resolve(connectionOf(input));
     if (typeof adapter.prepareInboundTest !== "function") return { ready: false };
     return adapter.prepareInboundTest(input);
   }
 
   async verifyInboundTest(input = {}) {
-    return this._resolve(connectionOf(input)).verifyInboundTest(input);
+    return (await this._resolve(connectionOf(input))).verifyInboundTest(input);
   }
 
   async sendText(input = {}) {
-    return this._resolve(connectionOf(input)).sendText(input);
+    return (await this._resolve(connectionOf(input))).sendText(input);
   }
 
   async deliveryStatus(input = {}) {
-    const adapter = this._resolve(connectionOf(input));
+    const adapter = await this._resolve(connectionOf(input));
     if (typeof adapter.deliveryStatus !== "function") return { state: null, at: null };
     return adapter.deliveryStatus(input);
   }
 
   async reconnect(input = {}) {
-    return this._resolve(connectionOf(input)).reconnect(input);
+    return (await this._resolve(connectionOf(input))).reconnect(input);
   }
 
   async disconnect(input = {}) {
-    return this._resolve(connectionOf(input)).disconnect(input);
+    return (await this._resolve(connectionOf(input))).disconnect(input);
   }
 
   async health(input = {}) {
-    return this._resolve(connectionOf(input)).health(input);
+    return (await this._resolve(connectionOf(input))).health(input);
   }
 
   verifyChallenge(input = {}) {
