@@ -52,7 +52,7 @@ export function safeConfigKeys(config) {
 }
 
 const REDACTED = "[REDACTED]";
-const SENSITIVE_VALUE_KEY_RE = /(token|ssid|password|passphrase|secret|authorization|cookie|session[_-]?id|credential)/i;
+const SENSITIVE_VALUE_KEY_RE = /(token|ssid|password|passphrase|secret|authorization|cookie|session|credential)/i;
 
 function redactSensitiveValue(value, secrets, key = "", seen = new WeakSet()) {
   if (key && SENSITIVE_VALUE_KEY_RE.test(key)) {
