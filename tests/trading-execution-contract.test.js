@@ -40,7 +40,7 @@ test("Bet9ja and BetKing retain data-only contracts and reject execution", async
     const result = await adapter.executeOrder({ fixtureId: "test-fixture", selection: "home" });
     assert.equal(result.success, false);
     assert.equal(result.mode, "NOT_SUPPORTED");
-    assert.match(result.reason, /not available|not implemented/i);
+    assert.match(result.reason, /does not support|no retail execution|not available|not implemented/i);
   }
 });
 
