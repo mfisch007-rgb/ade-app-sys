@@ -21,14 +21,16 @@ function adapters({ meta = metaReady, mobile = true } = {}) {
   return { hybrid: new HybridWhatsAppAdapter({ business, mobile: phone }), calls };
 }
 
-test("Meta is selected when its complete credential set is configured", () => {
+test("Meta is selected only when configured and its provider health check succeeds", async () => {
   const { hybrid } = adapters({ meta: metaReady, mobile: true });
-  const selection = hybrid.selectionDiagnostics();
+  const selection = await hybrid.selectProvider();
   assert.equal(selection.mode, "META_CLOUD_API");
   assert.equal(selection.selectedProvider, "META_CLOUD_API");
   assert.equal(selection.connection, "BUSINESS_API");
   assert.equal(selection.fallbackAvailable, true);
   assert.equal(selection.requiresPersistentWorker, false);
+  assert.equal(selection.healthChecked, true);
+  assert.equal(selection.providerHealth, "CONNECTED");
   assert.deepEqual(selection.missingConfigKeys, []);
 });
 
@@ -50,6 +52,30 @@ test("missing provider configuration is diagnosed without claiming a selected/li
   assert.equal(selection.connection, null);
   assert.equal(selection.fallbackAvailable, false);
   assert.equal(selection.providerExecutionClaim, "NOT_VERIFIED_BY_CONFIGURATION_ALONE");
+});
+
+test("an unhealthy configured Meta adapter falls back only to explicitly enabled Linked Devices", async () => {
+  const hybrid = new HybridWhatsAppAdapter({
+    business: { configurationStatus: () => metaReady, health: async () => ({ state: "ERROR", linked: false, error: "provider timeout" }) },
+    mobile: { configurationStatus: () => ({ enabled: true, official: false }), health: async () => ({ state: "DISCONNECTED", linked: false }) }
+  });
+  const selection = await hybrid.selectProvider();
+  assert.equal(selection.mode, "LINKED_DEVICES_UNOFFICIAL");
+  assert.equal(selection.selectedProvider, "BAILEYS_LINKED_DEVICES");
+  assert.equal(selection.connection, "MOBILE");
+  assert.equal(selection.metaHealth.state, "ERROR");
+  assert.equal(selection.requiresPersistentWorker, true);
+});
+
+test("unhealthy Meta with no enabled fallback fails closed", async () => {
+  const hybrid = new HybridWhatsAppAdapter({
+    business: { configurationStatus: () => metaReady, health: async () => ({ state: "ERROR", linked: false }) },
+    mobile: { configurationStatus: () => ({ enabled: false }) }
+  });
+  const selection = await hybrid.selectProvider();
+  assert.equal(selection.mode, "META_CLOUD_API_UNHEALTHY");
+  assert.equal(selection.connection, null);
+  await assert.rejects(() => hybrid.health(), { code: "WHATSAPP_PROVIDER_UNAVAILABLE" });
 });
 
 test("explicit connection selection is preserved rather than silently overridden", async () => {
