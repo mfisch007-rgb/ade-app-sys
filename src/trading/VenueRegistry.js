@@ -8,26 +8,31 @@
  *
  * Hardening (surrounding boundary only — FounderSignalEngine is never modified):
  * - Credentials are never stored here (only required field names + env key names).
- * - Live data enters only via operator-supplied official API/feed or manual
- *   upload. No browser-extraction, no fingerprint spoofing, no anti-bot evasion.
+ * - This registry is catalogue/configuration metadata; it does not extract or
+ *   persist browser sessions. Existing provider adapters retain their explicit
+ *   operator-configured hybrid session fallback for compatibility. Such session
+ *   metadata is never a verification proof or permission to transmit orders.
+ * - Official APIs/feeds remain preferred. Any browser session use must be
+ *   explicitly operator-configured and remains subject to provider terms,
+ *   consent, redaction and the adapter's non-executing paper/sandbox boundary.
  * - Every connection attempt is audited via EventBus; rate-limited by the caller.
  *
- * EXPLICIT NON-GOALS (refused by policy/ToS):
- * - No "SSID Browser Extraction matrix", no undetectable automation, no
- *   anti-detection / anti-fingerprint evasion, no human-typing/mouse mimicry
- *   to defeat bot detection. Automation uses official, rate-limited APIs with
- *   explicit user consent and full audit. Anything requiring ToS evasion stays
- *   BLOCKED with REQUIRED_HUMAN_ACTION.
+ * EXPLICIT NON-GOALS:
+ * - No credential harvesting, stealth/fingerprint spoofing, anti-bot evasion,
+ *   or automated live-order transmission is introduced by this registry.
+ * - A configured credential/session is not a verified venue handshake. Any
+ *   future live execution remains blocked until the canonical verification,
+ *   entitlement and explicit per-order approval gates are independently met.
  */
 
 const VENUE_KINDS = Object.freeze(["BINARY_BROKER", "GAMING_BOOKIE", "FOREX_BROKER"]);
 
 const SEED_VENUES = Object.freeze([
-  { id: "fbs", name: "FBS (MT4/MT5)", kind: "FOREX_BROKER", authMethods: ["API_TOKEN", "MT5_CREDENTIALS"], requiredFields: ["FBS_API_TOKEN", "FBS_MT5_LOGIN", "FBS_MT5_SERVER"], note: "Forex via FBS — official MT5 web/REST path. MT5 desktop/mobile is the client surface; ADE connects via official broker protocol only. Credentials via env, LIVE only if VERIFIED." },
+  { id: "fbs", name: "FBS (MT4/MT5)", kind: "FOREX_BROKER", authMethods: ["API_TOKEN", "MT5_CREDENTIALS", "OPERATOR_CONFIGURED_WEB_TERMINAL_SESSION"], requiredFields: ["FBS_API_TOKEN", "FBS_MT5_LOGIN", "FBS_MT5_PASSWORD", "FBS_MT5_SERVER"], note: "Official REST/MT5 path preferred; explicit operator-configured web-terminal session fallback remains for hybrid compatibility. Session presence is not verification or live-order permission; adapter execution remains non-transmitting." },
   { id: "deriv", name: "Deriv", kind: "FOREX_BROKER", authMethods: ["API_TOKEN"], requiredFields: ["DERIV_API_TOKEN"], note: "Secondary — official Deriv API only. Demo/virtual/real modes map to Deriv account modes. Not an MT5 broker." },
-  { id: "pocket-option", name: "Pocket Option", kind: "BINARY_BROKER", authMethods: ["API_TOKEN"], requiredFields: ["POCKET_OPTION_API_TOKEN"], note: "Official API only; no credential harvesting." },
-  { id: "iq-option", name: "IQ Option", kind: "BINARY_BROKER", authMethods: ["API_TOKEN"], requiredFields: ["IQ_OPTION_API_TOKEN"], note: "Official API only." },
-  { id: "expert-option", name: "ExpertOption", kind: "BINARY_BROKER", authMethods: ["API_TOKEN"], requiredFields: ["EXPERT_OPTION_API_TOKEN"], note: "Official API only." },
+  { id: "pocket-option", name: "Pocket Option", kind: "BINARY_BROKER", authMethods: ["API_TOKEN", "OPERATOR_SUPPLIED_SSID", "OPERATOR_SUPPLIED_DEMO_SSID"], requiredFields: ["POCKET_OPTION_API_TOKEN", "POCKET_OPTION_SSID", "POCKET_OPTION_DEMO_SSID"], note: "Official API preferred; explicit operator-supplied SSID/demo-SSID session metadata is supported. Browser extraction remains disabled and session presence never enables live execution." },
+  { id: "iq-option", name: "IQ Option", kind: "BINARY_BROKER", authMethods: ["API_TOKEN", "OPERATOR_CONFIGURED_SSID", "OPERATOR_CONSENTED_BROWSER_SESSION"], requiredFields: ["IQ_OPTION_API_TOKEN", "IQ_OPTION_SSID"], note: "Official API preferred; explicit operator-configured SSID and consented browser-session fallback remain for hybrid compatibility. Session presence is not verification or live-order permission." },
+  { id: "expert-option", name: "ExpertOption", kind: "BINARY_BROKER", authMethods: ["API_TOKEN", "OPERATOR_CONSENTED_BROWSER_SESSION"], requiredFields: ["EXPERT_OPTION_TOKEN"], note: "Official API integration remains a placeholder; explicit operator-consented browser-session token fallback is retained for compatibility and does not enable execution." },
   { id: "quotex", name: "Quotex", kind: "BINARY_BROKER", authMethods: ["API_TOKEN"], requiredFields: ["QUOTEX_API_TOKEN"], note: "Official API only." },
   { id: "sportybet", name: "SportyBet", kind: "GAMING_BOOKIE", authMethods: ["OPERATOR_FEED"], requiredFields: ["SPORTYBET_FEED_URL"], note: "Manual/official feed only; no scraping, no automation against ToS." },
   { id: "bangbet", name: "BangBet", kind: "GAMING_BOOKIE", authMethods: ["OPERATOR_FEED"], requiredFields: ["BANGBET_FEED_URL"], note: "Manual/official feed only." },
