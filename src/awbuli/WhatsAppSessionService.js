@@ -969,8 +969,17 @@ export class WhatsAppSessionService {
 
   async configurationStatus() {
     const adapter = await this._getAdapter();
+    const adapters = adapter?.configurationStatus?.() || null;
+    const selection = typeof adapter?.selectionDiagnostics === "function" ? adapter.selectionDiagnostics() : null;
     return {
-      adapters: adapter?.configurationStatus?.() || null,
+      adapters,
+      selection,
+      mode: selection?.mode || "EXPLICIT_PROVIDER_SELECTION",
+      selectedProvider: selection?.selectedProvider || null,
+      fallbackAvailable: selection?.fallbackAvailable === true,
+      nextAction: selection?.nextAction || "SELECT_PROVIDER_EXPLICITLY",
+      missingConfigKeys: Array.isArray(selection?.missingConfigKeys) ? selection.missingConfigKeys : [],
+      requiresPersistentWorker: selection?.requiresPersistentWorker === true,
       activeSessions: this.sessions.size,
       published: this.getPublished() ? true : false
     };
