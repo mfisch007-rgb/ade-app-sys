@@ -91,7 +91,7 @@ export class ExpertOptionAdapter extends MarketDataAdapter {
       }
       return null;
     } catch (err) {
-      this.state.lastError = `Browser token extraction failed: ${err.message}`;
+      this.state.lastError = this._redactSensitive(`Browser token extraction failed: ${err.message}`);
       return null;
     }
   }

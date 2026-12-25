@@ -175,7 +175,7 @@ export class IQOptionAdapter extends MarketDataAdapter {
       }
       return null;
     } catch (err) {
-      this.state.lastError = `Browser SSID extraction failed: ${err.message}`;
+      this.state.lastError = this._redactSensitive(`Browser SSID extraction failed: ${err.message}`);
       return null;
     }
   }

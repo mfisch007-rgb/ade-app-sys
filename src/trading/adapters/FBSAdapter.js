@@ -111,7 +111,7 @@ export class FBSAdapter extends MarketDataAdapter {
 
       return null;
     } catch (err) {
-      this.state.lastError = `Web terminal auth failed: ${err.message}`;
+      this.state.lastError = this._redactSensitive(`Web terminal auth failed: ${err.message}`);
       return null;
     }
   }

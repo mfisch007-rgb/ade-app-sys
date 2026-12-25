@@ -45,10 +45,39 @@ export const CONNECTION_STATES = Object.freeze([
 
 export const EXECUTION_MODES = Object.freeze(["PUBLIC", "PAPER", "SANDBOX", "LIVE"]);
 
-const SENSITIVE_CONFIG_KEY_RE = /(api[_-]?key|secret|token|password|passphrase|private[_-]?key|client[_-]?secret|authorization|bearer|credential|ssid|login|account|email|phone|username|user[_-]?id)/i;
+const SENSITIVE_CONFIG_KEY_RE = /(api[_-]?key|secret|token|password|passphrase|private[_-]?key|client[_-]?secret|authorization|bearer|credential|cookie|session[_-]?(?:id|token|cookie|key|secret)|ssid|login|account|email|phone|username|user[_-]?id)/i;
 
 export function safeConfigKeys(config) {
   return Object.keys(config && typeof config === "object" ? config : {}).filter((key) => !SENSITIVE_CONFIG_KEY_RE.test(String(key)));
+}
+
+const REDACTED = "[REDACTED]";
+const SENSITIVE_VALUE_KEY_RE = /(token|ssid|password|passphrase|secret|authorization|cookie|session[_-]?(?:id|token|cookie|key|secret)|credential)/i;
+
+function redactSensitiveValue(value, secrets, key = "", seen = new WeakSet()) {
+  if (key && SENSITIVE_VALUE_KEY_RE.test(key)) {
+    return typeof value === "boolean" || value === null ? value : REDACTED;
+  }
+  if (typeof value === "string") {
+    let safe = value;
+    for (const secret of secrets) safe = safe.split(secret).join(REDACTED);
+    safe = safe
+      .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, "$1" + REDACTED)
+      .replace(/((?:cookie|set-cookie)\s*[:=]\s*)[^\r\n]+/gi, "$1" + REDACTED)
+      .replace(/((?:ssid|session[_-]?(?:id|token|cookie|key|secret)|access[_-]?token|token|password|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^;,\s]+)/gi, "$1" + REDACTED);
+    return safe;
+  }
+  if (Array.isArray(value)) return value.map((item) => redactSensitiveValue(item, secrets, "", seen));
+  if (!value || typeof value !== "object") return value;
+  if (seen.has(value)) return "[CIRCULAR]";
+  seen.add(value);
+  const output = {};
+  for (const [childKey, childValue] of Object.entries(value)) {
+    if (/^(?:_?page|browserContext|_browserContext)$/i.test(childKey)) continue;
+    output[childKey] = redactSensitiveValue(childValue, secrets, childKey, seen);
+  }
+  seen.delete(value);
+  return output;
 }
 
 function normalizeSymbol(s) {
@@ -98,6 +127,31 @@ export class MarketDataAdapter {
   getName() { return this.providerName; }
   getKind() { return this.providerKind; }
 
+  _sensitiveValues() {
+    const values = [];
+    for (const [key, value] of Object.entries(this.config || {})) {
+      if (SENSITIVE_CONFIG_KEY_RE.test(key) && typeof value === "string" && value.length >= 3) values.push(value);
+    }
+    for (const value of [this._ssid, this._sessionToken]) {
+      if (typeof value === "string" && value.length >= 3) values.push(value);
+    }
+    for (const cookie of Array.isArray(this._sessionCookies) ? this._sessionCookies : []) {
+      if (typeof cookie?.value === "string" && cookie.value.length >= 3) values.push(cookie.value);
+    }
+    return [...new Set(values)];
+  }
+
+  _redactSensitive(value) {
+    return redactSensitiveValue(value, this._sensitiveValues());
+  }
+
+  _safeError(error) {
+    const safe = new Error(this._redactSensitive(error?.message || error || "PROVIDER_ERROR"));
+    if (error?.code) safe.code = error.code;
+    if (error?.name && error.name !== "Error") safe.name = error.name;
+    return safe;
+  }
+
   getStatus() {
     // Spec-compliant aliases alongside canonical fields — both are truthful.
     const base = {
@@ -142,7 +196,7 @@ export class MarketDataAdapter {
       capabilities: { ...this.capabilities },
       configKeys: safeConfigKeys(this.config)
     };
-    return base;
+    return this._redactSensitive(base);
   }
 
   async connect() {
@@ -159,8 +213,9 @@ export class MarketDataAdapter {
       this._publish("MARKET_DATA_CONNECTED", { providerId: this.providerId, state: this.state.connection });
       return { success: true, state: this.state.connection };
     } catch (err) {
-      this._setConnectionState("ERROR", err.message);
-      throw err;
+      const safeError = this._safeError(err);
+      this._setConnectionState("ERROR", safeError.message);
+      throw safeError;
     }
   }
 
@@ -192,8 +247,9 @@ export class MarketDataAdapter {
     } catch (err) {
       this.state.parseErrors++;
       this._setConnectionState("ERROR", err.message);
-      this._publish("MARKET_DATA_STALE", { providerId: this.providerId, error: err.message });
-      throw err;
+      const safeError = this._safeError(err);
+      this._publish("MARKET_DATA_STALE", { providerId: this.providerId, error: safeError.message });
+      throw safeError;
     }
   }
 
@@ -211,8 +267,9 @@ export class MarketDataAdapter {
       return this._normalizeQuotes(quotes);
     } catch (err) {
       this.state.parseErrors++;
-      this._setConnectionState("ERROR", err.message);
-      throw err;
+      const safeError = this._safeError(err);
+      this._setConnectionState("ERROR", safeError.message);
+      throw safeError;
     }
   }
 
@@ -229,8 +286,9 @@ export class MarketDataAdapter {
       return this._normalizeFixtures(fixtures);
     } catch (err) {
       this.state.parseErrors++;
-      this._setConnectionState("ERROR", err.message);
-      throw err;
+      const safeError = this._safeError(err);
+      this._setConnectionState("ERROR", safeError.message);
+      throw safeError;
     }
   }
 
@@ -247,8 +305,9 @@ export class MarketDataAdapter {
       return this._normalizeOdds(odds);
     } catch (err) {
       this.state.parseErrors++;
-      this._setConnectionState("ERROR", err.message);
-      throw err;
+      const safeError = this._safeError(err);
+      this._setConnectionState("ERROR", safeError.message);
+      throw safeError;
     }
   }
 
@@ -264,8 +323,9 @@ export class MarketDataAdapter {
       return this._normalizeStatistics(stats);
     } catch (err) {
       this.state.parseErrors++;
-      this._setConnectionState("ERROR", err.message);
-      throw err;
+      const safeError = this._safeError(err);
+      this._setConnectionState("ERROR", safeError.message);
+      throw safeError;
     }
   }
 
@@ -418,14 +478,18 @@ export class MarketDataAdapter {
 
   _setConnectionState(state, error = null) {
     this.state.connection = state;
-    if (error) { this.state.lastError = error; this.state.lastErrorAt = new Date().toISOString(); }
-    this._publish("MARKET_DATA_STATE_CHANGE", { providerId: this.providerId, connection: state, error });
+    const safeError = error ? this._redactSensitive(String(error)) : null;
+    if (safeError) { this.state.lastError = safeError; this.state.lastErrorAt = new Date().toISOString(); }
+    this._publish("MARKET_DATA_STATE_CHANGE", { providerId: this.providerId, connection: state, error: safeError });
   }
 
   _setDataState(state) { this.state.data = state; }
 
   _publish(topic, payload) {
-    try { this.eventBus?.publish?.(topic, { ...payload, providerId: this.providerId, timestamp: new Date().toISOString() }); } catch {}
+    try {
+      const safePayload = this._redactSensitive({ ...payload, providerId: this.providerId, timestamp: new Date().toISOString() });
+      this.eventBus?.publish?.(topic, safePayload);
+    } catch {}
   }
 
   // --- Browser automation support (optional) ---
@@ -449,7 +513,7 @@ export class MarketDataAdapter {
       });
       return this._browserContext;
     } catch (error) {
-      this.state.lastError = `BROWSER_AUTOMATION_UNAVAILABLE: ${error?.message || "launch failed"}`;
+      this.state.lastError = this._redactSensitive(`BROWSER_AUTOMATION_UNAVAILABLE: ${error?.message || "launch failed"}`);
       return null;
     }
   }
