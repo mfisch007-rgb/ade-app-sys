@@ -347,15 +347,16 @@ export class WhatsAppSessionService {
     tenantScope = "default",
     method = "QR",
     phoneNumber = null,
-    connection = WHATSAPP_CONNECTIONS.MOBILE,
+    connection = null,
     actor = "SYSTEM",
     accountId = null
   } = {}) {
-    const normalizedConnection = String(connection || WHATSAPP_CONNECTIONS.MOBILE).trim().toUpperCase();
+    const adapter = await this._getAdapter();
+    const selectedConnection = connection || adapter?.selectionDiagnostics?.().connection || WHATSAPP_CONNECTIONS.MOBILE;
+    const normalizedConnection = String(selectedConnection).trim().toUpperCase();
     if (!Object.values(WHATSAPP_CONNECTIONS).includes(normalizedConnection)) {
       throw fail("CONNECTION_METHOD_INVALID", normalizedConnection);
     }
-    const adapter = await this._getAdapter();
     const scope = String(tenantScope || "default").slice(0, 80);
     const number = this.numberRegistry?.get?.(String(numberId || ""));
     if (!number) throw fail("NUMBER_NOT_FOUND", String(numberId));
