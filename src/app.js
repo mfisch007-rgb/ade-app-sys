@@ -2528,7 +2528,7 @@ app.post('/api/v1/admin/awbuli/sessions', security.requireLevel(2), security.req
   return _waSessionRun(res, () => whatsappSessions.create({
     numberId: body.numberId,
     tenantScope: _waSessionTenant(req),
-    connection: body.connection || "MOBILE",
+    connection: body.connection || null,
     method: body.method || (String(body.connection || "").toUpperCase() === "BUSINESS_API" ? "BUSINESS_API" : "QR"),
     phoneNumber: body.phoneNumber,
     actor: _govActor(req),
