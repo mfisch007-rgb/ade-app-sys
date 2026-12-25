@@ -177,5 +177,5 @@ test("venue catalogue accurately describes retained operator-configured browser 
   assert.equal(typeof iq._extractSSIDViaBrowser, "function");
   assert.equal(typeof expert._extractTokenViaBrowser, "function");
   assert.ok(SEED_VENUES.find((venue) => venue.id === "iq-option").authMethods.includes("OPERATOR_CONFIGURED_BROWSER_SESSION"));
-  assert.ok(SEED_VENUES.find((venue) => venue.id === "expert-option").authMethods.includes("OPERATOR_CONFIGURED_BROWSER_SESSION"));
+  assert.ok(SEED_VENUES.find((venue) => venue.id === "expert-option").authMethods.includes("OPERATOR_CONSENTED_BROWSER_SESSION"));
 });
