@@ -45,14 +45,14 @@ export const CONNECTION_STATES = Object.freeze([
 
 export const EXECUTION_MODES = Object.freeze(["PUBLIC", "PAPER", "SANDBOX", "LIVE"]);
 
-const SENSITIVE_CONFIG_KEY_RE = /(api[_-]?key|secret|token|password|passphrase|private[_-]?key|client[_-]?secret|authorization|bearer|credential|cookie|session|ssid|login|account|email|phone|username|user[_-]?id)/i;
+const SENSITIVE_CONFIG_KEY_RE = /(api[_-]?key|secret|token|password|passphrase|private[_-]?key|client[_-]?secret|authorization|bearer|credential|cookie|session[_-]?(?:id|token|cookie|key|secret)|ssid|login|account|email|phone|username|user[_-]?id)/i;
 
 export function safeConfigKeys(config) {
   return Object.keys(config && typeof config === "object" ? config : {}).filter((key) => !SENSITIVE_CONFIG_KEY_RE.test(String(key)));
 }
 
 const REDACTED = "[REDACTED]";
-const SENSITIVE_VALUE_KEY_RE = /(token|ssid|password|passphrase|secret|authorization|cookie|session|credential)/i;
+const SENSITIVE_VALUE_KEY_RE = /(token|ssid|password|passphrase|secret|authorization|cookie|session[_-]?(?:id|token|cookie|key|secret)|credential)/i;
 
 function redactSensitiveValue(value, secrets, key = "", seen = new WeakSet()) {
   if (key && SENSITIVE_VALUE_KEY_RE.test(key)) {
@@ -64,7 +64,7 @@ function redactSensitiveValue(value, secrets, key = "", seen = new WeakSet()) {
     safe = safe
       .replace(/(Bearer\s+)[A-Za-z0-9._~+\/-]+=*/gi, "$1" + REDACTED)
       .replace(/((?:cookie|set-cookie)\s*[:=]\s*)[^\r\n]+/gi, "$1" + REDACTED)
-      .replace(/((?:ssid|session(?:[_-]?id)?|access[_-]?token|token|password|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^;,\s]+)/gi, "$1" + REDACTED);
+      .replace(/((?:ssid|session[_-]?(?:id|token|cookie|key|secret)|access[_-]?token|token|password|authorization)\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^;,\s]+)/gi, "$1" + REDACTED);
     return safe;
   }
   if (Array.isArray(value)) return value.map((item) => redactSensitiveValue(item, secrets, "", seen));
