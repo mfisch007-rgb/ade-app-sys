@@ -39,7 +39,7 @@ test("Bet9ja and BetKing retain data-only contracts and reject execution", async
     assert.deepEqual(adapter.capabilities.execution, []);
     const result = await adapter.executeOrder({ fixtureId: "test-fixture", selection: "home" });
     assert.equal(result.success, false);
-    assert.equal(result.mode, "PAPER_ONLY");
+    assert.equal(result.mode, "NOT_SUPPORTED");
     assert.match(result.reason, /not available|not implemented/i);
   }
 });
