@@ -329,7 +329,14 @@ export class ProcartaDocumentService {
   async _readPdfArtifact(document) {
     if (this.artifactStorage && typeof this.artifactStorage.get === "function") {
       try {
-        return await this.artifactStorage.get(this._pdfArtifactStorageKey(document), null);
+        const stored = await this.artifactStorage.get(this._pdfArtifactStorageKey(document), null);
+        if (stored) return stored;
+        const legacy = this._readPdfArtifacts()[this._pdfArtifactKey(document)] || null;
+        if (legacy) {
+          await this.artifactStorage.set(this._pdfArtifactStorageKey(document), legacy);
+          return legacy;
+        }
+        return null;
       } catch (error) {
         throw fail("PROCARTA_PDF_STORAGE_FAILED", String(error?.message || error));
       }
