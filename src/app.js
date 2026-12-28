@@ -272,9 +272,20 @@ function runtimeAccountId(req) {
 function requirePaymentAdmin(req, res, next) {
   const persona = String(req.identity?.persona || "").toUpperCase();
   const legacyAdmin = persona === "ADMIN" && Number(req.identity?.level) >= 2;
-  const role = String(req.person?.role || "").toUpperCase();
-  if (legacyAdmin || role === "FOUNDER" || role === "ADMIN") return next();
+  const role = String(req.person?.role || req.identity?.role || "").toUpperCase();
+  if (legacyAdmin || role === "FOUNDER" || role === "ADMIN" || persona === "FOUNDER") return next();
   return res.status(403).json({ success: false, error: "INSUFFICIENT_AUTHORIZATION", message: "Payment administration requires an Administrator or Founder identity." });
+}
+export function requirePaymentTestElevation(req, res, next) {
+  const identity = req.identity || {};
+  const claims = req.claims || {};
+  const persona = String(identity.persona || claims.persona || "").toUpperCase();
+  const role = String(req.person?.role || identity.role || claims.role || "").toUpperCase();
+  const level = Number(req.person?.level ?? identity.level ?? claims.level ?? 0);
+  const pinVerified = identity.pinVerified === true || identity.metadata?.pinVerified === true ||
+    claims.pinVerified === true || claims.metadata?.pinVerified === true;
+  if (persona === "FOUNDER" || role === "FOUNDER" || level >= 3 || (level >= 2 && pinVerified)) return next();
+  return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED", message: "Founder/L3 or L2 with identity-bound authorization PIN is required for Paystack TEST transactions." });
 }
 
 async function commercialGate(req, capability, usage) {
@@ -3952,6 +3963,76 @@ app.post('/api/v1/admin/payments/engagements/reconcile', security.requireLevel(2
     res.status(result.success ? 200 : 202).json({ success: result.success, ...result });
   } catch (error) {
     res.status(503).json({ success: false, error: error.code || "ENGAGEMENT_RECONCILIATION_FAILED", message: error.message });
+  }
+});
+
+// Guarded, tenant-scoped Paystack TEST-only admin workflow. These routes never
+// change provider state, customer presentation, or any LIVE/CUSTOMER switch.
+app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    res.json({
+      success: true,
+      payment: paymentService.status({ tenantScope }),
+      charges: paymentService.listAdminTestCharges({ tenantScope }),
+      refunds: paymentService.listRefunds({ tenantScope }).filter((item) => item.adminTestWorkflow === true)
+    });
+  } catch (error) {
+    res.status(503).json({ success: false, error: error.code || "PAYMENT_TEST_WORKFLOW_READ_FAILED" });
+  }
+});
+app.post('/api/v1/admin/payments/test-charges', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const amountNgn = Number(req.body?.amountNgn);
+    const email = String(req.body?.email || "").trim().slice(0, 254);
+    const reason = String(req.body?.reason || "").trim();
+    if (!Number.isSafeInteger(amountNgn) || amountNgn < 100 || amountNgn > 100000 || !email.includes("@") || !reason) {
+      return res.status(400).json({ success: false, error: "PAYMENT_TEST_INPUT_INVALID", message: "Provide a valid email, audit reason, and whole NGN amount between 100 and 100000." });
+    }
+    const actor = String(req.person?.username || req.identity?.subject || req.identity?.sub || "admin");
+    const result = await paymentService.createAdminTestChargeAsync({ tenantScope, amountKobo: amountNgn * 100, email, actor, reason });
+    await runtimeConfig.flush?.();
+    res.status(201).json({ success: true, payment: {
+      reference: result.reference, tenantScope, amountKobo: result.amountKobo, currency: "NGN",
+      email: result.email, environment: "TEST", status: result.status,
+      providerContacted: Boolean(result.providerContacted), checkoutUrl: result.checkoutUrl || null
+    }});
+  } catch (error) {
+    const status = error.code === "PAYMENT_TEST_ONLY_REQUIRED" ? 409 : error.code === "PAYMENT_STATE_UNAVAILABLE" ? 503 : 400;
+    res.status(status).json({ success: false, error: error.code || "PAYMENT_TEST_CHARGE_FAILED", message: error.message });
+  }
+});
+app.post('/api/v1/admin/payments/test-refunds', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const amountNgn = Number(req.body?.amountNgn);
+    const reference = String(req.body?.reference || "").trim();
+    const reason = String(req.body?.reason || "").trim();
+    if (!reference || !Number.isSafeInteger(amountNgn) || amountNgn < 1 || amountNgn > 100000 || !reason) {
+      return res.status(400).json({ success: false, error: "PAYMENT_TEST_REFUND_INPUT_INVALID" });
+    }
+    const actor = String(req.person?.username || req.identity?.subject || req.identity?.sub || "admin");
+    const refund = await paymentService.initiateAdminTestRefundAsync({ tenantScope, reference, amountKobo: amountNgn * 100, reason, actor });
+    await runtimeConfig.flush?.();
+    res.status(201).json({ success: true, refund });
+  } catch (error) {
+    const status = error.code === "PAYMENT_TEST_ONLY_REQUIRED" ? 409 : error.code === "PAYMENT_STATE_UNAVAILABLE" ? 503 : 400;
+    res.status(status).json({ success: false, error: error.code || "PAYMENT_TEST_REFUND_FAILED", message: error.message });
+  }
+});
+app.post('/api/v1/admin/payments/test-refunds/reconcile', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
+  try {
+    const tenantScope = runtimeCommercialScope(req);
+    const reference = String(req.body?.reference || "").trim();
+    if (!reference) return res.status(400).json({ success: false, error: "PAYMENT_TEST_REFERENCE_REQUIRED" });
+    const actor = String(req.person?.username || req.identity?.subject || req.identity?.sub || "admin");
+    const result = await paymentService.reconcileAdminTestRefundsAsync({ tenantScope, reference, actor });
+    await runtimeConfig.flush?.();
+    res.status(result.failed ? 202 : 200).json({ success: result.success, ...result });
+  } catch (error) {
+    const status = error.code === "PAYMENT_TEST_ONLY_REQUIRED" ? 409 : error.code === "PAYMENT_STATE_UNAVAILABLE" ? 503 : 400;
+    res.status(status).json({ success: false, error: error.code || "PAYMENT_TEST_REFUND_RECONCILIATION_FAILED", message: error.message });
   }
 });
 

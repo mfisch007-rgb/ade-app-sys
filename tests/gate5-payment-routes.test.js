@@ -182,3 +182,22 @@ test("GATE5 — external media rendering requires explicit usage-charge confirma
   assert.equal(result.body.error, "MEDIA_PROVIDER_COST_CONFIRMATION_REQUIRED");
   assert.equal(result.body.cost, "PROVIDER_ACCOUNT_AND_USAGE_CHARGES_MAY_APPLY");
 });
+
+
+test("GATE6 — Paystack TEST admin workflow rejects anonymous and L2 without PIN", async () => {
+  const anonymous = await call("POST", "/api/v1/admin/payments/test-charges", {
+    email: "test@example.com", amountNgn: 100, reason: "Gate 6 auth block"
+  });
+  assert.equal(anonymous.status, 401);
+
+  const noPin = await call("POST", "/api/v1/admin/payments/test-charges", {
+    email: "test@example.com", amountNgn: 100, reason: "Gate 6 auth block"
+  }, tokenFor({ level: 2, persona: "ADMIN", pinVerified: false }));
+  assert.equal(noPin.status, 403);
+  assert.equal(noPin.body.error, "ELEVATED_PIN_REQUIRED");
+
+  const l2WithPin = await call("GET", "/api/v1/admin/payments/test-workflow", null, tokenFor({ level: 2, persona: "ADMIN", pinVerified: true }));
+  assert.equal(l2WithPin.status, 200);
+  const founderL3 = await call("GET", "/api/v1/admin/payments/test-workflow", null, tokenFor({ level: 3, persona: "ADMIN", pinVerified: false }));
+  assert.equal(founderL3.status, 200);
+});

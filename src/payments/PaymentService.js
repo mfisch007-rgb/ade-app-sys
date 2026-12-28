@@ -399,7 +399,7 @@ export class PaymentService {
   }
 
   /** Initiate a merchant refund for a granted checkout intent. Persisted durably. */
-  initiateRefund({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM" } = {}) {
+  initiateRefund({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM", adminTestWorkflow = false } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
     if (!reference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a payment reference is required to initiate a refund.");
@@ -408,6 +408,9 @@ export class PaymentService {
     if (!reason) throw fail("PAYMENT_REFUND_REASON_REQUIRED", "a refund reason is required.");
     if (!actor) throw fail("PAYMENT_REFUND_ACTOR_REQUIRED", "an authenticated actor is required to initiate a refund.");
     const intent = this._pending.get(String(reference).trim());
+    if (adminTestWorkflow && (this._config(scope).state !== "TEST" || this._config(scope).environment !== "TEST" || intent?.adminTestWorkflow !== true || intent?.environment !== "TEST")) {
+      throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test refunds require a TEST-only payment intent while Paystack remains in TEST.");
+    }
     if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_REFUND_INTENT_NOT_FOUND", "no checkout intent matches this reference and tenant.");
     if (intent.status !== "GRANTED") throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment can be refunded.");
     if (amount > Number(intent.amountKobo || 0)) throw fail("PAYMENT_REFUND_EXCEEDS", "refund amount exceeds the original payment amount.");
@@ -420,6 +423,7 @@ export class PaymentService {
       currency: String(intent.currency || "NGN").toUpperCase(),
       reason: String(reason).slice(0, 500),
       status: "PENDING",
+      adminTestWorkflow: adminTestWorkflow === true,
       actor: String(actor).slice(0, 120),
       createdAt: nowIso(),
       resolvedAt: null,
@@ -439,8 +443,8 @@ export class PaymentService {
    * PENDING (honest, retryable); a provider error marks FAILED. All transitions
    * are persisted durably and audited.
    */
-  async initiateRefundAsync({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM" } = {}) {
-  const record = this.initiateRefund({ tenantScope, reference, amountKobo, reason, actor });
+  async initiateRefundAsync({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM", adminTestWorkflow = false } = {}) {
+  const record = this.initiateRefund({ tenantScope, reference, amountKobo, reason, actor, adminTestWorkflow });
   const scope = String(tenantScope || "default");
   const cfg = this._config(scope);
   const secret = this._secretFor(scope);
@@ -467,14 +471,65 @@ export class PaymentService {
   return { ...this._refunds.get(record.refundReference) };
 }
 
-async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler" } = {}) {
+async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountKobo, reason, actor } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = this._secretFor(scope);
+    if (cfg.state !== "TEST" || String(cfg.environment).toUpperCase() !== "TEST" || !cfg.verified || !PaystackProvider.keyMatchesEnvironment(secret, "TEST")) {
+      this._audit("PAYMENT_TEST_REFUND_BLOCKED", { tenantScope: scope, actor: actor || null, state: cfg.state, environment: cfg.environment, reason: "TEST_STATE_REQUIRED" });
+      throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test refunds require verified Paystack TEST state and a TEST key.");
+    }
+    if (!actor || !reason) throw fail("PAYMENT_TEST_REFUND_AUTH_REQUIRED", "authenticated actor and audit reason are required.");
+    const intent = this._pending.get(String(reference || "").trim());
+    if (!intent || intent.tenantScope !== scope || intent.adminTestWorkflow !== true || intent.environment !== "TEST") {
+      throw fail("PAYMENT_TEST_REFUND_INTENT_NOT_FOUND", "no admin TEST charge matches this reference and tenant.");
+    }
+    try {
+      const refund = await this.initiateRefundAsync({ tenantScope: scope, reference, amountKobo, reason, actor, adminTestWorkflow: true });
+      this._audit("PAYMENT_TEST_REFUND_INITIATED", {
+        tenantScope: scope, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500),
+        reference: intent.reference, refundReference: refund.refundReference, amountKobo: refund.amountKobo, environment: "TEST"
+      });
+      return refund;
+    } catch (error) {
+      this._audit("PAYMENT_TEST_REFUND_FAILED", {
+        tenantScope: scope, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500),
+        reference: String(reference || "").slice(0, 120), error: String(error?.code || "PAYSTACK_REFUND_FAILED").slice(0, 120), environment: "TEST"
+      });
+      throw error;
+    }
+  }
+
+  async reconcileAdminTestRefundsAsync({ tenantScope = "default", reference, actor } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = this._secretFor(scope);
+    if (cfg.state !== "TEST" || String(cfg.environment).toUpperCase() !== "TEST" || !cfg.verified || !PaystackProvider.keyMatchesEnvironment(secret, "TEST")) {
+      throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test refund reconciliation requires verified Paystack TEST state and a TEST key.");
+    }
+    const intent = this._pending.get(String(reference || "").trim());
+    if (!intent || intent.tenantScope !== scope || intent.adminTestWorkflow !== true || intent.environment !== "TEST") {
+      throw fail("PAYMENT_TEST_REFUND_INTENT_NOT_FOUND", "no admin TEST charge matches this reference and tenant.");
+    }
+    const result = await this.reconcileRefunds({ tenantScope: scope, reference: intent.reference, actor, adminTestOnly: true });
+    this._audit("PAYMENT_TEST_REFUND_RECONCILIATION", {
+      tenantScope: scope, actor: String(actor || "admin").slice(0, 120), reference: intent.reference,
+      attempted: result.attempted, reconciled: result.reconciled, failed: result.failed, environment: "TEST"
+    });
+    return result;
+  }
+
+  async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:refund-reconciler", adminTestOnly = false } = {}) {
     this._assertHydrated();
     const scopeFilter = tenantScope == null ? null : String(tenantScope || "default");
     const referenceFilter = reference == null ? null : String(reference || "").trim();
     const refunds = [...this._refunds.values()].filter((r) =>
       r.status === "PENDING" &&
       (scopeFilter == null || String(r.tenantScope || "default") === scopeFilter) &&
-      (referenceFilter == null || String(r.reference || "") === referenceFilter)
+      (referenceFilter == null || String(r.reference || "") === referenceFilter) &&
+      (!adminTestOnly || r.adminTestWorkflow === true)
     ).sort((a, b) => String(a.createdAt || "").localeCompare(String(b.createdAt || "")));
     const results = [];
     for (const refund of refunds) {
@@ -575,6 +630,15 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
     this._assertHydrated();
     const scope = String(tenantScope || "default");
     const cfg = this._config(scope);
+    if (metadata?.adminTestWorkflow === true) {
+      const secret = this._secretFor(scope);
+      if (cfg.state !== "TEST" || String(cfg.environment).toUpperCase() !== "TEST" || !cfg.verified || !PaystackProvider.keyMatchesEnvironment(secret, "TEST")) {
+        throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test charges require verified Paystack TEST state and a TEST key.");
+      }
+      if (!actor || String(actorRole || "").toUpperCase() !== "FOUNDER") {
+        throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "an authenticated elevated administrator is required.");
+      }
+    }
     if (cfg.state === "DISABLED") throw fail("PAYMENT_DISABLED", "payments are disabled for this tenant.");
     if (cfg.customerFacing !== "ON" && !metadata?.adminInitiated) {
       throw fail("PAYMENT_CUSTOMER_BLOCKED", "customer-facing payments are OFF.");
@@ -611,6 +675,9 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
       planCode: checkout.planCode,
       status: "PREPARED",
       providerContacted: false,
+      environment: String(cfg.environment || "TEST").toUpperCase(),
+      adminTestWorkflow: metadata?.adminTestWorkflow === true,
+      actor: actor ? String(actor).slice(0, 120) : null,
       createdAt: nowIso(),
       expiresAt: Date.now() + 30 * 60 * 1000
     };
@@ -654,6 +721,13 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
     try {
       // Persist the server-owned intent before contacting the provider.
       await this._persistAsync();
+      if (args.metadata?.adminTestWorkflow === true) {
+        const current = this._config(scope);
+        const currentSecret = this._secretFor(scope);
+        if (current.state !== "TEST" || String(current.environment).toUpperCase() !== "TEST" || !current.verified || !PaystackProvider.keyMatchesEnvironment(currentSecret, "TEST")) {
+          throw fail("PAYMENT_TEST_ONLY_REQUIRED", "Paystack state changed before the TEST charge was sent.");
+        }
+      }
       providerAttempted = true;
       const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
       Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
@@ -665,6 +739,53 @@ async reconcileRefunds({ tenantScope = null, reference = null, actor = "system:r
       try { await this._persistAsync(); } catch {}
       throw error;
     }
+  }
+
+  /** Founder/L3 or PIN-elevated admin test charge. Customer presentation is never changed. */
+  async createAdminTestChargeAsync({ tenantScope = "default", amountKobo, email, actor, reason } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = this._secretFor(scope);
+    if (cfg.state !== "TEST" || String(cfg.environment).toUpperCase() !== "TEST" || !cfg.verified || !PaystackProvider.keyMatchesEnvironment(secret, "TEST")) {
+      this._audit("PAYMENT_TEST_CHARGE_BLOCKED", { tenantScope: scope, actor: actor || null, state: cfg.state, environment: cfg.environment, reason: "TEST_STATE_REQUIRED" });
+      throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test charges require verified Paystack TEST state and a TEST key.");
+    }
+    if (!actor || !reason) throw fail("PAYMENT_TEST_CHECKOUT_AUTH_REQUIRED", "authenticated actor and audit reason are required.");
+    try {
+      const result = await this.startPaymentAsync({
+        tenantScope: scope,
+        amountKobo,
+        email,
+        actor,
+        actorRole: "FOUNDER",
+        metadata: { adminInitiated: true, adminTestWorkflow: true }
+      });
+      this._audit("PAYMENT_TEST_CHARGE_INITIATED", {
+        tenantScope: scope, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500),
+        reference: result.reference, amountKobo: result.amountKobo, environment: "TEST", providerContacted: true
+      });
+      return result;
+    } catch (error) {
+      this._audit("PAYMENT_TEST_CHARGE_FAILED", {
+        tenantScope: scope, actor: String(actor).slice(0, 120), reason: String(reason).slice(0, 500),
+        error: String(error?.code || "PAYSTACK_INITIALIZATION_FAILED").slice(0, 120), environment: "TEST"
+      });
+      throw error;
+    }
+  }
+
+  listAdminTestCharges({ tenantScope = "default" } = {}) {
+    const scope = String(tenantScope || "default");
+    return [...this._pending.values()]
+      .filter((intent) => String(intent.tenantScope || "default") === scope && intent.adminTestWorkflow === true)
+      .sort((a, b) => String(b.createdAt || "").localeCompare(String(a.createdAt || "")))
+      .map((intent) => ({
+        reference: intent.reference, tenantScope: scope, amountKobo: intent.amountKobo,
+        currency: intent.currency, email: intent.email, status: intent.status,
+        providerContacted: Boolean(intent.providerContacted), createdAt: intent.createdAt,
+        environment: intent.environment
+      }));
   }
 
   /**
