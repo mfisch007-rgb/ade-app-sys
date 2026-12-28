@@ -50,6 +50,24 @@ test("GATE6 blocks admin TEST charge when state is DISABLED or LIVE", async () =
   }
 });
 
+test("GATE6 rejects TEST label when environment or credential verification is not TEST-ready", async () => {
+  const { service } = makeService(async () => { throw new Error("PROVIDER_MUST_NOT_BE_CALLED"); });
+  const cfg = service._config("tenant-g6");
+  cfg.environment = "LIVE";
+  service._save("tenant-g6", cfg);
+  await assert.rejects(
+    service.createAdminTestChargeAsync({ tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com", actor: "founder", reason: "environment block" }),
+    /PAYMENT_TEST_ONLY_REQUIRED/
+  );
+  cfg.environment = "TEST";
+  cfg.verified = false;
+  service._save("tenant-g6", cfg);
+  await assert.rejects(
+    service.createAdminTestChargeAsync({ tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com", actor: "founder", reason: "verification block" }),
+    /PAYMENT_TEST_ONLY_REQUIRED/
+  );
+});
+
 test("GATE6 creates a TEST charge while CUSTOMER remains OFF and audits actor/reason", async () => {
   const { service, bus } = makeService(async (url, options) => {
     assert.match(String(url), /transaction\/initialize$/);
