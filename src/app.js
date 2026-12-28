@@ -464,6 +464,7 @@ const accountableOfficerRegistry = new AccountableOfficerRegistry({
 // One canonical PROCARTA document service; records share the existing runtime store.
 const procartaDocumentService = new ProcartaDocumentService({
   store: runtimeConfig,
+  artifactStorage: storageProvider,
   eventBus: kernel?.eventBus || null,
   renderToPdf: renderProcartaDocumentPdf,
   strictPersistence: true
