@@ -104,24 +104,20 @@ export class WhatsAppSessionService {
   }
 
   _hydrate() {
-    try {
-      const saved = this.store?.readSection?.(SESSIONS_SECTION);
-      const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
-      for (const row of rows) {
-        if (!row?.id) continue;
-        this.sessions.set(row.id, {
-          ...row,
-          tests: { ...newTests(), ...(row.tests || {}) },
-          stateHistory: Array.isArray(row.stateHistory) ? row.stateHistory : []
-        });
-      }
-    } catch {}
+    const saved = this.store?.readSection?.(SESSIONS_SECTION);
+    const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
+    for (const row of rows) {
+      if (!row?.id) continue;
+      this.sessions.set(row.id, {
+        ...row,
+        tests: { ...newTests(), ...(row.tests || {}) },
+        stateHistory: Array.isArray(row.stateHistory) ? row.stateHistory : []
+      });
+    }
   }
 
   _persist() {
-    try {
-      this.store?.writeSection?.(SESSIONS_SECTION, Object.fromEntries(this.sessions));
-    } catch {}
+    this.store?.writeSection?.(SESSIONS_SECTION, Object.fromEntries(this.sessions));
   }
 
   _audit(action, fields = {}) {

@@ -24,21 +24,17 @@ export class AwbuliMessagingService {
   }
 
   _hydrate() {
-    try {
-      const saved = this.store?.readSection?.(RECEIPTS_SECTION);
-      const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
-      for (const r of rows) {
-        if (r?.scopedKey) this.receipts.set(r.scopedKey, r);
-      }
-    } catch {}
+    const saved = this.store?.readSection?.(RECEIPTS_SECTION);
+    const rows = Array.isArray(saved) ? saved : saved && typeof saved === "object" ? Object.values(saved) : [];
+    for (const r of rows) {
+      if (r?.scopedKey) this.receipts.set(r.scopedKey, r);
+    }
   }
 
   _persist() {
-    try {
-      const rows = [...this.receipts.values()].slice(-MAX_RECEIPTS);
-      this.receipts = new Map(rows.map((r) => [r.scopedKey, r]));
-      this.store?.writeSection?.(RECEIPTS_SECTION, Object.fromEntries(this.receipts));
-    } catch {}
+    const rows = [...this.receipts.values()].slice(-MAX_RECEIPTS);
+    this.receipts = new Map(rows.map((r) => [r.scopedKey, r]));
+    this.store?.writeSection?.(RECEIPTS_SECTION, Object.fromEntries(this.receipts));
   }
 
   _audit(action, fields = {}) {
