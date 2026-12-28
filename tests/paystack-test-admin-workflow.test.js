@@ -1,0 +1,115 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import PaymentService from "../src/payments/PaymentService.js";
+
+function memoryStore() {
+  const sections = new Map();
+  return {
+    readSection: (key) => sections.get(key),
+    writeSection: (key, value) => sections.set(key, structuredClone(value)),
+    async writeSectionAsync(key, value) { sections.set(key, structuredClone(value)); },
+    async flush() {},
+    sections
+  };
+}
+function makeService(fetchImpl) {
+  const bus = { published: [], publish(topic, payload) { this.published.push({ topic, payload }); } };
+  const service = new PaymentService({
+    store: memoryStore(),
+    secrets: { getSecret: () => "sk_test_gate6_admin_workflow" },
+    eventBus: bus,
+    fetchImpl
+  });
+  const cfg = service._config("tenant-g6");
+  cfg.state = "TEST";
+  cfg.environment = "TEST";
+  cfg.verified = true;
+  cfg.customerFacing = "OFF";
+  service._save("tenant-g6", cfg);
+  return { service, bus };
+}
+
+test("GATE6 blocks admin TEST charge when state is DISABLED or LIVE", async () => {
+  for (const state of ["DISABLED", "LIVE"]) {
+    const { service } = makeService(async () => { throw new Error("PROVIDER_MUST_NOT_BE_CALLED"); });
+    const cfg = service._config("tenant-g6");
+    cfg.state = state;
+    service._save("tenant-g6", cfg);
+    await assert.rejects(
+      service.createAdminTestChargeAsync({ tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com", actor: "founder", reason: "gate6 state block" }),
+      /PAYMENT_TEST_ONLY_REQUIRED/
+    );
+  }
+});
+
+test("GATE6 creates a TEST charge while CUSTOMER remains OFF and audits actor/reason", async () => {
+  const { service, bus } = makeService(async (url, options) => {
+    assert.match(String(url), /transaction\/initialize$/);
+    assert.equal(options.method, "POST");
+    const body = JSON.parse(options.body);
+    assert.equal(body.amount, 10000);
+    assert.equal(body.metadata.includes("adminTestWorkflow"), true);
+    return { ok: true, status: 200, async json() { return { status: true, data: { reference: body.reference, authorization_url: "https://checkout.paystack.com/test-g6", access_code: "test-access" } }; } };
+  });
+  const result = await service.createAdminTestChargeAsync({
+    tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com",
+    actor: "founder-g6", reason: "Gate 6 controlled TEST charge"
+  });
+  assert.equal(result.environment, "TEST");
+  assert.equal(result.providerContacted, true);
+  assert.equal(result.checkoutUrl, "https://checkout.paystack.com/test-g6");
+  assert.equal(service.status({ tenantScope: "tenant-g6" }).customerFacing, "OFF");
+  assert.ok(bus.published.some((event) => event.payload.action === "PAYMENT_TEST_CHARGE_INITIATED" && event.payload.actor === "founder-g6"));
+  assert.equal(JSON.stringify(service.status({ tenantScope: "tenant-g6" })).includes("sk_test_gate6_admin_workflow"), false);
+});
+
+test("GATE6 refund reconciliation marks REFUNDED only after Paystack confirms refund and original transaction", async () => {
+  let reference = "";
+  const { service, bus } = makeService(async (url, options = {}) => {
+    const value = String(url);
+    if (value.endsWith("/transaction/initialize")) {
+      const body = JSON.parse(options.body); reference = body.reference;
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference, authorization_url: "https://checkout.paystack.com/test-g6", access_code: "test-access" } }; } };
+    }
+    if (value.endsWith("/refund")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { id: 706, status: "pending", amount: 10000, currency: "NGN" } }; } };
+    }
+    if (value.endsWith("/refund/706")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { id: 706, status: "sent", amount: 10000, currency: "NGN" } }; } };
+    }
+    if (value.includes("/transaction/verify/")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference, status: "success", amount: 10000, currency: "NGN" } }; } };
+    }
+    throw new Error("UNEXPECTED_PAYSTACK_URL " + value);
+  });
+  await service.createAdminTestChargeAsync({
+    tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com",
+    actor: "founder-g6", reason: "Gate 6 charge"
+  });
+  const intent = service._pending.get(reference);
+  intent.status = "GRANTED"; // provider-success webhook settlement is exercised by the existing webhook contract tests.
+  await service._persistAsync();
+  const refund = await service.initiateAdminTestRefundAsync({
+    tenantScope: "tenant-g6", reference, amountKobo: 10000,
+    actor: "founder-g6", reason: "Gate 6 TEST refund"
+  });
+  assert.equal(refund.adminTestWorkflow, true);
+  assert.equal(refund.status, "PENDING");
+  const reconciled = await service.reconcileAdminTestRefundsAsync({ tenantScope: "tenant-g6", reference, actor: "founder-g6" });
+  assert.equal(reconciled.reconciled, 1);
+  assert.equal(service.getRefund({ refundReference: refund.refundReference }).status, "REFUNDED");
+  assert.ok(bus.published.some((event) => event.payload.action === "PAYMENT_TEST_REFUND_INITIATED"));
+});
+
+test("GATE6 admin TEST refund rejects a non-admin TEST intent and preserves tenant scope", async () => {
+  const { service } = makeService(async () => { throw new Error("PROVIDER_MUST_NOT_BE_CALLED"); });
+  service._pending.set("not-admin-test", { reference: "not-admin-test", tenantScope: "tenant-g6", status: "GRANTED", environment: "TEST", adminTestWorkflow: false, amountKobo: 10000 });
+  await assert.rejects(
+    service.initiateAdminTestRefundAsync({ tenantScope: "tenant-g6", reference: "not-admin-test", amountKobo: 10000, actor: "founder", reason: "scope test" }),
+    /PAYMENT_TEST_REFUND_INTENT_NOT_FOUND/
+  );
+  await assert.rejects(
+    service.initiateAdminTestRefundAsync({ tenantScope: "other-tenant", reference: "not-admin-test", amountKobo: 10000, actor: "founder", reason: "scope test" }),
+    /PAYMENT_TEST_REFUND_INTENT_NOT_FOUND/
+  );
+});
