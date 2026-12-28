@@ -427,7 +427,7 @@ async function payTestRefresh(){
  const box=document.getElementById('payTestWorkflow');if(!box)return;
  const r=await api('/admin/payments/test-workflow');
  if(!r||r.success===false){box.innerHTML='<span class="warn">TEST workflow unavailable: '+cEsc((r&&r.error)||'request failed')+'</span>';return;}
- const charges=(r.charges||[]).map(x=>'<div class="row"><b>'+cEsc(x.reference)+'</b><span class="pill">'+cEsc(x.status)+'</span><span class="muted">NGN '+(Number(x.amountKobo||0)/100).toFixed(2)+' · '+cEsc(x.email||'')+'</span><button onclick="document.getElementById(\'payTestReference\').value=\''+cEsc(x.reference)+'\'">Use reference</button></div>').join('');
+ const charges=(r.charges||[]).map(x=>'<div class="row"><b>'+cEsc(x.reference)+'</b><span class="pill">'+cEsc(x.status)+'</span><span class="muted">NGN '+(Number(x.amountKobo||0)/100).toFixed(2)+' · '+cEsc(x.email||'')+'</span></div>').join('');
  const refunds=(r.refunds||[]).map(x=>'<div class="row"><b>'+cEsc(x.refundReference)+'</b><span class="pill">'+cEsc(x.status)+'</span><span class="muted">'+cEsc(x.reference)+' · NGN '+(Number(x.amountKobo||0)/100).toFixed(2)+'</span></div>').join('');
  box.innerHTML='<p>Paystack state: <b>'+cEsc(r.payment.state)+'</b> · Environment: '+cEsc(r.payment.environment)+' · CUSTOMER: '+cEsc(r.payment.customerFacing)+' · verified: '+(r.payment.verified?'yes':'no')+'</p><p class="muted">No LIVE or customer-facing setting is changed by these tools.</p><h4>Admin TEST charges</h4>'+(charges||'<p class="muted">No TEST charges yet.</p>')+'<h4>Admin TEST refunds</h4>'+(refunds||'<p class="muted">No TEST refunds yet.</p>');
 }
@@ -437,9 +437,17 @@ async function payTestCharge(){
  const r=await api('/admin/payments/test-charges',{method:'POST',body:JSON.stringify({email,amountNgn,reason})});
  if(!r||r.success===false)return alert('TEST charge blocked: '+(r?.error||'failed')+(r?.message?' — '+r.message:''));
  document.getElementById('payTestReference').value=r.payment.reference;
- const box=document.getElementById('payTestWorkflow');
- if(box)box.innerHTML='<p>TEST checkout initialized. Reference: <b>'+cEsc(r.payment.reference)+'</b></p><p>Amount: NGN '+(Number(r.payment.amountKobo)/100).toFixed(2)+'</p>'+(r.payment.checkoutUrl?'<p><a target="_blank" rel="noopener noreferrer" href="'+cEsc(r.payment.checkoutUrl)+'">Open Paystack TEST checkout</a></p>':'<p class="muted">No checkout URL returned.</p>');
  await payTestRefresh();
+ const box=document.getElementById('payTestWorkflow');
+ if(box){
+   const msg=document.createElement('div');msg.className='card';msg.style.marginBottom='10px';
+   const title=document.createElement('b');title.textContent='TEST checkout initialized';msg.appendChild(title);
+   const detail=document.createElement('p');detail.textContent='Reference: '+r.payment.reference+' · Amount: NGN '+(Number(r.payment.amountKobo)/100).toFixed(2);msg.appendChild(detail);
+   if(r.payment.checkoutUrl&&String(r.payment.checkoutUrl).startsWith('https://checkout.paystack.com/')){
+     const link=document.createElement('a');link.href=r.payment.checkoutUrl;link.target='_blank';link.rel='noopener noreferrer';link.textContent='Open Paystack TEST checkout';msg.appendChild(link);
+   }else{const note=document.createElement('p');note.className='muted';note.textContent='No valid Paystack TEST checkout URL returned.';msg.appendChild(note);}
+   box.prepend(msg);
+ }
 }
 async function payTestRefund(){
  const reference=document.getElementById('payTestReference').value.trim(),amountNgn=Number(document.getElementById('payTestRefundAmount').value),reason=document.getElementById('payTestRefundReason').value.trim();
