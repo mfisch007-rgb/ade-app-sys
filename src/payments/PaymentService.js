@@ -721,6 +721,13 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     try {
       // Persist the server-owned intent before contacting the provider.
       await this._persistAsync();
+      if (args.metadata?.adminTestWorkflow === true) {
+        const current = this._config(scope);
+        const currentSecret = this._secretFor(scope);
+        if (current.state !== "TEST" || String(current.environment).toUpperCase() !== "TEST" || !current.verified || !PaystackProvider.keyMatchesEnvironment(currentSecret, "TEST")) {
+          throw fail("PAYMENT_TEST_ONLY_REQUIRED", "Paystack state changed before the TEST charge was sent.");
+        }
+      }
       providerAttempted = true;
       const initialized = await provider.initializePaymentRemote({ amountKobo: prepared.amountKobo, email: prepared.email, reference: prepared.reference, planCode: prepared.planCode, callbackUrl: prepared.callbackUrl, metadata: prepared.metadata });
       Object.assign(intent, { status: "INITIALIZED", providerContacted: true, checkoutUrl: initialized.checkoutUrl, accessCode: initialized.accessCode, initializedAt: nowIso() });
