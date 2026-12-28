@@ -325,3 +325,35 @@ test("PROCARTA PDF artifact is recovered from canonical storage after service re
   assert.equal(restored.pdfChecksum || restored.artifact.pdfChecksum, generated.artifact.pdfChecksum);
   assert.equal(restored.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
 });
+
+
+test("PROCARTA stores PDF artifacts under a separate durable provider key", async () => {
+  const sections = { procartaDocuments: [], procartaPdfArtifacts: {} };
+  const artifacts = new Map();
+  const store = {
+    readSection(key) { return sections[key]; },
+    writeSection(key, value) { sections[key] = structuredClone(value); },
+    async readSectionStrictAsync(key) { return structuredClone(sections[key]); }
+  };
+  const artifactStorage = {
+    async get(key, fallback = null) { return artifacts.has(key) ? structuredClone(artifacts.get(key)) : fallback; },
+    async set(key, value) { artifacts.set(key, structuredClone(value)); return value; },
+    async insertIfAbsent(key, value) {
+      if (artifacts.has(key)) return { claimed: false, value: structuredClone(artifacts.get(key)) };
+      artifacts.set(key, structuredClone(value));
+      return { claimed: true, value };
+    }
+  };
+  const svc = new ProcartaDocumentService({
+    store, artifactStorage, strictPersistence: true,
+    renderToPdf: async () => Buffer.from("%PDF-1.4\\nSeparate artifact\\n%%EOF\\n")
+  });
+  const doc = svc.createDocument({ category: "SOP", title: "PDF artifact", source: "Approved content" });
+  svc.submitForApproval({ id: doc.id });
+  svc.approveDocument({ id: doc.id });
+  const pdf = await svc.generatePdf(doc.id, { tenantScope: "default" });
+  assert.equal(pdf.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  assert.equal(artifacts.size, 1);
+  assert.match([...artifacts.keys()][0], /^procarta-pdf:/);
+  assert.equal(sections.procartaPdfArtifacts && Object.keys(sections.procartaPdfArtifacts).length, 0);
+});
