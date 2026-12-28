@@ -394,8 +394,19 @@ async function renderPayments(){if(!authState.token){renderLogin();return;}
  card('Payments / commercial configuration',p?`<div class="row"><b>Paystack</b><span class="pill">${st}</span><span class="pill">${p.customerFacing==='ON'?'CUSTOMER: ON':'CUSTOMER: OFF'}</span><span class="muted">env ${p.environment} · ${p.verified?'verified':'not verified'}${p.lastVerifiedAt?' · '+new Date(p.lastVerifiedAt).toLocaleString():''}</span></div><p class="muted">Credential: ${p.configured?'present (masked, server-side only)':'absent'} · Entitlement plan: <b>${(p.entitlement&&p.entitlement.plan)||'COMMUNITY'}</b>${p.lastError?' · <span class="warn">'+p.lastError+'</span>':''}</p><p class="muted">Optional capability — Community/free and trial work without Paystack. TEST and LIVE are separate states; LIVE requires verified live configuration. The secret is entered once through this secure form, encrypted in ADE's tenant vault, and never returned to the browser.</p>`:'<span class="warn">Payment status unavailable.</span>',true)+
  card('Secure Paystack configuration',`<label>Environment</label><select id="payEnv"><option>TEST</option><option>LIVE</option></select><label>Secret key</label><input id="paySecretKey" type="password" autocomplete="new-password" placeholder="sk_test_… or sk_live_…"><label>Reason (recorded in audit)</label><input id="payReason" placeholder="e.g. configure Paystack TEST for pilot"><button onclick="payConfigure()">Encrypt & save credentials</button><p class="muted">The key is sent to ADE over the authenticated session, encrypted in the tenant vault and never returned. Configure TEST first. LIVE is a separate explicit state.</p>`,true)+
  card('Controls',`<div class="row"><button onclick="payVerify()">Verify provider credentials</button><button onclick="payState('TEST')">Enable TEST</button><button onclick="payState('LIVE')">Enable LIVE</button><button onclick="payState('DISABLED')">Disable</button><button onclick="payCustomer(true)">Customer ON</button><button onclick="payCustomer(false)">Customer OFF</button></div><p class="muted">Every change is server-authorized (tenant admin L2), audited, tenant-aware and reversible. Disabling removes the customer-facing payment option.</p>`,true)+
- card('Customer presentation preview',`<div id="payPrev"><span class="muted">Loading…</span></div>`,true);
- payPreview();}
+ card('Customer presentation preview',`<div id="payPrev"><span class="muted">Loading…</span></div>`,true)+
+ card('Founder / L3 — Paystack TEST transaction workflow',`<p class="muted">TEST-only admin transaction tools. Requires Founder/L3 or L2 with verified PIN. This workflow does not change CUSTOMER OFF, provider state, or LIVE OFF. Charges are sandbox transactions only.</p>
+ <label>Test payer email</label><input id="payTestEmail" type="email" autocomplete="email" placeholder="test@example.com">
+ <label>Test amount (NGN, whole naira; ₦100–₦100,000)</label><input id="payTestAmount" type="number" min="100" max="100000" step="1" value="100">
+ <label>Audit reason — test charge</label><input id="payTestChargeReason" placeholder="Controlled Paystack TEST charge proof">
+ <button onclick="payTestCharge()">Create TEST charge</button>
+ <hr style="border-color:#20324a;margin:14px 0">
+ <label>Successful TEST charge reference</label><input id="payTestReference" placeholder="ade-…">
+ <label>Refund amount (NGN)</label><input id="payTestRefundAmount" type="number" min="1" max="100000" step="1" value="100">
+ <label>Audit reason — test refund</label><input id="payTestRefundReason" placeholder="Controlled Paystack TEST refund proof">
+ <div class="row"><button onclick="payTestRefund()">Initiate TEST refund</button><button onclick="payTestReconcile()">Reconcile TEST refund</button><button onclick="payTestRefresh()">Refresh history</button></div>
+ <div id="payTestWorkflow" class="muted">Loading TEST transaction history…</div>`,true);
+ payPreview();payTestRefresh();}
 async function payConfigure(){
  const secretKey=document.getElementById('paySecretKey').value.trim();
  const environment=document.getElementById('payEnv').value;
@@ -412,6 +423,40 @@ async function payVerify(){const r=await api('/admin/payments/verify',{method:'P
 async function payState(to){const reason=prompt('Reason (recorded in audit):');if(reason===null)return;const r=await api('/admin/payments/state',{method:'POST',body:JSON.stringify({to,reason})});alert(r.success?('State: '+r.payment.state):'Error: '+(r.error||'failed')+(r.message?' — '+r.message:''));renderPayments();}
 async function payCustomer(on){const reason=prompt('Reason (recorded in audit):');if(reason===null)return;const r=await api('/admin/payments/customer-facing',{method:'POST',body:JSON.stringify({on,reason})});alert(r.success?('Customer-facing: '+r.payment.customerFacing):'Error: '+(r.error||'failed'));renderPayments();}
 async function payPreview(){try{const a=await api('/payments/availability?tier=COMMUNITY');const b=await api('/payments/availability?tier=PAID&upgrade=1');document.getElementById('payPrev').innerHTML=`<div class="row"><span class="muted">Community (nothing owed):</span><b>${a.showPayment?'SHOW payment':'no payment UI'}</b><span class="muted">${a.message||'—'}</span></div><div class="row"><span class="muted">Paid/upgrade condition:</span><b>${b.showPayment?b.action:'no payment UI'}</b><span class="muted">${b.message||'—'}</span></div>`;}catch(e){document.getElementById('payPrev').innerHTML='<span class="warn">Preview unavailable.</span>';}}
+async function payTestRefresh(){
+ const box=document.getElementById('payTestWorkflow');if(!box)return;
+ const r=await api('/admin/payments/test-workflow');
+ if(!r||r.success===false){box.innerHTML='<span class="warn">TEST workflow unavailable: '+cEsc((r&&r.error)||'request failed')+'</span>';return;}
+ const charges=(r.charges||[]).map(x=>'<div class="row"><b>'+cEsc(x.reference)+'</b><span class="pill">'+cEsc(x.status)+'</span><span class="muted">NGN '+(Number(x.amountKobo||0)/100).toFixed(2)+' · '+cEsc(x.email||'')+'</span><button onclick="document.getElementById(\'payTestReference\').value=\''+cEsc(x.reference)+'\'">Use reference</button></div>').join('');
+ const refunds=(r.refunds||[]).map(x=>'<div class="row"><b>'+cEsc(x.refundReference)+'</b><span class="pill">'+cEsc(x.status)+'</span><span class="muted">'+cEsc(x.reference)+' · NGN '+(Number(x.amountKobo||0)/100).toFixed(2)+'</span></div>').join('');
+ box.innerHTML='<p>Paystack state: <b>'+cEsc(r.payment.state)+'</b> · Environment: '+cEsc(r.payment.environment)+' · CUSTOMER: '+cEsc(r.payment.customerFacing)+' · verified: '+(r.payment.verified?'yes':'no')+'</p><p class="muted">No LIVE or customer-facing setting is changed by these tools.</p><h4>Admin TEST charges</h4>'+(charges||'<p class="muted">No TEST charges yet.</p>')+'<h4>Admin TEST refunds</h4>'+(refunds||'<p class="muted">No TEST refunds yet.</p>');
+}
+async function payTestCharge(){
+ const email=document.getElementById('payTestEmail').value.trim(),amountNgn=Number(document.getElementById('payTestAmount').value),reason=document.getElementById('payTestChargeReason').value.trim();
+ if(!email||!reason||!Number.isSafeInteger(amountNgn))return alert('Enter payer email, whole NGN amount and audit reason.');
+ const r=await api('/admin/payments/test-charges',{method:'POST',body:JSON.stringify({email,amountNgn,reason})});
+ if(!r||r.success===false)return alert('TEST charge blocked: '+(r?.error||'failed')+(r?.message?' — '+r.message:''));
+ document.getElementById('payTestReference').value=r.payment.reference;
+ const box=document.getElementById('payTestWorkflow');
+ if(box)box.innerHTML='<p>TEST checkout initialized. Reference: <b>'+cEsc(r.payment.reference)+'</b></p><p>Amount: NGN '+(Number(r.payment.amountKobo)/100).toFixed(2)+'</p>'+(r.payment.checkoutUrl?'<p><a target="_blank" rel="noopener noreferrer" href="'+cEsc(r.payment.checkoutUrl)+'">Open Paystack TEST checkout</a></p>':'<p class="muted">No checkout URL returned.</p>');
+ await payTestRefresh();
+}
+async function payTestRefund(){
+ const reference=document.getElementById('payTestReference').value.trim(),amountNgn=Number(document.getElementById('payTestRefundAmount').value),reason=document.getElementById('payTestRefundReason').value.trim();
+ if(!reference||!reason||!Number.isSafeInteger(amountNgn))return alert('Enter a successful TEST charge reference, whole NGN refund amount and audit reason.');
+ const r=await api('/admin/payments/test-refunds',{method:'POST',body:JSON.stringify({reference,amountNgn,reason})});
+ if(!r||r.success===false)return alert('TEST refund blocked: '+(r?.error||'failed')+(r?.message?' — '+r.message:''));
+ alert('Refund initiated: '+r.refund.refundReference+' · '+r.refund.status);
+ await payTestRefresh();
+}
+async function payTestReconcile(){
+ const reference=document.getElementById('payTestReference').value.trim();
+ if(!reference)return alert('Enter the successful TEST charge reference.');
+ const r=await api('/admin/payments/test-refunds/reconcile',{method:'POST',body:JSON.stringify({reference})});
+ if(!r||r.success===false)return alert('Refund reconciliation: '+(r?.error||'failed')+(r?.message?' — '+r.message:''));
+ alert('Refund reconciliation: '+r.reconciled+' confirmed, '+r.failed+' failed, '+r.attempted+' attempted. Pending refunds remain pending until Paystack confirms.');
+ await payTestRefresh();
+}
 async function renderFinancial(){if(!authState.token){renderLogin();return;}
  let pr,tx,inv;try{[pr,tx,inv]=await Promise.all([api('/finance/providers'),api('/finance/transactions?limit=25'),api('/finance/investigations')]);}catch(e){pr=tx=inv=null;}
  const provs=(pr&&pr.providers)||[];
