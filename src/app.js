@@ -282,9 +282,11 @@ function requirePaymentTestElevation(req, res, next) {
   const persona = String(identity.persona || claims.persona || "").toUpperCase();
   const role = String(req.person?.role || identity.role || claims.role || "").toUpperCase();
   const level = Number(req.person?.level ?? identity.level ?? claims.level ?? 0);
+  const hasExplicitPinState = identity.pinVerified !== undefined || identity.metadata?.pinVerified !== undefined ||
+    claims.pinVerified !== undefined || claims.metadata?.pinVerified !== undefined;
+  const legacyPinSession = persona === "ADMIN" && level >= 2 && !hasExplicitPinState;
   const pinVerified = identity.pinVerified === true || identity.metadata?.pinVerified === true ||
-    claims.pinVerified === true || claims.metadata?.pinVerified === true ||
-    (persona === "ADMIN" && level >= 2); // legacy ADMIN sessions are issued only after PIN authentication
+    claims.pinVerified === true || claims.metadata?.pinVerified === true || legacyPinSession;
   if (persona === "FOUNDER" || role === "FOUNDER" || level >= 3 || (level >= 2 && pinVerified)) return next();
   return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED", message: "Founder/L3 or L2 with identity-bound authorization PIN is required for Paystack TEST transactions." });
 }
