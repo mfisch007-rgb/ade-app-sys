@@ -3722,7 +3722,8 @@ app.get('/api/v1/procarta/documents/categories', security.requireAuth(), (_req, 
   res.json({ success: true, categories: procartaDocumentService.categories() });
 });
 app.get('/api/v1/procarta/documents', security.requireAuth(), async (req, res) => {
-  await procartaDocumentService.refresh();
+  try { await procartaDocumentService.refresh(); }
+  catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_LIST_FAILED"); }
   const tenantScope = runtimeCommercialScope(req);
   res.set("Cache-Control", "no-store");
   res.json({ success: true, documents: procartaDocumentService.listDocuments().filter((doc) => doc.tenantScope === tenantScope) });
@@ -3740,7 +3741,8 @@ app.post('/api/v1/procarta/documents', security.requireLevel(1), requireDurableS
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_CREATE_FAILED"); }
 });
 app.get('/api/v1/procarta/documents/:id', security.requireAuth(), async (req, res) => {
-  await procartaDocumentService.refresh();
+  try { await procartaDocumentService.refresh(); }
+  catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_READ_FAILED"); }
   const document = procartaTenantDocument(req, req.params.id);
   if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   res.set("Cache-Control", "no-store");
