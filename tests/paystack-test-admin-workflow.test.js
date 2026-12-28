@@ -39,6 +39,14 @@ test("GATE6 blocks admin TEST charge when state is DISABLED or LIVE", async () =
       service.createAdminTestChargeAsync({ tenantScope: "tenant-g6", amountKobo: 10000, email: "test@example.com", actor: "founder", reason: "gate6 state block" }),
       /PAYMENT_TEST_ONLY_REQUIRED/
     );
+    service._pending.set("blocked-refund", {
+      reference: "blocked-refund", tenantScope: "tenant-g6", status: "GRANTED",
+      environment: "TEST", adminTestWorkflow: true, amountKobo: 10000
+    });
+    await assert.rejects(
+      service.initiateAdminTestRefundAsync({ tenantScope: "tenant-g6", reference: "blocked-refund", amountKobo: 10000, actor: "founder", reason: "gate6 refund state block" }),
+      /PAYMENT_TEST_ONLY_REQUIRED/
+    );
   }
 });
 
