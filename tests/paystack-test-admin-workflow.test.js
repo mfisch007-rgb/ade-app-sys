@@ -134,6 +134,12 @@ test("GATE6 admin TEST refund rejects a non-admin TEST intent and preserves tena
     service.initiateAdminTestRefundAsync({ tenantScope: "tenant-g6", reference: "not-admin-test", amountKobo: 10000, actor: "founder", reason: "scope test" }),
     /PAYMENT_TEST_REFUND_INTENT_NOT_FOUND/
   );
+  const otherTenantConfig = service._config("other-tenant");
+  otherTenantConfig.state = "TEST";
+  otherTenantConfig.environment = "TEST";
+  otherTenantConfig.verified = true;
+  otherTenantConfig.customerFacing = "OFF";
+  service._save("other-tenant", otherTenantConfig);
   await assert.rejects(
     service.initiateAdminTestRefundAsync({ tenantScope: "other-tenant", reference: "not-admin-test", amountKobo: 10000, actor: "founder", reason: "scope test" }),
     /PAYMENT_TEST_REFUND_INTENT_NOT_FOUND/
