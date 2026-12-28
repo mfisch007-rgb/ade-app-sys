@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import PaymentService from "../src/payments/PaymentService.js";
+import { requirePaymentTestElevation } from "../src/app.js";
 
 function memoryStore() {
   const sections = new Map();
@@ -144,4 +145,21 @@ test("GATE6 admin TEST refund rejects a non-admin TEST intent and preserves tena
     service.initiateAdminTestRefundAsync({ tenantScope: "other-tenant", reference: "not-admin-test", amountKobo: 10000, actor: "founder", reason: "scope test" }),
     /PAYMENT_TEST_REFUND_INTENT_NOT_FOUND/
   );
+});
+
+test("GATE6 blocks L2 ADMIN without an explicit server-verified PIN claim", () => {
+  const req = { identity: { persona: "ADMIN", level: 2 }, claims: {} };
+  let nextCalled = false;
+  let statusCode = 200;
+  let responseBody = null;
+  const res = {
+    status(code) { statusCode = code; return this; },
+    json(body) { responseBody = body; return this; }
+  };
+
+  requirePaymentTestElevation(req, res, () => { nextCalled = true; });
+
+  assert.equal(nextCalled, false);
+  assert.equal(statusCode, 403);
+  assert.equal(responseBody?.error, "ELEVATED_PIN_REQUIRED");
 });
