@@ -465,7 +465,8 @@ const accountableOfficerRegistry = new AccountableOfficerRegistry({
 const procartaDocumentService = new ProcartaDocumentService({
   store: runtimeConfig,
   eventBus: kernel?.eventBus || null,
-  renderToPdf: renderProcartaDocumentPdf
+  renderToPdf: renderProcartaDocumentPdf,
+  strictPersistence: true
 });
 
 // Central storage-readiness gate — distinguishes durable configured vs ephemeral.
@@ -3720,13 +3721,15 @@ app.get('/api/v1/procarta/documents/categories', security.requireAuth(), (_req, 
   res.set("Cache-Control", "no-store");
   res.json({ success: true, categories: procartaDocumentService.categories() });
 });
-app.get('/api/v1/procarta/documents', security.requireAuth(), (req, res) => {
+app.get('/api/v1/procarta/documents', security.requireAuth(), async (req, res) => {
+  await procartaDocumentService.refresh();
   const tenantScope = runtimeCommercialScope(req);
   res.set("Cache-Control", "no-store");
   res.json({ success: true, documents: procartaDocumentService.listDocuments().filter((doc) => doc.tenantScope === tenantScope) });
 });
 app.post('/api/v1/procarta/documents', security.requireLevel(1), requireDurableStorage, async (req, res) => {
   try {
+    await procartaDocumentService.refresh();
     const document = procartaDocumentService.createDocument({
       category: req.body?.category, title: req.body?.title, source: req.body?.source,
       caseId: req.body?.caseId || null, tenantScope: runtimeCommercialScope(req),
@@ -3736,29 +3739,33 @@ app.post('/api/v1/procarta/documents', security.requireLevel(1), requireDurableS
     return res.status(201).json({ success: true, document });
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_CREATE_FAILED"); }
 });
-app.get('/api/v1/procarta/documents/:id', security.requireAuth(), (req, res) => {
+app.get('/api/v1/procarta/documents/:id', security.requireAuth(), async (req, res) => {
+  await procartaDocumentService.refresh();
   const document = procartaTenantDocument(req, req.params.id);
   if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   res.set("Cache-Control", "no-store");
   return res.json({ success: true, document });
 });
 app.put('/api/v1/procarta/documents/:id/source', security.requireLevel(1), requireDurableStorage, async (req, res) => {
-  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   try {
+    await procartaDocumentService.refresh();
+    if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
     const document = procartaDocumentService.updateSource({ id: req.params.id, source: req.body?.source, actor: runtimeAccountId(req) || "authenticated-operator" });
     await runtimeConfig.flush();
     return res.json({ success: true, document });
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_UPDATE_FAILED"); }
 });
 app.post('/api/v1/procarta/documents/:id/submit', security.requireLevel(1), requireDurableStorage, async (req, res) => {
-  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   try {
+    await procartaDocumentService.refresh();
+    if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
     const document = procartaDocumentService.submitForApproval({ id: req.params.id, actor: runtimeAccountId(req) || "authenticated-operator" });
     await runtimeConfig.flush();
     return res.json({ success: true, document });
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_SUBMIT_FAILED"); }
 });
 app.post('/api/v1/procarta/documents/:id/approve', security.requireLevel(2), requireDurableStorage, async (req, res) => {
+  try { await procartaDocumentService.refresh(); } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_STATE_UNAVAILABLE"); }
   const document = procartaTenantDocument(req, req.params.id);
   if (!document) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   const approverId = runtimeAccountId(req);
@@ -3784,16 +3791,18 @@ app.post('/api/v1/procarta/documents/:id/approve', security.requireLevel(2), req
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_APPROVAL_FAILED"); }
 });
 app.post('/api/v1/procarta/documents/:id/new-version', security.requireLevel(1), requireDurableStorage, async (req, res) => {
-  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   try {
+    await procartaDocumentService.refresh();
+    if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
     const document = procartaDocumentService.newVersion({ id: req.params.id, actor: runtimeAccountId(req) || "authenticated-operator", bump: req.body?.bump || "minor" });
     await runtimeConfig.flush();
     return res.status(201).json({ success: true, document });
   } catch (error) { return procartaDocumentError(res, error, "PROCARTA_DOCUMENT_VERSION_FAILED"); }
 });
 app.get('/api/v1/procarta/documents/:id/pdf', security.requireLevel(1), requireDurableStorage, async (req, res) => {
-  if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
   try {
+    await procartaDocumentService.refresh();
+    if (!procartaTenantDocument(req, req.params.id)) return res.status(404).json({ success: false, error: "PROCARTA_DOCUMENT_NOT_FOUND" });
     const result = await procartaDocumentService.generatePdf(req.params.id, {
       tenantScope: runtimeCommercialScope(req)
     });
