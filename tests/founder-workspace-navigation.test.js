@@ -1,3 +1,4 @@
+// Regression contracts for the Founder/Admin workspace and product-navigation UI.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
