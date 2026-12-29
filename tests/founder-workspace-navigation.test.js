@@ -1,4 +1,4 @@
-// Regression contracts for the Founder/Admin workspace and product-navigation UI.
+// Regression contracts for the authorized Admin/Operator workspace and product-navigation UI.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -23,12 +23,12 @@ test("executive Action Required messages use explicit accessible high-contrast s
   assert.match(source, /className:'wsAlertRow',role:'alert'/);
 });
 
-test("PROCARTA distinguishes public assessment intake from Founder workspace", () => {
+test("PROCARTA distinguishes public assessment intake from authorized workspace", () => {
   assert.match(source, /Open Public Assessment · Public/);
   assert.match(source, /data-testid":"procarta-return-workspace"/);
 });
 
-test("AWBULI provides direct Founder Workspace and connection administration actions", () => {
+test("AWBULI provides direct workspace return and connection administration actions", () => {
   assert.match(source, /Configure Connections/);
   assert.match(source, /Return to Workspace/);
   assert.match(source, /Admin Console · L2/);
