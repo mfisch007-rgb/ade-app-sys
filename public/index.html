@@ -109,6 +109,7 @@ a{color:var(--royal)}
 .command.classified-row{border-left:3px solid var(--bad);background:rgba(217,58,78,.06)}
 .hamburger{display:none}
 .topRight .btn span.hideL{display:none}
+@media(max-width:640px){.workspaceQuick{font-size:0!important;min-width:44px;padding:7px!important}.workspaceQuick::after{content:'WS';font-size:11px;letter-spacing:.04em}}
 /* mobile menu */
 .mobileMenu{display:none;border-top:1px solid var(--lineSoft);background:rgba(255,255,255,.98);padding:10px 16px 18px;gap:4px}
 .mobileMenu.open{display:grid}
@@ -1784,7 +1785,7 @@ return h('div',{className:'app'},
      h('div',{className:'topRight'},
       h('button',{className:'btn sm',onClick:()=>setAboutOpen(true),'data-testid':'header-about','aria-label':'About ADE'},'ABOUT US'),
       h('span',{className:'pill kern '+(kernLive?'live':kernStatus==='OFFLINE'?'off':'')},h('i',{className:'dot'}),'KERNEL '+(kernLive?'ONLINE':kernStatus)),
-      token&&(['FOUNDER','ADMIN'].includes(roleName))?h('button',{className:'btn sm primary','data-testid':'header-workspace-shortcut',onClick:()=>{go('Workspace');setWsModule('overview')},title:'Return to your authenticated Founder/Admin Workspace'},roleName==='FOUNDER'?'Founder Workspace':'Admin Workspace'):null,
+      token&&(['FOUNDER','ADMIN'].includes(roleName))?h('button',{className:'btn sm primary workspaceQuick','data-testid':'header-workspace-shortcut',onClick:()=>{go('Workspace');setWsModule('overview')},title:'Return to your authenticated Founder/Admin Workspace'},roleName==='FOUNDER'?'Founder Workspace':'Admin Workspace'):null,
       token?h('button',{className:'btn sm primary',onClick:()=>go('Account'),title:'Account & security'},(account&&account.person&&account.person.username)?'@'+account.person.username:'Session'):h('button',{className:'btn sm primary',onClick:()=>{setAcctMode('signin');setAuth(true)},'data-testid':'header-signin','aria-label':'Sign in'},h('span',{className:'hideS'},'Sign In'),h('span',{className:'hideL'},'→')),
       h('button',{className:'iconBtn',onClick:()=>setPalette(true),title:'Command palette (Ctrl+K) — public site navigation when signed out, server commands after sign-in','aria-label':'Open command palette'},'⌘'),
       h('button',{className:'iconBtn hamburger',onClick:()=>setMenuOpen(v=>!v),'aria-expanded':menuOpen?'true':'false','aria-label':'Toggle navigation',title:'Menu'},menuOpen?'✕':'☰'))),
