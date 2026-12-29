@@ -33,3 +33,10 @@ test("AWBULI provides direct workspace return and connection administration acti
   assert.match(source, /Return to Workspace/);
   assert.match(source, /Admin Console · L2/);
 });
+
+test("PROCARTA workspace distinguishes loading, incomplete and unavailable engine status", () => {
+  assert.match(source, /procartaStatusLoadState/);
+  assert.match(source, /CHECKING ENGINE/);
+  assert.match(source, /ENGINE RESPONSE INCOMPLETE/);
+  assert.match(source, /ENGINE STATUS UNAVAILABLE/);
+});
