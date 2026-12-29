@@ -6,7 +6,7 @@ import path from "node:path";
 
 const source = fs.readFileSync(path.resolve(process.cwd(), "public/index.html"), "utf8");
 
-test("Founder and Admin retain a persistent authenticated Workspace shortcut", () => {
+test("Authorized elevated roles retain a persistent authenticated Workspace shortcut", () => {
   assert.match(source, /data-testid':'header-workspace-shortcut'/);
   assert.match(source, /go\('Workspace'\);setWsModule\('overview'\)/);
 });
@@ -30,6 +30,6 @@ test("PROCARTA distinguishes public assessment intake from Founder workspace", (
 
 test("AWBULI provides direct Founder Workspace and connection administration actions", () => {
   assert.match(source, /Configure Connections/);
-  assert.match(source, /Founder Workspace/);
+  assert.match(source, /Return to Workspace/);
   assert.match(source, /Admin Console · L2/);
 });
