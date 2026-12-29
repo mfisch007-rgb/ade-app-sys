@@ -7032,6 +7032,9 @@ for (const alias of ["/home","/workspace","/procarta","/awbuli","/eventos","/con
   app.get(alias, canonicalShell);
 }
 
+// Avoid returning the SPA document for the browser's conventional favicon request.
+app.get("/favicon.ico", (_req, res) => res.redirect(302, "/ADE-LOGO.png"));
+
 app.get("*", (req, res) => {
   // SPA fallback: serve the canonical Community frontend. This preserves
   // direct navigation, refresh, back/forward, and deep links for
