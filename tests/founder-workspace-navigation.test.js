@@ -12,7 +12,7 @@ test("Founder and Admin retain a persistent authenticated Workspace shortcut", (
 });
 
 test("product-surface refresh preserves the last successful inventory snapshot", () => {
-  assert.match(source, /surfaceLoadState==='ready'\?'ready':'unavailable'/);
+  assert.match(source, /setSurfaceLoadState\(current=>current==='ready'\?'ready':'unavailable'\)/);
   assert.match(source, /surfaceLoadState==='ready'\?avail:surfaceLoadState==='loading'\?'…':'—'/);
   assert.match(source, /LAST SUCCESSFUL SNAPSHOT/);
 });
