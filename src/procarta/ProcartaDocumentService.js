@@ -62,8 +62,10 @@ function nextVersion(current, bump) {
 }
 
 export class ProcartaDocumentService {
-  constructor({ store = null, eventBus = null, renderToPdf = null } = {}) {
+  constructor({ store = null, artifactStorage = null, eventBus = null, renderToPdf = null, strictPersistence = false } = {}) {
     this.store = store;
+    this.artifactStorage = artifactStorage;
+    this.strictPersistence = strictPersistence === true;
     this.eventBus = eventBus;
     // injectable PDF renderer: (document) => Buffer, Uint8Array, ArrayBuffer, or { buffer }
     this.renderToPdf = typeof renderToPdf === "function" ? renderToPdf : null;
@@ -95,8 +97,35 @@ export class ProcartaDocumentService {
     if (this._hydrationError) throw fail("PROCARTA_DOCUMENT_STATE_UNAVAILABLE", "document state could not be read; refusing to mutate or overwrite it.");
   }
 
+  // Refresh from the canonical provider before serving tenant-scoped reads or
+  // applying a mutation. This prevents warm instances from serving stale lists.
+  async refresh() {
+    this._assertHydrated();
+    if (this.store && typeof this.store.readSectionStrictAsync === "function") {
+      const saved = await this.store.readSectionStrictAsync("procartaDocuments");
+      if (saved !== undefined && saved !== null && !Array.isArray(saved)) {
+        throw fail("PROCARTA_DOCUMENT_STATE_INVALID", "canonical document section is not a list.");
+      }
+      this.documents.clear();
+      for (const doc of Array.isArray(saved) ? saved : []) {
+        if (doc?.id) this.documents.set(doc.id, { ...doc, approvals: Array.isArray(doc.approvals) ? [...doc.approvals] : [] });
+      }
+      const artifacts = await this.store.readSectionStrictAsync("procartaPdfArtifacts");
+      this.pdfArtifacts.clear();
+      if (artifacts && typeof artifacts === "object" && !Array.isArray(artifacts)) {
+        for (const [key, value] of Object.entries(artifacts)) this.pdfArtifacts.set(key, value);
+      }
+    } else if (this.strictPersistence) {
+      throw fail("PROCARTA_DOCUMENT_STORAGE_UNAVAILABLE", "canonical storage does not support strict refresh.");
+    }
+    return this.listDocuments();
+  }
+
   _persist() {
     this._assertHydrated();
+    if (this.strictPersistence && (!this.store || typeof this.store.writeSection !== "function")) {
+      throw fail("PROCARTA_DOCUMENT_STORAGE_UNAVAILABLE", "canonical document storage is not writable.");
+    }
     try {
       this.store?.writeSection?.("procartaDocuments", this.list());
     } catch (error) {
@@ -293,7 +322,35 @@ export class ProcartaDocumentService {
     return JSON.stringify([document.tenantScope, document.id, document.version]);
   }
 
+  _pdfArtifactStorageKey(document) {
+    return "procarta-pdf:" + [document.tenantScope, document.id, document.version].map((part) => encodeURIComponent(String(part))).join(":");
+  }
+
+  async _readPdfArtifact(document) {
+    if (this.artifactStorage && typeof this.artifactStorage.get === "function") {
+      try {
+        const stored = await this.artifactStorage.get(this._pdfArtifactStorageKey(document), null);
+        if (stored) return stored;
+        const legacy = this._readPdfArtifacts()[this._pdfArtifactKey(document)] || null;
+        if (legacy) {
+          await this.artifactStorage.set(this._pdfArtifactStorageKey(document), legacy);
+          return legacy;
+        }
+        return null;
+      } catch (error) {
+        throw fail("PROCARTA_PDF_STORAGE_FAILED", String(error?.message || error));
+      }
+    }
+    if (this.strictPersistence && !this.store) {
+      throw fail("PROCARTA_PDF_STORAGE_UNAVAILABLE", "no canonical PDF artifact store is configured.");
+    }
+    return this._readPdfArtifacts()[this._pdfArtifactKey(document)] || null;
+  }
+
   _readPdfArtifacts() {
+    if (this.strictPersistence && (!this.store || typeof this.store.readSection !== "function")) {
+      throw fail("PROCARTA_PDF_STORAGE_UNAVAILABLE", "canonical artifact storage is not readable.");
+    }
     try {
       const stored = this.store?.readSection?.("procartaPdfArtifacts");
       if (stored && typeof stored === "object" && !Array.isArray(stored)) return stored;
@@ -334,10 +391,10 @@ export class ProcartaDocumentService {
     };
   }
 
-  _persistPdfArtifact(document, buffer) {
+  async _persistPdfArtifact(document, buffer) {
     const key = this._pdfArtifactKey(document);
-    const artifacts = this._readPdfArtifacts();
-    if (artifacts[key]) return this._restorePdfArtifact(document, artifacts[key]);
+    const existing = await this._readPdfArtifact(document);
+    if (existing) return this._restorePdfArtifact(document, existing);
     const artifact = {
       storageKey: key,
       tenantScope: document.tenantScope,
@@ -352,13 +409,30 @@ export class ProcartaDocumentService {
       immutable: true
     };
     try {
+      if (this.artifactStorage && typeof this.artifactStorage.insertIfAbsent === "function") {
+        const claimed = await this.artifactStorage.insertIfAbsent(this._pdfArtifactStorageKey(document), artifact);
+        const stored = claimed?.claimed ? artifact : claimed?.value;
+        if (!stored) throw new Error("PDF artifact claim returned no stored value");
+        this.pdfArtifacts.set(key, stored);
+        return this._restorePdfArtifact(document, stored);
+      }
+      if (this.artifactStorage && typeof this.artifactStorage.set === "function") {
+        await this.artifactStorage.set(this._pdfArtifactStorageKey(document), artifact);
+        const stored = await this.artifactStorage.get(this._pdfArtifactStorageKey(document), null);
+        if (!stored) throw new Error("PDF artifact read-back returned no record");
+        this.pdfArtifacts.set(key, stored);
+        return this._restorePdfArtifact(document, stored);
+      }
       if (this.store && typeof this.store.writeSection === "function") {
+        const artifacts = this._readPdfArtifacts();
         artifacts[key] = artifact;
         this.store.writeSection("procartaPdfArtifacts", artifacts);
-      } else if (this.store) {
-        throw new Error("canonical document store does not support section writes");
+        this.pdfArtifacts.set(key, artifact);
+      } else if (this.strictPersistence || this.store) {
+        throw new Error("canonical document store does not support artifact writes");
+      } else {
+        this.pdfArtifacts.set(key, artifact);
       }
-      this.pdfArtifacts.set(key, artifact);
     } catch (error) {
       throw fail("PROCARTA_PDF_STORAGE_FAILED", String(error?.message || error));
     }
@@ -378,8 +452,8 @@ export class ProcartaDocumentService {
     if (document.status !== "APPROVED") throw fail("PROCARTA_DOCUMENT_NOT_APPROVED");
 
     const key = this._pdfArtifactKey(document);
-    const artifacts = this._readPdfArtifacts();
-    if (artifacts[key]) return this._restorePdfArtifact(document, artifacts[key]);
+    const storedArtifact = await this._readPdfArtifact(document);
+    if (storedArtifact) return this._restorePdfArtifact(document, storedArtifact);
 
     const render = options.renderToPdf || this.renderToPdf;
     if (typeof render !== "function") {
@@ -414,7 +488,7 @@ export class ProcartaDocumentService {
       return { id, version: document.version, status: document.status, pdfAvailable: false, reason, error: String(error?.message || error) };
     }
 
-    const persisted = this._persistPdfArtifact(document, buffer);
+    const persisted = await this._persistPdfArtifact(document, buffer);
     this._audit("PROCARTA_PDF_GENERATED", {
       documentId: id,
       version: document.version,

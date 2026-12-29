@@ -278,3 +278,82 @@ test("Receipt PDF renderer returns real PDF bytes and rejects cross-tenant, unpa
   assert.equal(restarted.getReceipt("paid-a", "tenant-a").status, "PAID");
   assert.equal(restarted.getReceipt("paid-a", "tenant-b"), null);
 });
+
+
+test("PROCARTA production mode refuses document writes without the canonical store", () => {
+  const svc = new ProcartaDocumentService({ strictPersistence: true });
+  assert.throws(
+    () => svc.createDocument({ category: "SOP", title: "Must not silently disappear", source: "test" }),
+    /PROCARTA_DOCUMENT_STORAGE_UNAVAILABLE/
+  );
+});
+
+test("PROCARTA refresh rehydrates document records from the canonical store", async () => {
+  const sections = { procartaDocuments: [], procartaPdfArtifacts: {} };
+  const store = {
+    readSection(key) { return sections[key]; },
+    writeSection(key, value) { sections[key] = structuredClone(value); },
+    async readSectionStrictAsync(key) { return structuredClone(sections[key]); }
+  };
+  const first = new ProcartaDocumentService({ store, strictPersistence: true });
+  const created = first.createDocument({ category: "SOP", title: "Durable SOP", source: "Step one" });
+  const second = new ProcartaDocumentService({ store, strictPersistence: true });
+  await second.refresh();
+  assert.equal(second.getDocument(created.id).title, "Durable SOP");
+  assert.equal(second.listDocuments().length, 1);
+});
+
+test("PROCARTA PDF artifact is recovered from canonical storage after service recreation", async () => {
+  const sections = { procartaDocuments: [], procartaPdfArtifacts: {} };
+  const store = {
+    readSection(key) { return sections[key]; },
+    writeSection(key, value) { sections[key] = structuredClone(value); },
+    async readSectionStrictAsync(key) { return structuredClone(sections[key]); }
+  };
+  const first = new ProcartaDocumentService({
+    store, strictPersistence: true,
+    renderToPdf: async () => Buffer.from("%PDF-1.4\\nDurable artifact\\n%%EOF\\n")
+  });
+  const draft = first.createDocument({ category: "SOP", title: "Approved SOP", source: "Evidence" });
+  first.submitForApproval({ id: draft.id });
+  first.approveDocument({ id: draft.id });
+  const generated = await first.generatePdf(draft.id, { tenantScope: "default" });
+  assert.equal(generated.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  const second = new ProcartaDocumentService({ store, strictPersistence: true });
+  await second.refresh();
+  const restored = await second.generatePdf(draft.id, { tenantScope: "default", renderToPdf: async () => { throw new Error("renderer must not be called"); } });
+  assert.equal(restored.pdfChecksum || restored.artifact.pdfChecksum, generated.artifact.pdfChecksum);
+  assert.equal(restored.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+});
+
+
+test("PROCARTA stores PDF artifacts under a separate durable provider key", async () => {
+  const sections = { procartaDocuments: [], procartaPdfArtifacts: {} };
+  const artifacts = new Map();
+  const store = {
+    readSection(key) { return sections[key]; },
+    writeSection(key, value) { sections[key] = structuredClone(value); },
+    async readSectionStrictAsync(key) { return structuredClone(sections[key]); }
+  };
+  const artifactStorage = {
+    async get(key, fallback = null) { return artifacts.has(key) ? structuredClone(artifacts.get(key)) : fallback; },
+    async set(key, value) { artifacts.set(key, structuredClone(value)); return value; },
+    async insertIfAbsent(key, value) {
+      if (artifacts.has(key)) return { claimed: false, value: structuredClone(artifacts.get(key)) };
+      artifacts.set(key, structuredClone(value));
+      return { claimed: true, value };
+    }
+  };
+  const svc = new ProcartaDocumentService({
+    store, artifactStorage, strictPersistence: true,
+    renderToPdf: async () => Buffer.from("%PDF-1.4\\nSeparate artifact\\n%%EOF\\n")
+  });
+  const doc = svc.createDocument({ category: "SOP", title: "PDF artifact", source: "Approved content" });
+  svc.submitForApproval({ id: doc.id });
+  svc.approveDocument({ id: doc.id });
+  const pdf = await svc.generatePdf(doc.id, { tenantScope: "default" });
+  assert.equal(pdf.pdf.subarray(0, 5).toString("ascii"), "%PDF-");
+  assert.equal(artifacts.size, 1);
+  assert.match([...artifacts.keys()][0], /^procarta-pdf:/);
+  assert.equal(sections.procartaPdfArtifacts && Object.keys(sections.procartaPdfArtifacts).length, 0);
+});
