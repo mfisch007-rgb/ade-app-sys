@@ -70,8 +70,7 @@ export function validatePaystackTimestamp(timestamp, toleranceMs = 300000) {
 
 const GRANTING_EVENTS = Object.freeze(["charge.success", "subscription.create", "invoice.success"]);
 const FAILING_EVENTS = Object.freeze(["charge.failed", "invoice.payment_failed", "payment.failed"]);
-const REFUND_EVENTS = Object.freeze(["refund.processed"]);
-const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "subscription.cancel", "chargeback", "transfer.reversed"]);
+const REVOKING_EVENTS = Object.freeze(["subscription.disable", "subscription.not_renew", "subscription.cancel", "refund.processed", "chargeback", "transfer.reversed"]);
 
 export class PaystackProvider extends PaymentProvider {
   constructor({ environment = "TEST", secretKey = null, publicKey = null, planMappings = {}, fetchImpl = globalThis.fetch } = {}) {
@@ -254,12 +253,6 @@ async initiateRefundRemote({ transaction = "", amountKobo = null, currency = "NG
     const reference = type.startsWith("refund.")
       ? data.transaction?.reference || data.transaction_reference || data.reference || null
       : data.reference || data.transaction_reference || null;
-    if (REFUND_EVENTS.includes(type)) {
-      return {
-        outcome: "REFUND", planCode: null, reference, event: type,
-        refundId: data.id == null ? null : String(data.id)
-      };
-    }
     if (GRANTING_EVENTS.includes(type)) {
       return { outcome: "GRANT", planCode: data.plan?.plan_code || data.plan_code || null, reference, event: type };
     }

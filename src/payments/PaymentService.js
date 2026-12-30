@@ -1113,27 +1113,6 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         engagementPending: intent.engagementStatus === "PENDING_RETRY"
       };
     }
-    if (mapping.outcome === "REFUND") {
-      const reference = String(mapping.reference || "").trim();
-      if (!reference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED");
-      const intent = this._pending.get(reference);
-      if (!intent || intent.tenantScope !== scope) {
-        throw fail("PAYMENT_INTENT_NOT_FOUND", "no prepared checkout intent matches this refund.");
-      }
-      const pendingRefunds = [...this._refunds.values()].filter((refund) =>
-        String(refund.tenantScope || "default") === scope &&
-        String(refund.reference || "") === reference &&
-        refund.status === "PENDING"
-      ).length;
-      this._audit("PAYMENT_REFUND_WEBHOOK_RECEIVED", {
-        tenantScope: scope, reference, refundId: mapping.refundId || null,
-        pendingRefunds, event: verified.event
-      });
-      return {
-        success: true, outcome: "REFUND_RECEIVED", reference, pendingRefunds,
-        entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null }
-      };
-    }
     if (mapping.outcome === "REVOKE") {
       const reference = mapping.reference;
       const intent = reference ? this._pending.get(reference) : null;
@@ -1186,14 +1165,19 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const eventId = String(args.eventId || "").trim();
     const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event, eventId });
     const mapping = provider.mapEventToEntitlement(verifiedEvent);
-    if (mapping.outcome === "REFUND") {
+    if (String(verifiedEvent.event || "").toLowerCase() === "refund.processed") {
+      // Preserve the established refund event contract (including entitlement
+      // revocation), then reconcile any stored refund against Paystack's own
+      // refund and original-transaction records before acknowledging.
       const result = await this.handleWebhookAsync({
         ...args, tenantScope: scope, rawBody, event, eventId
       });
       const reference = String(mapping.reference || "").trim();
-      const refundReconciliation = await this.reconcileRefunds({
-        tenantScope: scope, reference, actor: "provider:paystack:webhook"
-      });
+      const refundReconciliation = reference
+        ? await this.reconcileRefunds({
+            tenantScope: scope, reference, actor: "provider:paystack:webhook"
+          })
+        : null;
       return { ...result, refundReconciliation };
     }
     if (mapping.outcome !== "GRANT") {

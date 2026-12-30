@@ -171,7 +171,7 @@ test("Paystack webhook route refreshes cross-instance intents, verifies signatur
   const refundBody = JSON.stringify(refundEvent);
   const refunded = await postWebhook(refundEvent, sign(refundBody));
   assert.equal(refunded.status, 200);
-  assert.equal(refunded.body.outcome, "REFUND_RECEIVED");
+  assert.equal(refunded.body.outcome, "REVOKE");
   assert.equal(refunded.body.refundReconciliation.reconciled, 1);
   assert.equal(service.getRefund({ refundReference: refund.refundReference }).status, "REFUNDED");
 
