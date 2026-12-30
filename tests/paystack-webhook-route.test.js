@@ -117,7 +117,7 @@ after(async () => {
   fs.rmSync(sandbox, { recursive: true, force: true });
 });
 
-test("Paystack webhook route refreshes cross-instance intents, verifies signatures, settles charges and reconciles refunds", async () => {
+test("Paystack webhook route refreshes cross-instance intents, verifies signatures, reconciles charges and refunds", async () => {
   const reference = service.__webhookTestReference;
   assert.ok(reference);
 
@@ -144,8 +144,11 @@ test("Paystack webhook route refreshes cross-instance intents, verifies signatur
   const paid = await postWebhook(chargeEvent, sign(chargeBody));
   assert.equal(paid.status, 200);
   assert.equal(paid.body.outcome, "GRANT");
-  assert.equal(paid.body.financial.status, undefined);
   assert.ok(paid.body.financial.fingerprint);
+  assert.ok(paid.body.financial.reconOutcome);
+  const replay = await postWebhook(chargeEvent, sign(chargeBody));
+  assert.equal(replay.status, 200);
+  assert.equal(replay.body.duplicate, true);
   const settledIntent = service._pending.get(reference);
   assert.equal(settledIntent.status, "GRANTED");
   assert.equal(settledIntent.paymentStatus, "PAID");
