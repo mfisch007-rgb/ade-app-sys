@@ -148,10 +148,26 @@ test("GATE5 — payment admin scope comes from authenticated claims, not request
 test("GATE5 — a verified provider settlement raises the account runtime tier; public start cannot target it", async () => {
   const token = tokenFor({ level: 3, pinVerified: true });
   const paymentService = commercialEntitlement.paymentService;
-  // Keep this test independent of configuration written by preceding tests.
-  const gate5Config = paymentService._config(tenantScope);
-  gate5Config.planMappings = { ...(gate5Config.planMappings || {}), PLN_gate5: "PROFESSIONAL" };
-  paymentService._save(tenantScope, gate5Config);
+  // Re-establish an isolated TEST-only fixture; the preceding regression
+  // intentionally leaves this tenant DISABLED to prove the OFF control.
+  await paymentService.configureAsync({
+    tenantScope,
+    environment: "TEST",
+    secretKey: secret,
+    planMappings: { PLN_gate5: "PROFESSIONAL" },
+    actor: "GATE5_TEST_FIXTURE",
+    reason: "Isolated Gate 5 settlement fixture"
+  });
+  const verified = await paymentService.verifyAsync({ tenantScope, actor: "GATE5_TEST_FIXTURE" });
+  assert.equal(verified.verified, true);
+  assert.equal(verified.state, "DISABLED");
+  assert.equal(verified.customerFacing, "OFF");
+  paymentService.setState({
+    tenantScope,
+    to: "TEST",
+    actor: "GATE5_TEST_FIXTURE",
+    reason: "Enable isolated TEST-only settlement fixture"
+  });
   const intent = paymentService.startPayment({
     tenantScope,
     amountKobo: 250000,
