@@ -173,7 +173,7 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
       const entry = change && Object.prototype.hasOwnProperty.call(change, "value")
         ? change
         : { base: this._cache, value: change };
-      let candidate = clone(entry.value, this.defaultValue);
+      let candidate = this.#rebaseChangedSections(entry.base, entry.value, this._cache ?? this.defaultValue);
       for (let attempt = 0; attempt < 8; attempt += 1) {
         try {
           await this.provider.set(this.key, candidate);
