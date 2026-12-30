@@ -4097,6 +4097,23 @@ app.post('/api/v1/admin/payments/test-charges', security.requireLevel(2), requir
     res.status(status).json({ success: false, error: error.code || "PAYMENT_TEST_CHARGE_FAILED", message: error.message });
   }
 });
+app.post('/api/v1/admin/payments/test-charges/reconcile', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
+  try {
+    await refreshPaymentAdminState();
+    const tenantScope = runtimeCommercialScope(req);
+    const reference = String(req.body?.reference || "").trim();
+    if (!reference) return res.status(400).json({ success: false, error: "PAYMENT_TEST_REFERENCE_REQUIRED" });
+    const actor = String(req.person?.username || req.identity?.subject || req.identity?.sub || "admin");
+    const result = await paymentService.reconcileAdminTestChargeAsync({ tenantScope, reference, actor });
+    await runtimeConfig.flush?.();
+    res.status(200).json(result);
+  } catch (error) {
+    const status = error.code === "PAYMENT_TEST_ONLY_REQUIRED" ? 409
+      : error.code === "PAYMENT_STATE_UNAVAILABLE" ? 503
+      : error.code === "PAYMENT_TEST_RECONCILE_INTENT_NOT_FOUND" ? 404 : 400;
+    res.status(status).json({ success: false, error: error.code || "PAYMENT_TEST_CHARGE_RECONCILIATION_FAILED", message: error.message });
+  }
+});
 app.post('/api/v1/admin/payments/test-refunds', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
     await refreshPaymentAdminState();
