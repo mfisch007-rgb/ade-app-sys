@@ -110,3 +110,35 @@ test("Gate 6 readback fails closed when paymentService is missing", async () => 
   assert.equal(readback.paymentConfigPresent, false);
   assert.equal(readback.gate6PersistenceConfirmed, false);
 });
+
+test("RuntimeConfigStore re-reads and re-merges after a Supabase CAS conflict", async () => {
+  class ConflictOnceProvider extends DurableDocumentProvider {
+    constructor() {
+      super();
+      this.conflicted = false;
+      this.documents.set(DOCUMENT_KEY, { settings: {}, ui: {}, channels: {}, policies: {} });
+    }
+    async set(key, value) {
+      if (!this.conflicted) {
+        this.conflicted = true;
+        const concurrent = structuredClone(this.documents.get(key) || {});
+        concurrent.concurrentWriter = { preserved: true };
+        this.documents.set(key, concurrent);
+        const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT");
+        error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+        throw error;
+      }
+      return super.set(key, value);
+    }
+  }
+
+  const provider = new ConflictOnceProvider();
+  const store = await freshStore(provider);
+  await store.writeSectionAsync("paymentService", { tenants: { [TENANT]: { state: "DISABLED" } } });
+  await store.flush();
+
+  const readback = await freshStore(provider);
+  const document = readback.read();
+  assert.equal(document.concurrentWriter?.preserved, true);
+  assert.equal(document.paymentService?.tenants?.[TENANT]?.state, "DISABLED");
+});
