@@ -1065,6 +1065,9 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
       intent.status = "GRANTED";
       intent.grantedAt = ent.at;
       intent.grantedPlan = ent.plan;
+      intent.paymentStatus = "PAID";
+      intent.reconciliationStatus = "RECONCILED";
+      intent.providerVerifiedAt = ent.at;
       try {
         this._persist();
       } catch (error) {
@@ -1108,6 +1111,27 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         outcome: "GRANT",
         entitlement: { ...ent },
         engagementPending: intent.engagementStatus === "PENDING_RETRY"
+      };
+    }
+    if (mapping.outcome === "REFUND") {
+      const reference = String(mapping.reference || "").trim();
+      if (!reference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED");
+      const intent = this._pending.get(reference);
+      if (!intent || intent.tenantScope !== scope) {
+        throw fail("PAYMENT_INTENT_NOT_FOUND", "no prepared checkout intent matches this refund.");
+      }
+      const pendingRefunds = [...this._refunds.values()].filter((refund) =>
+        String(refund.tenantScope || "default") === scope &&
+        String(refund.reference || "") === reference &&
+        refund.status === "PENDING"
+      ).length;
+      this._audit("PAYMENT_REFUND_WEBHOOK_RECEIVED", {
+        tenantScope: scope, reference, refundId: mapping.refundId || null,
+        pendingRefunds, event: verified.event
+      });
+      return {
+        success: true, outcome: "REFUND_RECEIVED", reference, pendingRefunds,
+        entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null }
       };
     }
     if (mapping.outcome === "REVOKE") {
@@ -1159,9 +1183,22 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const cfg = this._config(scope);
     const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
-    const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event });
+    const eventId = String(args.eventId || "").trim();
+    const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event, eventId });
     const mapping = provider.mapEventToEntitlement(verifiedEvent);
-    if (mapping.outcome !== "GRANT") return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    if (mapping.outcome === "REFUND") {
+      const result = await this.handleWebhookAsync({
+        ...args, tenantScope: scope, rawBody, event, eventId
+      });
+      const reference = String(mapping.reference || "").trim();
+      const refundReconciliation = await this.reconcileRefunds({
+        tenantScope: scope, reference, actor: "provider:paystack:webhook"
+      });
+      return { ...result, refundReconciliation };
+    }
+    if (mapping.outcome !== "GRANT") {
+      return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event, eventId });
+    }
     const reference = String(mapping.reference || "").trim();
     if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED");
     const intent = this._pending.get(reference);
@@ -1195,7 +1232,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     if (!verifiedEmail || !expectedEmail || verifiedEmail !== expectedEmail) {
       throw fail("PAYMENT_CUSTOMER_MISMATCH", "verified transaction customer identity is missing or does not match the issued checkout.");
     }
-    const result = await this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    const result = await this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event, eventId });
     const engagementReconciliation = await this.reconcilePendingEngagements({ tenantScope: scope, actor: "provider:paystack" });
     const engagementPending = this._pending.get(reference)?.engagementStatus === "PENDING_RETRY";
     return { ...result, engagementPending, engagementReconciliation };
