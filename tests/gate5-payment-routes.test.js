@@ -133,11 +133,41 @@ test("GATE5 — payment admin scope comes from authenticated claims, not request
   assert.equal(status.body.payment.state, "TEST");
   assert.equal(status.body.payment.customerFacing, "ON");
   assert.equal(JSON.stringify(status.body).includes(secret), false);
+
+  // OFF remains available when disabled; ON remains fail-closed.
+  const disabled = await call("POST", "/api/v1/admin/payments/state", { to: "DISABLED", reason: "Gate 5 OFF-control regression" }, token);
+  assert.equal(disabled.status, 200);
+  const off = await call("POST", "/api/v1/admin/payments/customer-facing", { on: false, reason: "Gate 5 OFF-control regression" }, token);
+  assert.equal(off.status, 200);
+  assert.equal(off.body.payment.customerFacing, "OFF");
+  const blockedOn = await call("POST", "/api/v1/admin/payments/customer-facing", { on: true, reason: "Gate 5 ON must stay blocked" }, token);
+  assert.equal(blockedOn.status, 400);
+  assert.equal(blockedOn.body.error, "PAYMENT_CUSTOMER_BLOCKED");
 });
 
 test("GATE5 — a verified provider settlement raises the account runtime tier; public start cannot target it", async () => {
   const token = tokenFor({ level: 3, pinVerified: true });
   const paymentService = commercialEntitlement.paymentService;
+  // Re-establish an isolated TEST-only fixture; the preceding regression
+  // intentionally leaves this tenant DISABLED to prove the OFF control.
+  await paymentService.configureAsync({
+    tenantScope,
+    environment: "TEST",
+    secretKey: secret,
+    planMappings: { PLN_gate5: "PROFESSIONAL" },
+    actor: "GATE5_TEST_FIXTURE",
+    reason: "Isolated Gate 5 settlement fixture"
+  });
+  const verified = await paymentService.verifyAsync({ tenantScope, actor: "GATE5_TEST_FIXTURE" });
+  assert.equal(verified.verified, true);
+  assert.equal(verified.state, "DISABLED");
+  assert.equal(verified.customerFacing, "OFF");
+  paymentService.setState({
+    tenantScope,
+    to: "TEST",
+    actor: "GATE5_TEST_FIXTURE",
+    reason: "Enable isolated TEST-only settlement fixture"
+  });
   const intent = paymentService.startPayment({
     tenantScope,
     amountKobo: 250000,

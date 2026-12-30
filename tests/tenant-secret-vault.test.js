@@ -35,3 +35,32 @@ test("TenantSecretVault deletes a secret without leaving its plaintext or cipher
   assert.equal(vault.getSecret("ADE_UPTIMEROBOT_platform"), null);
   assert.equal(vault.deleteSecret("ADE_UPTIMEROBOT_platform"), false);
 });
+
+
+test("TenantSecretVault async write and fresh-instance read survive a durable-store refresh", async () => {
+  const durable = new Map();
+  const store = {
+    cache: new Map(),
+    readSection(name) { return this.cache.get(name); },
+    writeSection(name, value) { const copy = structuredClone(value); this.cache.set(name, copy); durable.set(name, copy); },
+    async readSectionStrictAsync(name) {
+      const value = durable.get(name);
+      if (value === undefined) this.cache.delete(name);
+      else this.cache.set(name, structuredClone(value));
+      return this.cache.get(name);
+    },
+    async writeSectionAsync(name, value) {
+      const copy = structuredClone(value);
+      this.cache.set(name, copy);
+      durable.set(name, copy);
+    },
+    async flush() {}
+  };
+  const env = { NODE_ENV: "production", ADE_TENANT_SECRET_VAULT_KEY: "unit-test-vault-key-with-at-least-32-bytes" };
+  const first = new TenantSecretVault({ store, env });
+  await first.setSecretAsync("ADE_PAYSTACK_org-g6", "sk_test_do_not_expose");
+  const second = new TenantSecretVault({ store, env });
+  assert.equal(await second.getSecretAsync("ADE_PAYSTACK_org-g6"), "sk_test_do_not_expose");
+  assert.equal(JSON.stringify(durable.get("tenantSecretVault")).includes("sk_test_do_not_expose"), false);
+  assert.equal(await second.getSecretAsync("ADE_PAYSTACK_other-org"), null);
+});
