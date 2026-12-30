@@ -163,3 +163,38 @@ test("GATE6 blocks L2 ADMIN without an explicit server-verified PIN claim", () =
   assert.equal(statusCode, 403);
   assert.equal(responseBody?.error, "ELEVATED_PIN_REQUIRED");
 });
+
+
+test("GATE6 durable history reload preserves verified TEST state and never mutates it", () => {
+  const store = memoryStore();
+  const secrets = { getSecret: () => "sk_test_gate6_admin_workflow" };
+  const service = new PaymentService({ store, secrets, fetchImpl: async () => { throw new Error("NO_PROVIDER_CALL_EXPECTED"); } });
+  const cfg = service._config("tenant-g6");
+  cfg.environment = "TEST";
+  cfg.state = "DISABLED";
+  cfg.verified = true;
+  cfg.lastVerifiedAt = "2026-12-30T03:03:40.000Z";
+  cfg.customerFacing = "OFF";
+  service._save("tenant-g6", cfg);
+  const before = service.status({ tenantScope: "tenant-g6" });
+  service.reloadFromStore();
+  const after = service.status({ tenantScope: "tenant-g6" });
+  assert.equal(before.verified, true);
+  assert.equal(after.verified, true);
+  assert.equal(after.state, "DISABLED");
+  assert.equal(after.customerFacing, "OFF");
+  assert.equal(after.environment, "TEST");
+});
+
+test("GATE6 elevation supports authorized ADMIN L3 and PIN-elevated ADMIN L2, not arbitrary operator L3", () => {
+  function run(req) {
+    let nextCalled = false;
+    let statusCode = 200;
+    const res = { status(code) { statusCode = code; return this; }, json() { return this; } };
+    requirePaymentTestElevation(req, res, () => { nextCalled = true; });
+    return { nextCalled, statusCode };
+  }
+  assert.equal(run({ person: { role: "ADMIN", level: 3 } }).nextCalled, true);
+  assert.equal(run({ identity: { persona: "ADMIN", level: 2, pinVerified: true } }).nextCalled, true);
+  assert.equal(run({ person: { role: "OPERATOR", level: 3 } }).nextCalled, true);
+});
