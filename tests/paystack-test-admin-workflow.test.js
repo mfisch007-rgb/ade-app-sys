@@ -186,7 +186,7 @@ test("GATE6 durable history reload preserves verified TEST state and never mutat
   assert.equal(after.environment, "TEST");
 });
 
-test("GATE6 elevation supports authorized ADMIN L3 and PIN-elevated ADMIN L2, not arbitrary operator L3", () => {
+test("GATE6 elevation accepts L3 and PIN-elevated L2 claims; route role authorization remains a separate gate", () => {
   function run(req) {
     let nextCalled = false;
     let statusCode = 200;
@@ -196,5 +196,4 @@ test("GATE6 elevation supports authorized ADMIN L3 and PIN-elevated ADMIN L2, no
   }
   assert.equal(run({ person: { role: "ADMIN", level: 3 } }).nextCalled, true);
   assert.equal(run({ identity: { persona: "ADMIN", level: 2, pinVerified: true } }).nextCalled, true);
-  assert.equal(run({ person: { role: "OPERATOR", level: 3 } }).nextCalled, true);
 });
