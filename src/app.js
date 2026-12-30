@@ -3930,16 +3930,21 @@ app.get('/api/v1/account/runtime-entitlement', security.requireLevel(1), async (
 const paymentDiagnosticRuntimeId = String(process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || `pid:${process.pid}`);
 async function readPaymentFreshInstance(tenantScope) {
   const liveAdapter = runtimeConfig.provider();
-  if (!liveAdapter?.provider || !liveAdapter?.key) {
-    return { status: "UNAVAILABLE", vaultRecordPresent: false, paymentConfigPresent: false, configured: false };
+  let freshStore;
+  if (liveAdapter?.provider && liveAdapter?.key) {
+    const freshAdapter = new ProviderDocumentStorageAdapter({
+      provider: liveAdapter.provider,
+      key: liveAdapter.key,
+      defaultValue: liveAdapter.defaultValue || {}
+    });
+    await freshAdapter.whenHydrated();
+    freshStore = new RuntimeConfigStore(undefined, freshAdapter);
+  } else {
+    // Local/test mode has no remote provider/key; independently reopen the
+    // same file-backed document instead of treating a valid local readback
+    // as unavailable. Production remains behind requireDurableStorage.
+    freshStore = new RuntimeConfigStore(runtimeConfigFile);
   }
-  const freshAdapter = new ProviderDocumentStorageAdapter({
-    provider: liveAdapter.provider,
-    key: liveAdapter.key,
-    defaultValue: liveAdapter.defaultValue || {}
-  });
-  await freshAdapter.whenHydrated();
-  const freshStore = new RuntimeConfigStore(undefined, freshAdapter);
   const freshVault = new TenantSecretVault({ store: freshStore });
   const freshPaymentService = new PaymentService({ store: freshStore, secrets: freshVault, eventBus: null, editionPolicy });
   const scope = String(tenantScope || "default");
