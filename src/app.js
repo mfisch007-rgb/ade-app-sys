@@ -3980,8 +3980,14 @@ app.post('/api/v1/admin/payments/engagements/reconcile', security.requireLevel(2
 
 // Guarded, tenant-scoped Paystack TEST-only admin workflow. These routes never
 // change provider state, customer presentation, or any LIVE/CUSTOMER switch.
-app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, (req, res) => {
+app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
+    // Refresh the durable payment section before reporting status/history.
+    // A serverless instance's in-memory snapshot may lag a credential
+    // verification performed by another instance. This is a read-only refresh:
+    // it never changes verification, provider state, or customer presentation.
+    await runtimeConfig.readSectionStrictAsync("paymentService");
+    paymentService.reloadFromStore();
     const tenantScope = runtimeCommercialScope(req);
     res.json({
       success: true,
