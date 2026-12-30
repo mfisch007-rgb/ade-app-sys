@@ -263,13 +263,21 @@ export class PaymentService {
     if (publicKey) {
       try { await this.store?.writeSectionAsync?.(`paymentPublic:${scope}`, { present: true }); } catch {}
     }
+    const previous = this.tenants.get(scope);
     const cfg = this._config(scope);
     cfg.environment = env;
     cfg.planMappings = { ...(planMappings || {}) };
     if (cfg.state !== "DISABLED") cfg.state = "DISABLED";
     cfg.verified = false;
     this._touch(cfg, { actor, reason: reason || `configured for ${env} (shape only)` });
-    await this._persistAsync();
+    this.tenants.set(scope, cfg);
+    try {
+      await this._persistAsync();
+    } catch (error) {
+      if (previous) this.tenants.set(scope, previous);
+      else this.tenants.delete(scope);
+      throw error;
+    }
     this._audit("PAYMENT_CONFIGURED", { tenantScope: scope, environment: env, actor: String(actor).slice(0, 120) });
     return this.statusAsync({ tenantScope: scope });
   }
