@@ -252,13 +252,12 @@ export class SupabaseStorageAdapter extends StorageProvider {
 
   async set(key, value) {
     this.#assertConfigured();
-    for (let attempt = 0; attempt < 8; attempt += 1) {
-      const current = await this.#getVersioned(key);
-      const result = await this.#casBatch([{ k: key, v: value, expected_version: current.version }]);
-      if (result.committed) return value;
-    }
-    const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT: retry limit exceeded");
+    const current = await this.#getVersioned(key);
+    const result = await this.#casBatch([{ k: key, v: value, expected_version: current.version }]);
+    if (result.committed) return value;
+    const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT");
     error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+    error.conflict = result.conflict || null;
     throw error;
   }
   async delete(key) {

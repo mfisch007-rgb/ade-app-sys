@@ -43,13 +43,18 @@ export class RuntimeConfigStore {
   }
 
   async writeAsync(section, key, value) {
-    const data = await this.#readDocumentStrict();
-
-    data[section] = data[section] || {};
-    data[section][key] = value;
-
-    await this.#writeDocument(data);
-    return data;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const data = await this.#readDocumentStrict();
+      data[section] = data[section] || {};
+      data[section][key] = value;
+      try {
+        await this.#writeDocument(data);
+        return data;
+      } catch (error) {
+        if (error?.code !== "SUPABASE_STORAGE_CAS_CONFLICT" || attempt === 4) throw error;
+      }
+    }
+    throw new Error("RUNTIME_CONFIG_WRITE_RETRY_EXHAUSTED");
   }
 
   /**
@@ -110,10 +115,17 @@ export class RuntimeConfigStore {
   }
 
   async writeSectionAsync(section, value) {
-    const data = await this.#readDocumentStrict();
-    data[section] = value;
-    await this.#writeDocument(data);
-    return data;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const data = await this.#readDocumentStrict();
+      data[section] = value;
+      try {
+        await this.#writeDocument(data);
+        return data;
+      } catch (error) {
+        if (error?.code !== "SUPABASE_STORAGE_CAS_CONFLICT" || attempt === 4) throw error;
+      }
+    }
+    throw new Error("RUNTIME_CONFIG_WRITE_RETRY_EXHAUSTED");
   }
 
   /**

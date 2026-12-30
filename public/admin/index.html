@@ -408,15 +408,35 @@ async function renderPayments(){if(!authState.token){renderLogin();return;}
  <div id="payTestWorkflow" class="muted">Loading TEST transaction history…</div>`,true);
  payPreview();payTestRefresh();}
 async function payConfigure(){
- const secretKey=document.getElementById('paySecretKey').value.trim();
+ const secretInput=document.getElementById('paySecretKey');
+ const secretKey=secretInput.value.trim();
  const environment=document.getElementById('payEnv').value;
  const reason=document.getElementById('payReason').value.trim();
  if(!secretKey)return alert('Enter the Paystack secret key.');
  if(!reason)return alert('Enter a reason for the audit record.');
- const r=await api('/admin/payments/configure',{method:'POST',body:JSON.stringify({environment,secretKey,reason})});
- if(!r||r.success===false)return alert('Not saved: '+(r?.error||'configuration failed')+(r?.message?' — '+r.message:''));
- document.getElementById('paySecretKey').value='';
- alert('Credential encrypted and saved for this organisation. Now verify the provider connection.');
+ let r;
+ try {
+  r=await api('/admin/payments/configure',{method:'POST',body:JSON.stringify({environment,secretKey,reason})});
+ } catch(e) {
+  secretInput.value='';
+  alert('Save outcome unavailable. Refresh status before retrying; do not assume the credential was saved.');
+  return;
+ }
+ secretInput.value='';
+ const readback=r?.diagnostics?.freshInstanceReadback;
+ if(!r||r.success!==true||readback!=='CONFIRMED'||r.payment?.configured!==true){
+  alert('Persistence NOT confirmed. State: '+(readback||'UNAVAILABLE')+'. '+(r?.error||'Fresh-instance readback did not confirm both vault and payment configuration.')+' CUSTOMER and LIVE settings were not changed.');
+  renderPayments();
+  return;
+ }
+ const status=await api('/admin/payments/status').catch(()=>null);
+ const statusConfirmed=status?.diagnostics?.freshInstanceReadback==='CONFIRMED'&&status?.payment?.configured===true;
+ if(!statusConfirmed){
+  alert('Configure returned a successful readback, but the follow-up status refresh did not independently confirm it. Treat persistence as unconfirmed and do not proceed to verification.');
+  renderPayments();
+  return;
+ }
+ alert('Credential persistence confirmed by a fresh-instance readback and status refresh. Provider verification is still pending; no payment state or customer-facing setting was enabled.');
  renderPayments();
 }
 async function payVerify(){const r=await api('/admin/payments/verify',{method:'POST',body:JSON.stringify({reason:'admin verify'})});alert(r.success?('Verified: '+(r.payment.verified?'yes':'no')+(r.payment.lastError?' ('+r.payment.lastError+')':'')):'Error: '+(r.error||'failed'));renderPayments();}
