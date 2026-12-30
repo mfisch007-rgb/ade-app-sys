@@ -3942,9 +3942,7 @@ app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymen
 });
 app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-configure"), requireDurableStorage, async (req, res) => {
   try {
-    await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
-    await runtimeConfig.readSectionStrictAsync("paymentService");
-    paymentService.reloadFromStore();
+    await refreshPaymentAdminState();
     const out = await paymentService.configureAsync({ ...(req.body || {}), tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
     await runtimeConfig.flush();
     res.json({ success: true, payment: out });
