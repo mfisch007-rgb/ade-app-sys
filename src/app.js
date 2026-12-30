@@ -3927,26 +3927,85 @@ app.get('/api/v1/account/runtime-entitlement', security.requireLevel(1), async (
 // Admin control plane: configure -> verify -> DISABLED/TEST/LIVE + customer-facing OFF/ON.
 // Refresh both canonical sections before every protected payment-admin read or mutation.
 // This keeps serverless instances aligned with the tenant vault and payment state.
+const paymentDiagnosticRuntimeId = String(process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_URL || `pid:${process.pid}`);
+async function readPaymentFreshInstance(tenantScope) {
+  const liveAdapter = runtimeConfig.provider();
+  if (!liveAdapter?.provider || !liveAdapter?.key) {
+    return { status: "UNAVAILABLE", vaultRecordPresent: false, paymentConfigPresent: false, configured: false };
+  }
+  const freshAdapter = new ProviderDocumentStorageAdapter({
+    provider: liveAdapter.provider,
+    key: liveAdapter.key,
+    defaultValue: liveAdapter.defaultValue || {}
+  });
+  await freshAdapter.whenHydrated();
+  const freshStore = new RuntimeConfigStore(undefined, freshAdapter);
+  const freshVault = new TenantSecretVault({ store: freshStore });
+  const freshPaymentService = new PaymentService({ store: freshStore, secrets: freshVault, eventBus: null, editionPolicy });
+  const scope = String(tenantScope || "default");
+  const vaultSection = await freshStore.readSectionStrictAsync("tenantSecretVault");
+  const paymentSection = await freshStore.readSectionStrictAsync("paymentService");
+  const vaultRecordPresent = Boolean(vaultSection && typeof vaultSection === "object" && Object.prototype.hasOwnProperty.call(vaultSection, `ADE_PAYSTACK_${scope}`));
+  const paymentConfigPresent = Boolean(paymentSection?.tenants && Object.prototype.hasOwnProperty.call(paymentSection.tenants, scope));
+  const freshStatus = await freshPaymentService.statusAsync({ tenantScope: scope });
+  const configured = Boolean(freshStatus.configured);
+  const confirmed = vaultRecordPresent && paymentConfigPresent && configured;
+  return { status: confirmed ? "CONFIRMED" : "MISSING", vaultRecordPresent, paymentConfigPresent, configured };
+}
+function paymentDiagnosticMetadata({ tenantScope, hasSecretKey, writeCompleted, readbackStatus }) {
+  const adapter = runtimeConfig.provider();
+  return {
+    runtimeId: paymentDiagnosticRuntimeId,
+    tenantScope: String(tenantScope || "default"),
+    hasSecretKey: Boolean(hasSecretKey),
+    storageAdapter: adapter?.constructor?.name || "UNKNOWN",
+    storageDocumentKey: adapter?.key || "runtime-config:admin.json",
+    writeCompleted: writeCompleted === true,
+    freshInstanceReadback: readbackStatus || "NOT_RUN"
+  };
+}
 async function refreshPaymentAdminState() {
   await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
   await runtimeConfig.readSectionStrictAsync("paymentService");
   paymentService.reloadFromStore();
 }
 app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymentAdmin, requireDurableStorage, async (req, res) => {
+  const tenantScope = runtimeCommercialScope(req);
   try {
     await refreshPaymentAdminState();
-    res.json({ success: true, payment: await paymentService.statusAsync({ tenantScope: runtimeCommercialScope(req) }) });
+    const payment = await paymentService.statusAsync({ tenantScope });
+    const readback = await readPaymentFreshInstance(tenantScope);
+    const diagnostics = paymentDiagnosticMetadata({ tenantScope, hasSecretKey: payment.configured, writeCompleted: false, readbackStatus: readback.status });
+    console.info("[ADE_PAYMENTS_STATUS_DIAGNOSTIC]", diagnostics);
+    res.json({ success: true, payment, diagnostics });
   } catch (e) {
-    res.status(503).json({ success: false, error: e.code || "PAYMENT_STATUS_FAILED" });
+    const diagnostics = paymentDiagnosticMetadata({ tenantScope, hasSecretKey: false, writeCompleted: false, readbackStatus: "UNAVAILABLE" });
+    console.warn("[ADE_PAYMENTS_STATUS_DIAGNOSTIC]", diagnostics);
+    res.status(503).json({ success: false, error: e.code || "PAYMENT_STATUS_FAILED", diagnostics });
   }
 });
 app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-configure"), requireDurableStorage, async (req, res) => {
+  const tenantScope = runtimeCommercialScope(req);
+  const hasSecretKey = Boolean(typeof req.body?.secretKey === "string" && req.body.secretKey.length > 0);
+  let writeCompleted = false;
   try {
     await refreshPaymentAdminState();
-    const out = await paymentService.configureAsync({ ...(req.body || {}), tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
+    await paymentService.configureAsync({ ...(req.body || {}), tenantScope, actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
     await runtimeConfig.flush();
-    res.json({ success: true, payment: out });
-  } catch (e) { res.status(e.code === "TENANT_SECRET_VAULT_KEY_REQUIRED" ? 503 : 400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message }); }
+    writeCompleted = true;
+    const readback = await readPaymentFreshInstance(tenantScope);
+    const diagnostics = paymentDiagnosticMetadata({ tenantScope, hasSecretKey, writeCompleted, readbackStatus: readback.status });
+    console.info("[ADE_PAYMENTS_CONFIGURE_DIAGNOSTIC]", diagnostics);
+    if (readback.status !== "CONFIRMED") {
+      return res.status(503).json({ success: false, error: "PAYMENT_PERSISTENCE_READBACK_FAILED", diagnostics });
+    }
+    const payment = await paymentService.statusAsync({ tenantScope });
+    res.json({ success: true, payment, diagnostics });
+  } catch (e) {
+    const diagnostics = paymentDiagnosticMetadata({ tenantScope, hasSecretKey, writeCompleted, readbackStatus: "UNAVAILABLE" });
+    console.warn("[ADE_PAYMENTS_CONFIGURE_DIAGNOSTIC]", diagnostics);
+    res.status(e.code === "TENANT_SECRET_VAULT_KEY_REQUIRED" ? 503 : 400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message, diagnostics });
+  }
 });
 app.post('/api/v1/admin/payments/verify', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-verify"), requireDurableStorage, async (req, res) => {
   try {
