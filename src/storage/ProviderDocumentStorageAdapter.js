@@ -79,13 +79,31 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
       try {
         await this.#enqueuePersist(queued[index]);
       } catch (error) {
-        // Keep the failed snapshot and everything after it; a later strict
-        // refresh must be able to retry instead of silently dropping writes.
+        // Keep the failed change-set and everything after it. Each item
+        // carries its base snapshot so a later retry can rebase only the
+        // sections changed by this writer onto the latest authoritative doc.
         this._queuedBeforeHydration.unshift(...queued.slice(index));
         this._lastWriteError = error;
         throw error;
       }
     }
+  }
+
+  #rebaseChangedSections(base, value, latest) {
+    const rebased = clone(latest, this.defaultValue);
+    const before = base && typeof base === "object" && !Array.isArray(base) ? base : {};
+    const after = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+    for (const section of keys) {
+      const hadBefore = Object.prototype.hasOwnProperty.call(before, section);
+      const hasAfter = Object.prototype.hasOwnProperty.call(after, section);
+      const beforeValue = hadBefore ? JSON.stringify(before[section]) : undefined;
+      const afterValue = hasAfter ? JSON.stringify(after[section]) : undefined;
+      if (hadBefore === hasAfter && beforeValue === afterValue) continue;
+      if (hasAfter) rebased[section] = clone(after[section], after[section]);
+      else delete rebased[section];
+    }
+    return rebased;
   }
 
   async #hydrate() {
@@ -149,10 +167,30 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
     return this._cache;
   }
 
-  #enqueuePersist(value) {
+  #enqueuePersist(change) {
     this._pendingWrites += 1;
     const operation = this._writeQueue.then(async () => {
-      await this.provider.set(this.key, value);
+      const entry = change && Object.prototype.hasOwnProperty.call(change, "value")
+        ? change
+        : { base: this._cache, value: change };
+      let candidate = this.#rebaseChangedSections(entry.base, entry.value, this._cache ?? this.defaultValue);
+      for (let attempt = 0; attempt < 8; attempt += 1) {
+        try {
+          await this.provider.set(this.key, candidate);
+          this._cache = clone(candidate, this.defaultValue);
+          this._lastWriteError = null;
+          return candidate;
+        } catch (error) {
+          if (error?.code !== "SUPABASE_STORAGE_CAS_CONFLICT" || attempt === 7) throw error;
+          // Another serverless instance committed between the provider read
+          // and CAS write. Re-read the authoritative document and replay only
+          // this writer's changed top-level sections, preserving independent
+          // vault/payment and unrelated section updates.
+          const latest = await this.provider.get(this.key);
+          candidate = this.#rebaseChangedSections(entry.base, entry.value, latest);
+        }
+      }
+      throw new Error("PROVIDER_DOCUMENT_WRITE_RETRY_EXHAUSTED");
     });
     this._writeQueue = operation
       .catch((error) => {
@@ -174,16 +212,17 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
     if (this._hydrationError) throw this._hydrationError;
     if (this._lastReadError) throw this._lastReadError;
     if (this._lastWriteError) throw this._lastWriteError;
+    const base = clone(this._cache === null ? this.defaultValue : this._cache, this.defaultValue);
     const doc = clone(value, this.defaultValue);
     this._cache = doc;
 
     if (this._hydrated) {
-      const operation = this.#enqueuePersist(doc);
+      const operation = this.#enqueuePersist({ base, value: doc });
       operation.catch((error) => {
         this._lastWriteError = error;
       });
     } else {
-      this._queuedBeforeHydration.push(doc);
+      this._queuedBeforeHydration.push({ base, value: doc });
     }
 
     return doc;
@@ -205,9 +244,10 @@ export class ProviderDocumentStorageAdapter extends DocumentStorageProvider {
     await this.#ensureHydrated();
     if (this._hydrationError) throw this._hydrationError;
     if (this._lastReadError) throw this._lastReadError;
+    const base = clone(this._cache === null ? this.defaultValue : this._cache, this.defaultValue);
     const doc = clone(value, this.defaultValue);
     this._cache = doc;
-    const operation = this.#enqueuePersist(doc);
+    const operation = this.#enqueuePersist({ base, value: doc });
     try {
       await operation;
       this._lastWriteError = null;

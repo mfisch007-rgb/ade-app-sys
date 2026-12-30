@@ -142,3 +142,88 @@ test("RuntimeConfigStore re-reads and re-merges after a Supabase CAS conflict", 
   assert.equal(document.concurrentWriter?.preserved, true);
   assert.equal(document.paymentService?.tenants?.[TENANT]?.state, "DISABLED");
 });
+
+
+test("Gate 6 pre-hydration CAS conflict rebases queued vault and payment sections", async () => {
+  let releaseInitialRead;
+  const initialRead = new Promise((resolve) => { releaseInitialRead = resolve; });
+
+  class DelayedConflictProvider extends StorageProvider {
+    constructor() {
+      super();
+      this.documents = new Map([[DOCUMENT_KEY, {
+        settings: {}, ui: {}, channels: {}, policies: {}
+      }]]);
+      this.readStarted = false;
+      this.conflicted = false;
+    }
+    async get(key) {
+      if (!this.readStarted) {
+        this.readStarted = true;
+        await initialRead;
+      }
+      const value = this.documents.get(key);
+      return value === undefined ? undefined : structuredClone(value);
+    }
+    async set(key, value) {
+      if (!this.conflicted) {
+        this.conflicted = true;
+        const latest = structuredClone(this.documents.get(key) || {});
+        latest.concurrentWriter = { preserved: true };
+        this.documents.set(key, latest);
+        const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT");
+        error.code = "SUPABASE_STORAGE_CAS_CONFLICT";
+        throw error;
+      }
+      this.documents.set(key, structuredClone(value));
+    }
+    async delete(key) { this.documents.delete(key); }
+    async list() { return []; }
+    async append() { throw new Error("NOT_USED"); }
+    async insertIfAbsent() { throw new Error("NOT_USED"); }
+    async transaction() { throw new Error("NOT_USED"); }
+  }
+
+  const provider = new DelayedConflictProvider();
+  const adapter = new ProviderDocumentStorageAdapter({
+    provider,
+    key: DOCUMENT_KEY,
+    defaultValue: { settings: {}, ui: {}, channels: {}, policies: {} }
+  });
+  const store = new RuntimeConfigStore(undefined, adapter);
+
+  // Model vault and payment updates queued while the durable document hydrates.
+  // No credential or ciphertext fixture is used.
+  store.writeSection("tenantSecretVault", {
+    ["ADE_PAYSTACK_" + TENANT]: { recordPresent: true }
+  });
+  store.writeSection("paymentService", {
+    tenants: { [TENANT]: { environment: "TEST", state: "DISABLED", verified: false, customerFacing: "OFF" } }
+  });
+
+  releaseInitialRead();
+  await adapter.whenHydrated();
+  await store.flush();
+  const writeCompleted = true;
+
+  const freshAdapter = new ProviderDocumentStorageAdapter({
+    provider,
+    key: DOCUMENT_KEY,
+    defaultValue: { settings: {}, ui: {}, channels: {}, policies: {} }
+  });
+  await freshAdapter.whenHydrated();
+  const freshStore = new RuntimeConfigStore(undefined, freshAdapter);
+  const vault = await freshStore.readSectionStrictAsync("tenantSecretVault");
+  const payment = await freshStore.readSectionStrictAsync("paymentService");
+  const freshInstanceReadback = Boolean(
+    vault?.["ADE_PAYSTACK_" + TENANT]?.recordPresent &&
+    payment?.tenants?.[TENANT]?.environment === "TEST"
+  ) ? "CONFIRMED" : "MISSING";
+
+  assert.equal(writeCompleted, true);
+  assert.equal(freshInstanceReadback, "CONFIRMED");
+  assert.equal(vault?.["ADE_PAYSTACK_" + TENANT]?.recordPresent, true);
+  assert.equal(payment?.tenants?.[TENANT]?.state, "DISABLED");
+  assert.equal(payment?.tenants?.[TENANT]?.customerFacing, "OFF");
+  assert.equal(freshStore.read().concurrentWriter?.preserved, true);
+});
