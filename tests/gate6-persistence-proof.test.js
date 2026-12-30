@@ -225,4 +225,5 @@ test("Gate 6 pre-hydration CAS conflict rebases queued vault and payment section
   assert.equal(vault?.["ADE_PAYSTACK_" + TENANT]?.recordPresent, true);
   assert.equal(payment?.tenants?.[TENANT]?.state, "DISABLED");
   assert.equal(payment?.tenants?.[TENANT]?.customerFacing, "OFF");
+  assert.equal(freshStore.read().concurrentWriter?.preserved, true);
 });
