@@ -3925,11 +3925,16 @@ app.get('/api/v1/account/runtime-entitlement', security.requireLevel(1), async (
 
 // ---- Payments: optional commercial capability (Paystack provider) ----
 // Admin control plane: configure -> verify -> DISABLED/TEST/LIVE + customer-facing OFF/ON.
+// Refresh both canonical sections before every protected payment-admin read or mutation.
+// This keeps serverless instances aligned with the tenant vault and payment state.
+async function refreshPaymentAdminState() {
+  await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
+  await runtimeConfig.readSectionStrictAsync("paymentService");
+  paymentService.reloadFromStore();
+}
 app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymentAdmin, requireDurableStorage, async (req, res) => {
   try {
-    await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
-    await runtimeConfig.readSectionStrictAsync("paymentService");
-    paymentService.reloadFromStore();
+    await refreshPaymentAdminState();
     res.json({ success: true, payment: await paymentService.statusAsync({ tenantScope: runtimeCommercialScope(req) }) });
   } catch (e) {
     res.status(503).json({ success: false, error: e.code || "PAYMENT_STATUS_FAILED" });
@@ -3947,18 +3952,21 @@ app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePa
 });
 app.post('/api/v1/admin/payments/verify', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-verify"), requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const out = await paymentService.verifyAsync({ tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin" });
     res.json({ success: true, payment: out });
   } catch (e) { res.status(e.code === "PAYSTACK_CREDENTIAL_VERIFICATION_FAILED" ? 502 : 400).json({ success: false, error: e.code || "PAYMENT_VERIFY_FAILED", message: e.message }); }
 });
-app.post('/api/v1/admin/payments/state', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-state"), requireDurableStorage, (req, res) => {
+app.post('/api/v1/admin/payments/state', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-state"), requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const out = paymentService.setState({ tenantScope: runtimeCommercialScope(req), to: req.body?.to || req.body?.state, actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "" });
     res.json({ success: true, payment: out });
   } catch (e) { res.status(400).json({ success: false, error: e.code || "PAYMENT_STATE_FAILED", message: e.message }); }
 });
-app.post('/api/v1/admin/payments/customer-facing', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-customer-facing"), requireDurableStorage, (req, res) => {
+app.post('/api/v1/admin/payments/customer-facing', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-customer-facing"), requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const on = req.body?.on === true || String(req.body?.customerFacing || "").toUpperCase() === "ON";
     const out = paymentService.setCustomerFacing({ tenantScope: runtimeCommercialScope(req), on, actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "" });
     res.json({ success: true, payment: out });
@@ -3991,12 +3999,8 @@ app.post('/api/v1/admin/payments/engagements/reconcile', security.requireLevel(2
 // change provider state, customer presentation, or any LIVE/CUSTOMER switch.
 app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
-    // Refresh the durable payment section before reporting status/history.
-    // A serverless instance's in-memory snapshot may lag a credential
-    // verification performed by another instance. This is a read-only refresh:
-    // it never changes verification, provider state, or customer presentation.
-    await runtimeConfig.readSectionStrictAsync("paymentService");
-    paymentService.reloadFromStore();
+    // Read-only refresh of tenant vault and payment state; never changes verification or switches.
+    await refreshPaymentAdminState();
     const tenantScope = runtimeCommercialScope(req);
     res.json({
       success: true,
@@ -4010,6 +4014,7 @@ app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requir
 });
 app.post('/api/v1/admin/payments/test-charges', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const tenantScope = runtimeCommercialScope(req);
     const amountNgn = Number(req.body?.amountNgn);
     const email = String(req.body?.email || "").trim().slice(0, 254);
@@ -4032,6 +4037,7 @@ app.post('/api/v1/admin/payments/test-charges', security.requireLevel(2), requir
 });
 app.post('/api/v1/admin/payments/test-refunds', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const tenantScope = runtimeCommercialScope(req);
     const amountNgn = Number(req.body?.amountNgn);
     const reference = String(req.body?.reference || "").trim();
@@ -4050,6 +4056,7 @@ app.post('/api/v1/admin/payments/test-refunds', security.requireLevel(2), requir
 });
 app.post('/api/v1/admin/payments/test-refunds/reconcile', security.requireLevel(2), requirePaymentAdmin, requirePaymentTestElevation, requireDurableStorage, async (req, res) => {
   try {
+    await refreshPaymentAdminState();
     const tenantScope = runtimeCommercialScope(req);
     const reference = String(req.body?.reference || "").trim();
     if (!reference) return res.status(400).json({ success: false, error: "PAYMENT_TEST_REFERENCE_REQUIRED" });
