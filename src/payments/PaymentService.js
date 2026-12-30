@@ -111,6 +111,16 @@ export class PaymentService {
     return tenant === "default" ? (process.env.PAYSTACK_SECRET_KEY || null) : null;
   }
 
+  async _secretForAsync(scope) {
+    const tenant = String(scope || "default");
+    const name = "ADE_PAYSTACK_" + tenant;
+    const scoped = typeof this.secrets?.getSecretAsync === "function"
+      ? await this.secrets.getSecretAsync(name)
+      : this.secrets?.getSecret?.(name);
+    if (scoped) return scoped;
+    return tenant === "default" ? (process.env.PAYSTACK_SECRET_KEY || null) : null;
+  }
+
   #snapshot() {
     return {
       tenants: new Map(this.tenants),
@@ -219,6 +229,51 @@ export class PaymentService {
     };
   }
 
+
+  async statusAsync({ tenantScope = "default" } = {}) {
+    const scope = String(tenantScope || "default");
+    const cfg = this._config(scope);
+    const secret = await this._secretForAsync(scope);
+    return {
+      tenantScope: scope,
+      provider: "PAYSTACK",
+      state: cfg.state,
+      customerFacing: cfg.customerFacing,
+      environment: cfg.environment,
+      configured: Boolean(secret),
+      verified: Boolean(cfg.verified),
+      lastVerifiedAt: cfg.lastVerifiedAt,
+      lastError: cfg.lastError,
+      entitlement: this.entitlements.get(scope) || { plan: "COMMUNITY", via: "DEFAULT", at: null }
+    };
+  }
+
+  async configureAsync({ tenantScope = "default", environment = "TEST", secretKey = null, publicKey = null, planMappings = {}, actor = "SYSTEM", reason = "" } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const env = String(environment || "TEST").toUpperCase();
+    if (!["TEST", "LIVE"].includes(env)) throw fail("PAYMENT_ENV_INVALID");
+    if (secretKey && typeof this.secrets?.setSecretAsync === "function") {
+      await this.secrets.setSecretAsync(`ADE_PAYSTACK_${scope}`, String(secretKey));
+    } else if (secretKey && this.secrets?.setSecret) {
+      this.secrets.setSecret(`ADE_PAYSTACK_${scope}`, String(secretKey));
+    } else if (secretKey) {
+      throw fail("PAYMENT_VAULT_UNAVAILABLE", "server secret vault is unavailable.");
+    }
+    if (publicKey) {
+      try { await this.store?.writeSectionAsync?.(`paymentPublic:${scope}`, { present: true }); } catch {}
+    }
+    const cfg = this._config(scope);
+    cfg.environment = env;
+    cfg.planMappings = { ...(planMappings || {}) };
+    if (cfg.state !== "DISABLED") cfg.state = "DISABLED";
+    cfg.verified = false;
+    this._touch(cfg, { actor, reason: reason || `configured for ${env} (shape only)` });
+    await this._persistAsync();
+    this._audit("PAYMENT_CONFIGURED", { tenantScope: scope, environment: env, actor: String(actor).slice(0, 120) });
+    return this.statusAsync({ tenantScope: scope });
+  }
+
   configure({ tenantScope = "default", environment = "TEST", secretKey = null, publicKey = null, planMappings = {}, actor = "SYSTEM", reason = "" } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
@@ -245,7 +300,7 @@ export class PaymentService {
   async verifyAsync({ tenantScope = "default", actor = "SYSTEM" } = {}) {
     this._assertHydrated();
     const scope = String(tenantScope || "default");
-    const secret = this._secretFor(scope);
+    const secret = await this._secretForAsync(scope);
     const cfg = this._config(scope);
     if (!secret) {
       cfg.verified = false; cfg.lastError = "SECRET_ABSENT";
