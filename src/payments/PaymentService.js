@@ -548,6 +548,9 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     if (!intent || intent.tenantScope !== scope || intent.adminTestWorkflow !== true || intent.environment !== "TEST") {
       throw fail("PAYMENT_TEST_REFUND_INTENT_NOT_FOUND", "no admin TEST charge matches this reference and tenant.");
     }
+    if (intent.paymentStatus !== "PAID" || intent.reconciliationStatus !== "RECONCILED") {
+      throw fail("PAYMENT_TEST_CHARGE_NOT_RECONCILED", "the TEST charge must be PAID and RECONCILED before a refund can be initiated.");
+    }
     try {
       const refund = await this.initiateRefundAsync({ tenantScope: scope, reference, amountKobo, reason, actor, adminTestWorkflow: true });
       this._audit("PAYMENT_TEST_REFUND_INITIATED", {
