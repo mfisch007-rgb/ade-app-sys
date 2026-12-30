@@ -250,7 +250,9 @@ async initiateRefundRemote({ transaction = "", amountKobo = null, currency = "NG
   mapEventToEntitlement(verifiedEvent) {
     const type = String(verifiedEvent?.event || "unknown");
     const data = verifiedEvent?.data || {};
-    const reference = data.reference || data.transaction_reference || null;
+    const reference = type.startsWith("refund.")
+      ? data.transaction?.reference || data.transaction_reference || data.reference || null
+      : data.reference || data.transaction_reference || null;
     if (GRANTING_EVENTS.includes(type)) {
       return { outcome: "GRANT", planCode: data.plan?.plan_code || data.plan_code || null, reference, event: type };
     }

@@ -4268,16 +4268,58 @@ app.get('/api/v1/payments/:reference/receipt/pdf', security.requireLevel(1), req
 // double-credited because PaymentService only mutates on first verified
 // processing and the finance layer replays prior outcomes.
 app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req, res) => {
-  const providerReference = String(req.body?.data?.reference || req.body?.data?.transaction_reference || "").trim();
-  const tenantScope = paymentService.tenantScopeForReference(providerReference);
-  const actor = "provider:paystack";
-  if (!tenantScope) return res.status(404).json({ success: false, error: "PAYMENT_INTENT_NOT_FOUND" });
+  const rawBody = req.rawBody ?? JSON.stringify(req.body || {});
+  let providerEvent = null;
   try {
-    const rawBody = req.rawBody ?? JSON.stringify(req.body || {});
-    const signature = req.headers?.["x-paystack-signature"] || "";
+    providerEvent = JSON.parse(String(rawBody || "{}"));
+  } catch {
+    return res.status(400).json({ success: false, error: "PAYSTACK_EVENT_MALFORMED" });
+  }
+  const eventName = String(providerEvent?.event || "").trim().toLowerCase();
+  const data = providerEvent?.data || {};
+  const providerReference = String(
+    eventName.startsWith("refund.")
+      ? data.transaction?.reference || data.transaction_reference || data.reference || ""
+      : data.reference || data.transaction_reference || data.transaction?.reference || ""
+  ).trim();
+  if (!providerReference) {
+    return res.status(400).json({ success: false, error: "PAYMENT_REFERENCE_REQUIRED" });
+  }
+
+  // Vercel may reuse a warm function instance whose PaymentService maps were
+  // hydrated before another instance created this checkout. Refresh the
+  // authoritative payment section before resolving the server-owned tenant.
+  try {
+    await runtimeConfig.readSectionStrictAsync("paymentService");
+    paymentService.reloadFromStore();
+  } catch (refreshError) {
+    return res.status(503).json({
+      success: false,
+      error: "PAYMENT_STATE_UNAVAILABLE",
+      message: "The authoritative payment intent could not be refreshed safely."
+    });
+  }
+  const tenantScope = paymentService.tenantScopeForReference(providerReference);
+  if (!tenantScope) {
+    return res.status(400).json({ success: false, error: "PAYMENT_INTENT_NOT_FOUND" });
+  }
+  const paymentConfig = paymentService.status({ tenantScope });
+  financialAdapters.invalidate?.("PAYSTACK", {
+    tenantScope,
+    environment: paymentConfig.environment
+  });
+
+  const signature = req.headers?.["x-paystack-signature"] || "";
+  const eventId = String(
+    req.headers?.["x-paystack-event-id"] || `${eventName}:${data.id || providerReference}`
+  ).trim().slice(0, 180);
+  const actor = "provider:paystack";
+  try {
     let fin = null;
     try {
-      fin = await financialPipeline.ingestWebhook({ provider: "PAYSTACK", tenantScope, rawBody, signature, actor });
+      fin = await financialPipeline.ingestWebhook({
+        provider: "PAYSTACK", tenantScope, rawBody, signature, actor
+      });
     } catch (fe) {
       const fcode = fe.code || "FIN_WEBHOOK_FAILED";
       if (fcode === "FIN_SIGNATURE_INVALID") {
@@ -4287,6 +4329,16 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
       throw fe;
     }
     if (fin?.duplicate) {
+      // A replayed refund notification still triggers provider reconciliation:
+      // a previous attempt may have arrived before Paystack marked it processed.
+      let refundReconciliation = null;
+      if (eventName === "refund.processed") {
+        refundReconciliation = await paymentService.reconcileRefunds({
+          tenantScope,
+          reference: providerReference,
+          actor: "provider:paystack:duplicate"
+        });
+      }
       // Financial dedupe must not suppress recovery of a previously verified
       // payment whose engagement provisioning was left pending.
       const engagementReconciliation = await paymentService.reconcilePendingEngagements({
@@ -4299,21 +4351,30 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
         duplicate: true,
         financial: fin.outcome,
         entitlement: paymentService.entitlementFor(tenantScope),
-        engagementReconciliation
+        engagementReconciliation,
+        refundReconciliation
       });
     }
     const out = await paymentService.handleProviderWebhookAsync({
-      tenantScope, rawBody, signature, event: req.body && req.body.event ? req.body : null
+      tenantScope, rawBody, signature, event: providerEvent, eventId
     });
     await runtimeConfig.flush?.();
-    // Evidence-based transactions: webhook claims stay OBSERVED_FACT until the
-    // provider verification above succeeds (invalid signature already 401'd).
-    // Paystack contract preserved: original fields untouched, evidence added.
     const evidenceGrade = fin?.outcome?.evidenceGrade || "PROVIDER_CONFIRMED";
-    res.json({ ...out, evidence: { grade: evidenceGrade, rule: "OBSERVED_UNTIL_PROVIDER_VERIFIED" }, financial: { fingerprint: fin.fingerprint, reconOutcome: fin.reconOutcome, riskBand: fin.riskBand, investigationId: fin.investigationId || null } });
+    res.json({
+      ...out,
+      evidence: { grade: evidenceGrade, rule: "OBSERVED_UNTIL_PROVIDER_VERIFIED" },
+      financial: {
+        fingerprint: fin.fingerprint,
+        reconOutcome: fin.reconOutcome,
+        riskBand: fin.riskBand,
+        investigationId: fin.investigationId || null
+      }
+    });
   } catch (e) {
     const code = e.code || "PAYMENT_WEBHOOK_FAILED";
-    res.status(code === "PAYSTACK_SIGNATURE_INVALID" ? 401 : 400).json({ success: false, error: code, message: e.message });
+    res.status(code === "PAYSTACK_SIGNATURE_INVALID" ? 401 : 400).json({
+      success: false, error: code, message: e.message
+    });
   }
 });
 

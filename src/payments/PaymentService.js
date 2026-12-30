@@ -1065,6 +1065,9 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
       intent.status = "GRANTED";
       intent.grantedAt = ent.at;
       intent.grantedPlan = ent.plan;
+      intent.paymentStatus = "PAID";
+      intent.reconciliationStatus = "RECONCILED";
+      intent.providerVerifiedAt = ent.at;
       try {
         this._persist();
       } catch (error) {
@@ -1159,9 +1162,27 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const cfg = this._config(scope);
     const secret = this._secretFor(scope);
     const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
-    const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event });
+    const eventId = String(args.eventId || "").trim();
+    const verifiedEvent = provider.verifyWebhook({ rawBody, signature: args.signature || "", event, eventId });
     const mapping = provider.mapEventToEntitlement(verifiedEvent);
-    if (mapping.outcome !== "GRANT") return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    if (String(verifiedEvent.event || "").toLowerCase() === "refund.processed") {
+      // Preserve the established refund event contract (including entitlement
+      // revocation), then reconcile any stored refund against Paystack's own
+      // refund and original-transaction records before acknowledging.
+      const result = await this.handleWebhookAsync({
+        ...args, tenantScope: scope, rawBody, event, eventId
+      });
+      const reference = String(mapping.reference || "").trim();
+      const refundReconciliation = reference
+        ? await this.reconcileRefunds({
+            tenantScope: scope, reference, actor: "provider:paystack:webhook"
+          })
+        : null;
+      return { ...result, refundReconciliation };
+    }
+    if (mapping.outcome !== "GRANT") {
+      return this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event, eventId });
+    }
     const reference = String(mapping.reference || "").trim();
     if (!reference) throw fail("PAYMENT_REFERENCE_REQUIRED");
     const intent = this._pending.get(reference);
@@ -1195,7 +1216,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     if (!verifiedEmail || !expectedEmail || verifiedEmail !== expectedEmail) {
       throw fail("PAYMENT_CUSTOMER_MISMATCH", "verified transaction customer identity is missing or does not match the issued checkout.");
     }
-    const result = await this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event });
+    const result = await this.handleWebhookAsync({ ...args, tenantScope: scope, rawBody, event, eventId });
     const engagementReconciliation = await this.reconcilePendingEngagements({ tenantScope: scope, actor: "provider:paystack" });
     const engagementPending = this._pending.get(reference)?.engagementStatus === "PENDING_RETRY";
     return { ...result, engagementPending, engagementReconciliation };

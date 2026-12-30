@@ -199,6 +199,12 @@ export class FinancialAdapterRegistry {
     return adapter;
   }
 
+  invalidate(provider, { tenantScope = "default", environment = "TEST" } = {}) {
+    const p = String(provider).toUpperCase();
+    const env = String(environment).toUpperCase() === "LIVE" ? "LIVE" : "TEST";
+    return this.adapters.delete(`${String(tenantScope || "default")}::${env}::${p}`);
+  }
+
   /** Capability discovery: what is actually available for this provider/tenant. */
   discover(provider, opts = {}) {
     const adapter = this.get(provider, opts);
