@@ -4278,7 +4278,9 @@ app.post('/api/v1/payments/webhook/paystack', requireDurableStorage, async (req,
   const eventName = String(providerEvent?.event || "").trim().toLowerCase();
   const data = providerEvent?.data || {};
   const providerReference = String(
-    data.reference || data.transaction_reference || data.transaction?.reference || ""
+    eventName.startsWith("refund.")
+      ? data.transaction?.reference || data.transaction_reference || data.reference || ""
+      : data.reference || data.transaction_reference || data.transaction?.reference || ""
   ).trim();
   if (!providerReference) {
     return res.status(400).json({ success: false, error: "PAYMENT_REFERENCE_REQUIRED" });

@@ -164,7 +164,7 @@ test("Paystack webhook route refreshes cross-instance intents, verifies signatur
   const refundEvent = {
     event: "refund.processed",
     data: {
-      id: 9001, transaction_reference: reference, amount: 10000,
+      id: 9001, reference: "refund-event-reference-9001", transaction_reference: reference, amount: 10000,
       currency: "NGN", status: "processed"
     }
   };
