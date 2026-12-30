@@ -3925,13 +3925,22 @@ app.get('/api/v1/account/runtime-entitlement', security.requireLevel(1), async (
 
 // ---- Payments: optional commercial capability (Paystack provider) ----
 // Admin control plane: configure -> verify -> DISABLED/TEST/LIVE + customer-facing OFF/ON.
-app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymentAdmin, (req, res) => {
-  try { res.json({ success: true, payment: paymentService.status({ tenantScope: runtimeCommercialScope(req) }) }); }
-  catch (e) { res.status(500).json({ success: false, error: "PAYMENT_STATUS_FAILED" }); }
+app.get('/api/v1/admin/payments/status', security.requireLevel(2), requirePaymentAdmin, requireDurableStorage, async (req, res) => {
+  try {
+    await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
+    await runtimeConfig.readSectionStrictAsync("paymentService");
+    paymentService.reloadFromStore();
+    res.json({ success: true, payment: await paymentService.statusAsync({ tenantScope: runtimeCommercialScope(req) }) });
+  } catch (e) {
+    res.status(503).json({ success: false, error: e.code || "PAYMENT_STATUS_FAILED" });
+  }
 });
 app.post('/api/v1/admin/payments/configure', security.requireLevel(2), requirePaymentAdmin, security.requireConfigAction("payment-configure"), requireDurableStorage, async (req, res) => {
   try {
-    const out = paymentService.configure({ ...(req.body || {}), tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
+    await runtimeConfig.readSectionStrictAsync("tenantSecretVault");
+    await runtimeConfig.readSectionStrictAsync("paymentService");
+    paymentService.reloadFromStore();
+    const out = await paymentService.configureAsync({ ...(req.body || {}), tenantScope: runtimeCommercialScope(req), actor: req.person?.username || req.identity?.subject || "admin", reason: req.body?.reason || "payment configured" });
     await runtimeConfig.flush();
     res.json({ success: true, payment: out });
   } catch (e) { res.status(e.code === "TENANT_SECRET_VAULT_KEY_REQUIRED" ? 503 : 400).json({ success: false, error: e.code || "PAYMENT_CONFIGURE_FAILED", message: e.message }); }
@@ -3991,7 +4000,7 @@ app.get('/api/v1/admin/payments/test-workflow', security.requireLevel(2), requir
     const tenantScope = runtimeCommercialScope(req);
     res.json({
       success: true,
-      payment: paymentService.status({ tenantScope }),
+      payment: await paymentService.statusAsync({ tenantScope }),
       charges: paymentService.listAdminTestCharges({ tenantScope }),
       refunds: paymentService.listRefunds({ tenantScope }).filter((item) => item.adminTestWorkflow === true)
     });
