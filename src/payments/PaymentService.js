@@ -504,8 +504,8 @@ export class PaymentService {
    * Reconcile pending refunds against the provider. A refund is marked REFUNDED
    * only when the provider confirms the refund itself (refund status); verifying
    * the original transaction alone is insufficient. Unconfirmed refunds stay
-   * PENDING (honest, retryable); a provider error marks FAILED. All transitions
-   * are persisted durably and audited.
+   * PENDING (honest, retryable); only explicit provider failure or verified
+   * invariant violations become FAILED. All transitions are persisted durably and audited.
    */
   async initiateRefundAsync({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM", adminTestWorkflow = false } = {}) {
   const record = this.initiateRefund({ tenantScope, reference, amountKobo, reason, actor, adminTestWorkflow });
