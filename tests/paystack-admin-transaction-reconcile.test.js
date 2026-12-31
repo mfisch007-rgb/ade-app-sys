@@ -71,3 +71,51 @@ test("Gate 6: admin TEST charge verifies with Paystack and persists PAID/RECONCI
   assert.equal(fresh.status({ tenantScope: "default" }).customerFacing, "OFF");
   assert.equal(fresh.status({ tenantScope: "default" }).state, "TEST");
 });
+
+
+async function reconcileFixtureWithVerifiedAmounts({ amount, fees }) {
+  const store = memoryStore();
+  const secret = "sk_test_gate6_fee_fixture";
+  const secrets = { getSecret: () => secret, getSecretAsync: async () => secret };
+  const reference = "ade-gate6-fee-fixture";
+  store.writeSection("paymentService", {
+    tenants: { default: { tenantScope: "default", provider: "PAYSTACK", state: "TEST", customerFacing: "OFF", environment: "TEST", verified: true } },
+    pending: { [reference]: {
+      reference, tenantScope: "default", adminTestWorkflow: true, environment: "TEST",
+      providerContacted: true, amountKobo: 10000, currency: "NGN",
+      email: "gate6@example.com", status: "INITIALIZED"
+    } }
+  });
+  const fetchImpl = async (url) => {
+    if (!String(url).startsWith("https://api.paystack.co/transaction/verify/")) throw new Error("UNEXPECTED_PROVIDER_REQUEST");
+    return new Response(JSON.stringify({ status: true, data: {
+      id: 99124, reference, status: "success", amount, fees, currency: "NGN",
+      domain: "test", customer: { email: "gate6@example.com" }
+    }}), { status: 200 });
+  };
+  const service = new PaymentService({ store, secrets, fetchImpl });
+  return service.reconcileAdminTestChargeAsync({ tenantScope: "default", reference, actor: "gate6-founder" });
+}
+
+test("Gate 6: reconciliation accepts exact verified amount without requiring fee metadata", async () => {
+  const result = await reconcileFixtureWithVerifiedAmounts({ amount: 10000, fees: null });
+  assert.equal(result.paymentStatus, "PAID");
+  assert.equal(result.reconciliationStatus, "RECONCILED");
+});
+
+test("Gate 6: reconciliation accepts exact fee-inclusive gross amount when gross minus non-negative fees equals intent", async () => {
+  const result = await reconcileFixtureWithVerifiedAmounts({ amount: 10153, fees: 153 });
+  assert.equal(result.paymentStatus, "PAID");
+  assert.equal(result.reconciliationStatus, "RECONCILED");
+});
+
+test("Gate 6: reconciliation rejects underpayment and fee-inclusive mismatch", async () => {
+  await assert.rejects(
+    reconcileFixtureWithVerifiedAmounts({ amount: 9999, fees: 0 }),
+    (error) => error?.code === "PAYMENT_AMOUNT_MISMATCH"
+  );
+  await assert.rejects(
+    reconcileFixtureWithVerifiedAmounts({ amount: 10153, fees: 152 }),
+    (error) => error?.code === "PAYMENT_AMOUNT_MISMATCH"
+  );
+});
