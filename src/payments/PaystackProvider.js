@@ -195,7 +195,7 @@ export class PaystackProvider extends PaymentProvider {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
     if (!refundReference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a provider refund reference is required to verify a refund.");
     const lookup = String(refundReference).trim();
-    const byId = /^\\d+$/.test(lookup);
+    const byId = /^\d+$/.test(lookup);
     const url = byId
       ? "https://api.paystack.co/refund/" + encodeURIComponent(lookup)
       : "https://api.paystack.co/refund?reference=" + encodeURIComponent(lookup);
