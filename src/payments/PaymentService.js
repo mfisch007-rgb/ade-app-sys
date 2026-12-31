@@ -504,8 +504,8 @@ export class PaymentService {
    * Reconcile pending refunds against the provider. A refund is marked REFUNDED
    * only when the provider confirms the refund itself (refund status); verifying
    * the original transaction alone is insufficient. Unconfirmed refunds stay
-   * PENDING (honest, retryable); a provider error marks FAILED. All transitions
-   * are persisted durably and audited.
+   * PENDING (honest, retryable); only explicit provider failure or verified
+   * invariant violations become FAILED. All transitions are persisted durably and audited.
    */
   async initiateRefundAsync({ tenantScope = "default", reference, amountKobo = 0, reason = "", actor = "SYSTEM", adminTestWorkflow = false } = {}) {
   const record = this.initiateRefund({ tenantScope, reference, amountKobo, reason, actor, adminTestWorkflow });
@@ -515,6 +515,7 @@ export class PaymentService {
   const provider = new PaystackProvider({ environment: cfg.environment, secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
   const remote = await provider.initiateRefundRemote({
     transaction: record.reference,
+    reference: record.refundReference,
     amountKobo: record.amountKobo,
     currency: record.currency,
     merchantNote: record.reason
@@ -522,6 +523,7 @@ export class PaymentService {
   const stored = this._refunds.get(record.refundReference);
   if (stored) {
     stored.providerRefundId = remote.refundId != null ? String(remote.refundId) : null;
+    stored.providerReference = String(remote.refund?.reference || record.refundReference);
     stored.providerStatus = String(remote.refund?.status || "pending").toLowerCase();
     await this._persistAsync();
   }
@@ -593,7 +595,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const scopeFilter = tenantScope == null ? null : String(tenantScope || "default");
     const referenceFilter = reference == null ? null : String(reference || "").trim();
     const refunds = [...this._refunds.values()].filter((r) =>
-      r.status === "PENDING" &&
+      (r.status === "PENDING" || (r.status === "FAILED" && ["PAYSTACK_REFUND_VERIFICATION_FAILED", "PAYSTACK_REFUND_NOT_FOUND"].includes(r.errorCode))) &&
       (scopeFilter == null || String(r.tenantScope || "default") === scopeFilter) &&
       (referenceFilter == null || String(r.reference || "") === referenceFilter) &&
       (!adminTestOnly || r.adminTestWorkflow === true)
@@ -609,18 +611,24 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         // refund itself; verifying the original transaction alone is not
         // sufficient confirmation of a refund.
         const lookupRef = refund.providerRefundId || refund.refundReference;
-      const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference });
+      const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference, amountKobo: refund.amountKobo, currency: refund.currency, merchantNote: refund.reason });
         const refundData = refundRemote.refund || {};
         const refundStatus = String(refundData.status || "").toLowerCase();
-        if (refundStatus !== "success" && refundStatus !== "sent") {
-          // Provider has not confirmed the refund yet: keep PENDING (honest,
-          // retryable). Do not mark REFUNDED or FAILED on an unconfirmed refund.
+        refund.providerStatus = refundStatus || "unknown";
+        if (refundStatus === "failed") {
+          throw fail("PAYMENT_PROVIDER_REFUND_FAILED", "Paystack reports that the refund failed.");
+        }
+        if (!["processed", "success", "sent"].includes(refundStatus)) {
+          // Paystack uses pending, processing, and needs-attention while a
+          // refund is not complete. Keep it retryable; only processed confirms.
+          refund.status = "PENDING";
+          refund.errorCode = null;
           results.push({ refundReference: refund.refundReference, reference: refund.reference, success: false, status: "PENDING", note: "provider refund not yet confirmed" });
           continue;
         }
         const remote = await provider.verifyTransactionRemote({ reference: refund.reference });
         const tx = remote.transaction || {};
-        if (String(tx.status || "").toLowerCase() !== "success") {
+        if (!["success", "reversed"].includes(String(tx.status || "").toLowerCase())) {
           throw fail("PAYMENT_REFUND_TRANSACTION_NOT_SUCCESS", "the original transaction was not successful.");
         }
         if (String(tx.reference || "") !== String(refund.reference)) {
@@ -643,10 +651,19 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         this._audit("PAYMENT_REFUND_RECONCILED", { tenantScope: scope, refundReference: refund.refundReference, reference: refund.reference, actor });
         results.push({ refundReference: refund.refundReference, reference: refund.reference, success: true, status: "REFUNDED" });
       } catch (error) {
-        refund.status = "FAILED";
-        refund.errorCode = String(error?.code || "PAYMENT_REFUND_RECONCILIATION_FAILED").slice(0, 100);
-        this._audit("PAYMENT_REFUND_RECONCILIATION_FAILED", { tenantScope: scope, refundReference: refund.refundReference, reference: refund.reference, actor, error: refund.errorCode });
-        results.push({ refundReference: refund.refundReference, reference: refund.reference, success: false, status: "FAILED", errorCode: refund.errorCode });
+        const errorCode = String(error?.code || "PAYMENT_REFUND_RECONCILIATION_FAILED").slice(0, 100);
+        const terminal = [
+          "PAYMENT_PROVIDER_REFUND_FAILED",
+          "PAYMENT_REFUND_TRANSACTION_NOT_SUCCESS",
+          "PAYMENT_REFUND_REFERENCE_MISMATCH",
+          "PAYSTACK_REFUND_REFERENCE_MISMATCH",
+          "PAYMENT_REFUND_AMOUNT_MISMATCH",
+          "PAYMENT_REFUND_CURRENCY_MISMATCH"
+        ].includes(errorCode);
+        refund.status = terminal ? "FAILED" : "PENDING";
+        refund.errorCode = errorCode;
+        this._audit(terminal ? "PAYMENT_REFUND_RECONCILIATION_FAILED" : "PAYMENT_REFUND_RECONCILIATION_PENDING", { tenantScope: scope, refundReference: refund.refundReference, reference: refund.reference, actor, error: refund.errorCode });
+        results.push({ refundReference: refund.refundReference, reference: refund.reference, success: false, status: refund.status, errorCode: refund.errorCode });
       }
     }
     await this._persistAsync();

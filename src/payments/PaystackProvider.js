@@ -168,35 +168,81 @@ export class PaystackProvider extends PaymentProvider {
   }
 
   /** Initiate a refund directly with Paystack (POST /refund). */
-async initiateRefundRemote({ transaction = "", amountKobo = null, currency = "NGN", customerNote = "", merchantNote = "" } = {}) {
-  if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
-  if (!transaction) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a transaction reference is required to initiate a provider refund.");
-  const payload = { transaction: String(transaction).trim() };
-  if (Number.isInteger(Number(amountKobo)) && Number(amountKobo) > 0) payload.amount = Number(amountKobo);
-  if (currency) payload.currency = String(currency).toUpperCase();
-  if (customerNote) payload.customer_note = String(customerNote).slice(0, 250);
-  if (merchantNote) payload.merchant_note = String(merchantNote).slice(0, 250);
-  const response = await this.fetch("https://api.paystack.co/refund", {
-    method: "POST",
-    headers: { Authorization: "Bearer " + this._secretKey, "Content-Type": "application/json", Accept: "application/json" },
-    body: JSON.stringify(payload)
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || result?.status !== true || !result?.data) {
-    throw fail("PAYSTACK_REFUND_INITIATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+  async initiateRefundRemote({ transaction = "", reference = "", amountKobo = null, currency = "NGN", customerNote = "", merchantNote = "" } = {}) {
+    if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
+    if (!transaction) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a transaction reference is required to initiate a provider refund.");
+    const payload = { transaction: String(transaction).trim() };
+    if (reference) payload.reference = String(reference).trim();
+    if (Number.isInteger(Number(amountKobo)) && Number(amountKobo) > 0) payload.amount = Number(amountKobo);
+    if (currency) payload.currency = String(currency).toUpperCase();
+    if (customerNote) payload.customer_note = String(customerNote).slice(0, 250);
+    if (merchantNote) payload.merchant_note = String(merchantNote).slice(0, 250);
+    const response = await this.fetch("https://api.paystack.co/refund", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + this._secretKey, "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify(payload)
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || result?.status !== true || !result?.data) {
+      throw fail("PAYSTACK_REFUND_INITIATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+    }
+    const refundId = result.data.id ?? result.data.refund?.id ?? null;
+    return { provider: "PAYSTACK", environment: this.environment, refundId, refund: result.data };
   }
-  const refundId = result.data.id ?? result.data.transaction?.reference ?? null;
-  return { provider: "PAYSTACK", environment: this.environment, refundId, refund: result.data };
-}
 
-/** Verify a refund directly with the provider (GET /refund/:id). */
-  async verifyRefundRemote({ refundReference = "", reference = "" } = {}) {
+  /** Verify a refund by provider ID, custom reference, or a tightly matched legacy transaction listing. */
+  async verifyRefundRemote({ refundReference = "", reference = "", amountKobo = null, currency = "NGN", merchantNote = "" } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
     if (!refundReference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a provider refund reference is required to verify a refund.");
-    const response = await this.fetch("https://api.paystack.co/refund/" + encodeURIComponent(String(refundReference)), { method: "GET", headers: { Authorization: "Bearer " + this._secretKey, Accept: "application/json" } });
+    const lookup = String(refundReference).trim();
+    const byId = /^\d+$/.test(lookup);
+    const headers = { Authorization: "Bearer " + this._secretKey, Accept: "application/json" };
+    const url = byId
+      ? "https://api.paystack.co/refund/" + encodeURIComponent(lookup)
+      : "https://api.paystack.co/refund?reference=" + encodeURIComponent(lookup);
+    const response = await this.fetch(url, { method: "GET", headers });
     const result = await response.json().catch(() => null);
-    if (!response.ok || result?.status !== true || !result?.data) throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
-    return { provider: "PAYSTACK", environment: this.environment, verified: true, refund: result.data };
+    if (!response.ok || result?.status !== true || result?.data == null) {
+      throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
+    }
+    let refund = result.data;
+    if (Array.isArray(refund)) {
+      refund = refund.find((item) => String(item?.reference || "") === lookup) || null;
+    }
+    // Older ADE refunds were initiated without a caller-supplied Paystack
+    // refund reference. Recover only through the verified transaction ID and
+    // an exact amount/currency/merchant-note match; never guess among results.
+    if (!refund && !byId && reference) {
+      const transactionResult = await this.verifyTransactionRemote({ reference });
+      const transactionId = transactionResult.transaction?.id;
+      if (transactionId == null) {
+        throw fail("PAYSTACK_REFUND_NOT_FOUND", "the verified transaction did not include an ID for legacy refund lookup.");
+      }
+      const listUrl = "https://api.paystack.co/refund?transaction=" + encodeURIComponent(String(transactionId));
+      const listResponse = await this.fetch(listUrl, { method: "GET", headers });
+      const listResult = await listResponse.json().catch(() => null);
+      if (!listResponse.ok || listResult?.status !== true || !Array.isArray(listResult?.data)) {
+        throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(listResult?.message || ("HTTP " + listResponse.status)).slice(0, 180));
+      }
+      const candidates = listResult.data.filter((item) =>
+        String(item?.transaction ?? "") === String(transactionId) &&
+        Number(item?.amount) === Number(amountKobo) &&
+        String(item?.currency || "").toUpperCase() === String(currency || "").toUpperCase() &&
+        String(item?.merchant_note || "") === String(merchantNote || "")
+      );
+      if (candidates.length > 1) {
+        throw fail("PAYSTACK_REFUND_AMBIGUOUS", "multiple provider refunds match the legacy refund evidence.");
+      }
+      refund = candidates[0] || null;
+    }
+    if (!refund) throw fail("PAYSTACK_REFUND_NOT_FOUND", "Paystack has not returned a refund matching the supplied evidence yet.");
+    if (typeof refund !== "object") {
+      throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", "Paystack returned an invalid refund response.");
+    }
+    if (!byId && refund.reference && String(refund.reference) !== lookup && String(refund.merchant_note || "") !== String(merchantNote || "")) {
+      throw fail("PAYSTACK_REFUND_REFERENCE_MISMATCH", "the provider refund reference did not match.");
+    }
+    return { provider: "PAYSTACK", environment: this.environment, verified: true, refund };
   }
   /** Authenticate + classify an inbound webhook. Raw body required.
    * Supports the legacy x-paystack-signature (server secret) and a separate
