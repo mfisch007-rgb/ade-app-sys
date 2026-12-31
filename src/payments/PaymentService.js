@@ -628,7 +628,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         }
         const remote = await provider.verifyTransactionRemote({ reference: refund.reference });
         const tx = remote.transaction || {};
-        if (String(tx.status || "").toLowerCase() !== "success") {
+        if (!["success", "reversed"].includes(String(tx.status || "").toLowerCase())) {
           throw fail("PAYMENT_REFUND_TRANSACTION_NOT_SUCCESS", "the original transaction was not successful.");
         }
         if (String(tx.reference || "") !== String(refund.reference)) {
