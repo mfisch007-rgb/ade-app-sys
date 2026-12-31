@@ -190,16 +190,17 @@ export class PaystackProvider extends PaymentProvider {
     return { provider: "PAYSTACK", environment: this.environment, refundId, refund: result.data };
   }
 
-  /** Verify by numeric Paystack refund ID or the caller-supplied refund reference. */
-  async verifyRefundRemote({ refundReference = "", reference = "" } = {}) {
+  /** Verify a refund by provider ID, custom reference, or a tightly matched legacy transaction listing. */
+  async verifyRefundRemote({ refundReference = "", reference = "", amountKobo = null, currency = "NGN", merchantNote = "" } = {}) {
     if (!this.isConfigured()) throw fail("PAYSTACK_NOT_CONFIGURED");
     if (!refundReference) throw fail("PAYMENT_REFUND_REFERENCE_REQUIRED", "a provider refund reference is required to verify a refund.");
     const lookup = String(refundReference).trim();
     const byId = /^\d+$/.test(lookup);
+    const headers = { Authorization: "Bearer " + this._secretKey, Accept: "application/json" };
     const url = byId
       ? "https://api.paystack.co/refund/" + encodeURIComponent(lookup)
       : "https://api.paystack.co/refund?reference=" + encodeURIComponent(lookup);
-    const response = await this.fetch(url, { method: "GET", headers: { Authorization: "Bearer " + this._secretKey, Accept: "application/json" } });
+    const response = await this.fetch(url, { method: "GET", headers });
     const result = await response.json().catch(() => null);
     if (!response.ok || result?.status !== true || result?.data == null) {
       throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(result?.message || ("HTTP " + response.status)).slice(0, 180));
@@ -207,12 +208,38 @@ export class PaystackProvider extends PaymentProvider {
     let refund = result.data;
     if (Array.isArray(refund)) {
       refund = refund.find((item) => String(item?.reference || "") === lookup) || null;
-      if (!refund) throw fail("PAYSTACK_REFUND_NOT_FOUND", "Paystack has not returned a refund with the requested reference yet.");
     }
-    if (!refund || typeof refund !== "object") {
+    // Older ADE refunds were initiated without a caller-supplied Paystack
+    // refund reference. Recover only through the verified transaction ID and
+    // an exact amount/currency/merchant-note match; never guess among results.
+    if (!refund && !byId && reference) {
+      const transactionResult = await this.verifyTransactionRemote({ reference });
+      const transactionId = transactionResult.transaction?.id;
+      if (transactionId == null) {
+        throw fail("PAYSTACK_REFUND_NOT_FOUND", "the verified transaction did not include an ID for legacy refund lookup.");
+      }
+      const listUrl = "https://api.paystack.co/refund?transaction=" + encodeURIComponent(String(transactionId));
+      const listResponse = await this.fetch(listUrl, { method: "GET", headers });
+      const listResult = await listResponse.json().catch(() => null);
+      if (!listResponse.ok || listResult?.status !== true || !Array.isArray(listResult?.data)) {
+        throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", String(listResult?.message || ("HTTP " + listResponse.status)).slice(0, 180));
+      }
+      const candidates = listResult.data.filter((item) =>
+        String(item?.transaction ?? "") === String(transactionId) &&
+        Number(item?.amount) === Number(amountKobo) &&
+        String(item?.currency || "").toUpperCase() === String(currency || "").toUpperCase() &&
+        String(item?.merchant_note || "") === String(merchantNote || "")
+      );
+      if (candidates.length > 1) {
+        throw fail("PAYSTACK_REFUND_AMBIGUOUS", "multiple provider refunds match the legacy refund evidence.");
+      }
+      refund = candidates[0] || null;
+    }
+    if (!refund) throw fail("PAYSTACK_REFUND_NOT_FOUND", "Paystack has not returned a refund matching the supplied evidence yet.");
+    if (typeof refund !== "object") {
       throw fail("PAYSTACK_REFUND_VERIFICATION_FAILED", "Paystack returned an invalid refund response.");
     }
-    if (!byId && refund.reference && String(refund.reference) !== lookup) {
+    if (!byId && refund.reference && String(refund.reference) !== lookup && String(refund.merchant_note || "") !== String(merchantNote || "")) {
       throw fail("PAYSTACK_REFUND_REFERENCE_MISMATCH", "the provider refund reference did not match.");
     }
     return { provider: "PAYSTACK", environment: this.environment, verified: true, refund };
