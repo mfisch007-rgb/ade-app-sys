@@ -475,7 +475,8 @@ export class PaymentService {
       throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test refunds require a TEST-only payment intent while Paystack remains in TEST.");
     }
     if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_REFUND_INTENT_NOT_FOUND", "no checkout intent matches this reference and tenant.");
-    if (intent.status !== "GRANTED") throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment can be refunded.");
+    const refundEligible = intent.status === "GRANTED" || (adminTestWorkflow === true && intent.paymentStatus === "PAID" && intent.reconciliationStatus === "RECONCILED");
+    if (!refundEligible) throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment or a reconciled admin TEST payment can be refunded.");
     if (amount > Number(intent.amountKobo || 0)) throw fail("PAYMENT_REFUND_EXCEEDS", "refund amount exceeds the original payment amount.");
     const refundReference = `ade-refund-${crypto.randomBytes(8).toString("hex")}`;
     const record = {
