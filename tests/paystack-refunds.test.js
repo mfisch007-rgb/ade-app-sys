@@ -108,6 +108,37 @@ test("refunds: provider initiation sends stable ADE refund reference and lookup 
   assert.equal(svc.getRefund({ refundReference: refund.refundReference }).status, "REFUNDED");
 });
 
+test("refunds: legacy refund without ADE provider reference is recovered by exact transaction evidence", async () => {
+  const store = memoryStore();
+  const secrets = { getSecret: () => "sk_test_ref" };
+  let transactionLookups = 0;
+  const fetchImpl = async (url) => {
+    if (String(url).includes("/refund?reference=")) {
+      return { ok: true, status: 200, async json() { return { status: true, data: [] }; } };
+    }
+    if (String(url).includes("/transaction/verify/")) {
+      transactionLookups += 1;
+      const ref = decodeURIComponent(String(url).split("/transaction/verify/")[1]);
+      return { ok: true, status: 200, async json() { return { status: true, data: { id: 323, reference: ref, status: "reversed", amount: 250000, currency: "NGN" } }; } };
+    }
+    if (String(url).includes("/refund?transaction=")) {
+      assert.equal(String(url).endsWith("transaction=323"), true);
+      return { ok: true, status: 200, async json() { return { status: true, data: [{ id: 741, transaction: 323, reference: "paystack-generated-ref", status: "processed", amount: 10000, currency: "NGN", merchant_note: "legacy gate 6 refund" }] }; } };
+    }
+    throw new Error("UNEXPECTED_PAYSTACK_URL");
+  };
+  const svc = new PaymentService({ store, secrets, fetchImpl });
+  enableTest(svc, "org-a");
+  const intent = grantPayment(svc, "org-a");
+  const refund = svc.initiateRefund({ tenantScope: "org-a", reference: intent.reference, amountKobo: 10000, reason: "legacy gate 6 refund", actor: "admin" });
+  const result = await svc.reconcileRefunds({ tenantScope: "org-a", reference: intent.reference, actor: "admin" });
+  assert.equal(result.attempted, 1);
+  assert.equal(result.reconciled, 1);
+  assert.equal(result.failed, 0);
+  assert.equal(svc.getRefund({ refundReference: refund.refundReference }).status, "REFUNDED");
+  assert.equal(transactionLookups, 2);
+});
+
 test("refunds: reconciliation marks provider-confirmed refunds REFUNDED and persists", async () => {
   const store = memoryStore();
   const secrets = { getSecret: () => "sk_test_ref" };
