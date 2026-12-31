@@ -1005,7 +1005,16 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const tx = remote.transaction || {};
     if (String(tx.status || "").toLowerCase() !== "success") throw fail("PAYMENT_PROVIDER_STATUS_NOT_SUCCESS");
     if (String(tx.reference || "") !== ref) throw fail("PAYMENT_REFERENCE_MISMATCH");
-    if (!Number.isSafeInteger(Number(intent.amountKobo)) || Number(tx.amount) !== Number(intent.amountKobo)) throw fail("PAYMENT_AMOUNT_MISMATCH");
+    const expectedAmount = Number(intent.amountKobo);
+    const verifiedAmount = Number(tx.amount);
+    const verifiedFees = tx.fees == null ? null : Number(tx.fees);
+    const exactAmountMatch = Number.isSafeInteger(expectedAmount) && expectedAmount > 0 &&
+      Number.isSafeInteger(verifiedAmount) && verifiedAmount === expectedAmount;
+    const feeInclusiveAmountMatch = Number.isSafeInteger(expectedAmount) && expectedAmount > 0 &&
+      Number.isSafeInteger(verifiedAmount) && verifiedAmount >= expectedAmount &&
+      Number.isSafeInteger(verifiedFees) && verifiedFees >= 0 &&
+      verifiedAmount - verifiedFees === expectedAmount;
+    if (!exactAmountMatch && !feeInclusiveAmountMatch) throw fail("PAYMENT_AMOUNT_MISMATCH");
     if (String(tx.currency || "").toUpperCase() !== String(intent.currency || "NGN").toUpperCase()) throw fail("PAYMENT_CURRENCY_MISMATCH");
     if (String(tx.domain || "").toLowerCase() !== "test") throw fail("PAYMENT_MERCHANT_MISMATCH");
     const verifiedEmail = String(tx.customer?.email || "").trim().toLowerCase();
