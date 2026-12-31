@@ -614,6 +614,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
       const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference });
         const refundData = refundRemote.refund || {};
         const refundStatus = String(refundData.status || "").toLowerCase();
+        refund.providerStatus = refundStatus || "unknown";
         if (refundStatus === "failed") {
           throw fail("PAYMENT_PROVIDER_REFUND_FAILED", "Paystack reports that the refund failed.");
         }
@@ -655,6 +656,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
           "PAYMENT_PROVIDER_REFUND_FAILED",
           "PAYMENT_REFUND_TRANSACTION_NOT_SUCCESS",
           "PAYMENT_REFUND_REFERENCE_MISMATCH",
+          "PAYSTACK_REFUND_REFERENCE_MISMATCH",
           "PAYMENT_REFUND_AMOUNT_MISMATCH",
           "PAYMENT_REFUND_CURRENCY_MISMATCH"
         ].includes(errorCode);
