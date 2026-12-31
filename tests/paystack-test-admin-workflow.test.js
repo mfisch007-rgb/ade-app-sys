@@ -105,7 +105,7 @@ test("GATE6 refund reconciliation marks REFUNDED only after Paystack confirms re
       return { ok: true, status: 200, async json() { return { status: true, data: { id: 706, status: "sent", amount: 10000, currency: "NGN" } }; } };
     }
     if (value.includes("/transaction/verify/")) {
-      return { ok: true, status: 200, async json() { return { status: true, data: { reference, status: "success", amount: 10000, currency: "NGN" } }; } };
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference, status: "success", amount: 10000, currency: "NGN", domain: "test", customer: { email: "test@example.com" } } }; } };
     }
     throw new Error("UNEXPECTED_PAYSTACK_URL " + value);
   });
@@ -114,8 +114,9 @@ test("GATE6 refund reconciliation marks REFUNDED only after Paystack confirms re
     actor: "founder-g6", reason: "Gate 6 charge"
   });
   const intent = service._pending.get(reference);
-  intent.status = "GRANTED"; // provider-success webhook settlement is exercised by the existing webhook contract tests.
-  await service._persistAsync();
+  const paid = await service.reconcileAdminTestChargeAsync({ tenantScope: "tenant-g6", reference, actor: "founder-g6" });
+  assert.equal(paid.paymentStatus, "PAID");
+  assert.equal(paid.reconciliationStatus, "RECONCILED");
   const refund = await service.initiateAdminTestRefundAsync({
     tenantScope: "tenant-g6", reference, amountKobo: 10000,
     actor: "founder-g6", reason: "Gate 6 TEST refund"

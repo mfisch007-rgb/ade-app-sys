@@ -475,7 +475,8 @@ export class PaymentService {
       throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin test refunds require a TEST-only payment intent while Paystack remains in TEST.");
     }
     if (!intent || intent.tenantScope !== scope) throw fail("PAYMENT_REFUND_INTENT_NOT_FOUND", "no checkout intent matches this reference and tenant.");
-    if (intent.status !== "GRANTED") throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment can be refunded.");
+    const refundEligible = intent.status === "GRANTED" || (adminTestWorkflow === true && intent.paymentStatus === "PAID" && intent.reconciliationStatus === "RECONCILED");
+    if (!refundEligible) throw fail("PAYMENT_REFUND_NOT_GRANTED", "only a granted payment or a reconciled admin TEST payment can be refunded.");
     if (amount > Number(intent.amountKobo || 0)) throw fail("PAYMENT_REFUND_EXCEEDS", "refund amount exceeds the original payment amount.");
     const refundReference = `ade-refund-${crypto.randomBytes(8).toString("hex")}`;
     const record = {
@@ -547,6 +548,9 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
     const intent = this._pending.get(String(reference || "").trim());
     if (!intent || intent.tenantScope !== scope || intent.adminTestWorkflow !== true || intent.environment !== "TEST") {
       throw fail("PAYMENT_TEST_REFUND_INTENT_NOT_FOUND", "no admin TEST charge matches this reference and tenant.");
+    }
+    if (intent.paymentStatus !== "PAID" || intent.reconciliationStatus !== "RECONCILED") {
+      throw fail("PAYMENT_TEST_CHARGE_NOT_RECONCILED", "the TEST charge must be PAID and RECONCILED before a refund can be initiated.");
     }
     try {
       const refund = await this.initiateRefundAsync({ tenantScope: scope, reference, amountKobo, reason, actor, adminTestWorkflow: true });
@@ -975,6 +979,61 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
   getIntent(reference) {
     const intent = this._pending.get(String(reference || "").trim());
     return intent ? { ...intent } : null;
+  }
+
+  /** Reconcile an existing admin TEST charge from Paystack's authoritative verify API. */
+  async reconcileAdminTestChargeAsync({ tenantScope = "default", reference = "", actor = "admin" } = {}) {
+    this._assertHydrated();
+    const scope = String(tenantScope || "default");
+    const ref = String(reference || "").trim();
+    if (!ref) throw fail("PAYMENT_TEST_REFERENCE_REQUIRED");
+    const cfg = this._config(scope);
+    const secret = await this._secretForAsync(scope);
+    if (cfg.state !== "TEST" || String(cfg.environment).toUpperCase() !== "TEST" ||
+        !cfg.verified || !PaystackProvider.keyMatchesEnvironment(secret, "TEST")) {
+      throw fail("PAYMENT_TEST_ONLY_REQUIRED", "admin charge reconciliation requires verified TEST state and a TEST key.");
+    }
+    const intent = this._pending.get(ref);
+    if (!intent || intent.tenantScope !== scope || intent.adminTestWorkflow !== true || intent.environment !== "TEST" || !intent.providerContacted) {
+      throw fail("PAYMENT_TEST_RECONCILE_INTENT_NOT_FOUND", "no initialized admin TEST charge matches this reference and tenant.");
+    }
+    if (intent.paymentStatus === "PAID" && intent.reconciliationStatus === "RECONCILED") {
+      return { success: true, duplicate: true, reference: ref, status: "PAID", paymentStatus: "PAID", reconciliationStatus: "RECONCILED", environment: "TEST" };
+    }
+    const provider = new PaystackProvider({ environment: "TEST", secretKey: secret, planMappings: cfg.planMappings, fetchImpl: this.fetchImpl });
+    const remote = await provider.verifyTransactionRemote({ reference: ref });
+    const tx = remote.transaction || {};
+    if (String(tx.status || "").toLowerCase() !== "success") throw fail("PAYMENT_PROVIDER_STATUS_NOT_SUCCESS");
+    if (String(tx.reference || "") !== ref) throw fail("PAYMENT_REFERENCE_MISMATCH");
+    if (!Number.isSafeInteger(Number(intent.amountKobo)) || Number(tx.amount) !== Number(intent.amountKobo)) throw fail("PAYMENT_AMOUNT_MISMATCH");
+    if (String(tx.currency || "").toUpperCase() !== String(intent.currency || "NGN").toUpperCase()) throw fail("PAYMENT_CURRENCY_MISMATCH");
+    if (String(tx.domain || "").toLowerCase() !== "test") throw fail("PAYMENT_MERCHANT_MISMATCH");
+    const verifiedEmail = String(tx.customer?.email || "").trim().toLowerCase();
+    if (!verifiedEmail || verifiedEmail !== String(intent.email || "").trim().toLowerCase()) throw fail("PAYMENT_CUSTOMER_MISMATCH");
+
+    const snapshot = { ...intent };
+    try {
+      Object.assign(intent, {
+        status: "PAID",
+        paymentStatus: "PAID",
+        reconciliationStatus: "RECONCILED",
+        providerTransactionId: tx.id == null ? null : String(tx.id),
+        providerVerifiedAt: nowIso(),
+        paidAt: tx.paid_at || null,
+        reconciledAt: nowIso(),
+        reconciliationSource: "PAYSTACK_SERVER_VERIFY",
+        reconciliationActor: String(actor || "admin").slice(0, 120)
+      });
+      await this._persistAsync();
+    } catch (error) {
+      this._pending.set(ref, snapshot);
+      throw error;
+    }
+    this._audit("PAYMENT_TEST_CHARGE_RECONCILED", {
+      tenantScope: scope, reference: ref, actor: String(actor || "admin").slice(0, 120),
+      environment: "TEST", paymentStatus: "PAID", reconciliationStatus: "RECONCILED"
+    });
+    return { success: true, duplicate: false, reference: ref, status: "PAID", paymentStatus: "PAID", reconciliationStatus: "RECONCILED", environment: "TEST" };
   }
 
   async verifyTransactionAsync({ tenantScope = "default", reference = "" } = {}) {
