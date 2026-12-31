@@ -611,7 +611,7 @@ async initiateAdminTestRefundAsync({ tenantScope = "default", reference, amountK
         // refund itself; verifying the original transaction alone is not
         // sufficient confirmation of a refund.
         const lookupRef = refund.providerRefundId || refund.refundReference;
-      const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference });
+      const refundRemote = await provider.verifyRefundRemote({ refundReference: lookupRef, reference: refund.reference, amountKobo: refund.amountKobo, currency: refund.currency, merchantNote: refund.reason });
         const refundData = refundRemote.refund || {};
         const refundStatus = String(refundData.status || "").toLowerCase();
         refund.providerStatus = refundStatus || "unknown";
