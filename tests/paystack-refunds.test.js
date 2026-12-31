@@ -91,7 +91,7 @@ test("refunds: provider initiation sends stable ADE refund reference and lookup 
     }
     if (String(url).includes("/transaction/verify/")) {
       const ref = decodeURIComponent(String(url).split("/transaction/verify/")[1]);
-      return { ok: true, status: 200, async json() { return { status: true, data: { reference: ref, status: "success", amount: 250000, currency: "NGN" } }; } };
+      return { ok: true, status: 200, async json() { return { status: true, data: { reference: ref, status: "reversed", amount: 250000, currency: "NGN" } }; } };
     }
     throw new Error("UNEXPECTED_PAYSTACK_URL");
   };
