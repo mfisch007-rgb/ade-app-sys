@@ -5,7 +5,19 @@ const badge=s=>{const ok=['LIVE','CONFIGURED','SIMULATED/PAPER','UNVERIFIED','OF
 async function api(path,token,options={}){const headers={Accept:'application/json',...(options.body?{'Content-Type':'application/json'}:{}),...(token?{Authorization:'Bearer '+token}:{})};const r=await fetch(API+path,{credentials:'same-origin',cache:'no-store',...options,headers});const j=await r.json().catch(()=>({}));if(!r.ok){const e=new Error(j.error||'API_REQUEST_FAILED');e.status=r.status;throw e}return j}
 const card=(title,body)=>'<section class="card wide"><h3>'+esc(title)+'</h3>'+body+'</section>';
 const text=v=>'<span class="muted">'+esc(v)+'</span>';
-async function pin(token){const value=window.prompt('Enter your authorization PIN');if(!value)return false;await api('/auth/pin',token,{method:'POST',body:JSON.stringify({pin:value})});return true}
+async function pin(token){
+ const value=window.prompt('Enter your authorization PIN');if(!value)return false;
+ const session=await api('/account/session',token);
+ const persona=String(session?.claims?.persona||session?.identity?.persona||'').toUpperCase();
+ const path=persona==='WORKFORCE'?'/account/pin':persona==='ADMIN'?'/auth/pin':null;
+ if(!path)throw Error('PIN_STEP_UP_NOT_AVAILABLE_FOR_THIS_SESSION');
+ const elevated=await api(path,token,{method:'POST',body:JSON.stringify({pin:value})});
+ if(!elevated?.token)throw Error('ELEVATED_SESSION_TOKEN_MISSING');
+ auth.token=elevated.token;
+ try{sessionStorage.setItem('ade_admin_token',elevated.token)}catch{}
+ if(elevated.identity){auth.role=String(elevated.identity.role||elevated.identity.persona||auth.role).toUpperCase();auth.level=Number(elevated.identity.level||auth.level);auth.pinVerified=elevated.identity.pinVerified===true||elevated.identity.metadata?.pinVerified===true}
+ return true;
+}
 async function renderMission(auth={}){
  const root=document.getElementById('app');if(!root)return;
  if(!auth.token){root.innerHTML=card('Mission Control','<p class="muted">Sign in to view your authorized workspace.</p>');return}
