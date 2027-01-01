@@ -142,11 +142,11 @@ export class SupabaseStorageAdapter extends StorageProvider {
     return rows[0]?.v;
   }
 
-  async #restSet(key, value) {
+  async #restSet(key, value, version) {
     const res = await fetch(this.#restBase(), {
       method: "POST",
       headers: this.#restHeaders({ Prefer: "resolution=merge-duplicates" }),
-      body: JSON.stringify({ k: key, v: value })
+      body: JSON.stringify({ k: key, v: value, version })
     });
     // HTTP 404 from PostgREST means the configured table is missing, the
     // project URL is wrong, or the service role cannot see the table
@@ -196,6 +196,13 @@ export class SupabaseStorageAdapter extends StorageProvider {
 
   async #casBatch(items) {
     this.#assertConfigured();
+    // The canonical CAS RPC is intentionally bound to public.ade_kv_store.
+    // Never route a custom recovery/restore table through that function.
+    if (this.config.table !== "ade_kv_store") {
+      const error = new Error("UNSUPPORTED_TABLE_CAS: atomic CAS is only available for public.ade_kv_store");
+      error.code = "UNSUPPORTED_TABLE_CAS";
+      throw error;
+    }
     const client = await this.#client();
     let data, error;
     if (client) {
@@ -253,6 +260,24 @@ export class SupabaseStorageAdapter extends StorageProvider {
   async set(key, value) {
     this.#assertConfigured();
     const current = await this.#getVersioned(key);
+
+    // The shared CAS RPC writes only to public.ade_kv_store. Recovery and
+    // restore adapters point at dedicated tables, so write those tables
+    // directly instead of allowing a cross-table write/readback mismatch.
+    if (this.config.table !== "ade_kv_store") {
+      const version = current.version + 1;
+      const client = await this.#client();
+      if (!client) {
+        await this.#restSet(key, value, version);
+        return value;
+      }
+      const { error } = await client
+        .from(this.config.table)
+        .upsert({ k: key, v: value, version }, { onConflict: "k" });
+      if (error) throw new Error("SUPABASE_STORAGE_WRITE_FAILED: " + error.message);
+      return value;
+    }
+
     const result = await this.#casBatch([{ k: key, v: value, expected_version: current.version }]);
     if (result.committed) return value;
     const error = new Error("SUPABASE_STORAGE_CAS_CONFLICT");
