@@ -5035,10 +5035,19 @@ function tradingScopeForRequest(req) {
 app.use("/api/v1/trading", security.requireAuth(), requireTradingScope(tradingScopeForRequest));
 app.use("/api/v1/gaming", security.requireAuth(), requireTradingScope(() => "gaming.capabilities"));
 function isEntitlementAuthority(req) {
-  const id = req.identity || {}; const role = String(req.person?.role || id.role || req.claims?.role || "").toUpperCase();
-  const level = Number(req.person?.level ?? req.claims?.level ?? id.level ?? 0);
-  const founder = level >= 3 && (String(id.persona || "").toUpperCase() === "FOUNDER" || role === "FOUNDER");
-  const bootstrapAdmin = String(id.persona || "").toUpperCase() === "ADMIN" && level >= 2 && Number.isFinite(Number(id.credentialVersion));
+  const id = req.identity || {};
+  const claims = req.claims || {};
+  const role = String(req.person?.role || id.role || claims.role || "").toUpperCase();
+  const persona = String(id.persona || claims.persona || "").toUpperCase();
+  const level = Number(req.person?.level ?? claims.level ?? id.level ?? 0);
+  // A signed, identity-bound PIN claim is mandatory; never infer elevation
+  // from Founder/Admin role, level, cookies, or a client-side prompt.
+  const pinVerified = claims.pinVerified === true || claims.metadata?.pinVerified === true ||
+    id.pinVerified === true || id.metadata?.pinVerified === true;
+  if (!pinVerified) return false;
+  const founder = level >= 3 && (persona === "FOUNDER" || role === "FOUNDER");
+  const bootstrapAdmin = persona === "ADMIN" && level >= 2 &&
+    Number.isFinite(Number(claims.credentialVersion ?? id.credentialVersion));
   return founder || bootstrapAdmin;
 }
 function requireEntitlementAuthority(req, res, next) { if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" }); return next(); }
