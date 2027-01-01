@@ -5026,7 +5026,7 @@ function tradingScopeForRequest(req) {
   if (p.startsWith("/broker-comparisons")) return "trading.binary";
   if (p === "/analyze") return String(req.body?.kind || "FOREX").toUpperCase() === "BINARY" ? "trading.binary" : "trading.forex";
   if (p === "/paper") return String(req.body?.signal?.market || "FOREX").toUpperCase() === "BINARY" ? "trading.binary" : "trading.forex";
-  if (p === "/signal-gate" || p === "/auto-mode") return String(req.body?.feature || req.body?.analysis?.market || "FOREX").toUpperCase().includes("BINARY") ? "trading.binary" : "trading.forex";
+  if (p === "/signal-gate" || p === "/auto-mode") return String(req.body?.analysis?.market || req.body?.feature || "FOREX").toUpperCase().includes("BINARY") ? "trading.binary" : "trading.forex";
   if (p.startsWith("/connection-modes")) return tradingFeatureForVenue(req.body?.venue || req.body?.platform || req.query?.venue || "fbs", req.body?.marketType) === "FOREX" ? "trading.forex" : "trading.binary";
   if (p.startsWith("/venues") || p === "/status" || p === "/ledger" || p.startsWith("/emergency-stop") || p.startsWith("/paper/")) return ["trading.binary", "trading.forex"];
   if (p === "/backtest") return "trading.forex";
