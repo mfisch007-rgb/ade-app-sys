@@ -5056,6 +5056,7 @@ function requireEntitlementAuthority(req, res, next) {
   if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
   return next();
 }
+const requirePinVerifiedEntitlementAuthority = requireEntitlementAuthority;
 function auditSecurity(type, req, detail = {}) { try { kernel?.eventBus?.publish?.("SECURITY_EVENT", { type, actor: req.identity?.sub || req.person?.id || "unknown", ...detail }); } catch {} }
 
 app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
