@@ -52,7 +52,6 @@ test("PIN-elevated Founder L3/L4 and verified bootstrap Admin grant/revoke scope
   ]) {
     assert.equal((await call(token, "POST", "/api/v1/connectors/sessions/reveal", {})).status, 200);
     for (const scope of scopes) {
-    for (const scope of scopes) {
       const userId = "pr1b-" + label + "-" + scope.replace(/[^a-z]+/g, "-");
       const route = "/api/v1/admin/trading/entitlements/" + encodeURIComponent(userId) + "/scopes/" + encodeURIComponent(scope);
       const granted = await call(token, "POST", route);
