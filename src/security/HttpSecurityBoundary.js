@@ -62,7 +62,8 @@ export class HttpSecurityBoundary {
       tier: "COMMUNITY",
       level,
       persona: "ADMIN",
-      edition: process.env.ADE_RUNTIME_MODE || "COMMUNITY"
+      edition: process.env.ADE_RUNTIME_MODE || "COMMUNITY",
+      metadata: { pinVerified: true }
     });
   }
 

@@ -5017,7 +5017,7 @@ function tradingFeatureForVenue(venue, marketType = null) {
 
 // PR-UI-1B: explicit account-scope enforcement for the complete trading/gaming API surface.
 function tradingEntitlementCandidates(req) { return [req.person?.id, req.person?.username, req.claims?.personId, req.claims?.sub, req.identity?.personId, req.identity?.sub].filter(Boolean); }
-function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = isEntitlementAuthority(req) || tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
+function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = isFounderTradingAuthority(req) || tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
 function tradingScopeForRequest(req) {
   const p = String(req.path || "");
   if (p.startsWith("/entitlements/me")) return null;
@@ -5034,14 +5034,29 @@ function tradingScopeForRequest(req) {
 }
 app.use("/api/v1/trading", security.requireAuth(), requireTradingScope(tradingScopeForRequest));
 app.use("/api/v1/gaming", security.requireAuth(), requireTradingScope(() => "gaming.capabilities"));
-function isEntitlementAuthority(req) {
-  const id = req.identity || {}; const role = String(req.person?.role || id.role || req.claims?.role || "").toUpperCase();
-  const level = Number(req.person?.level ?? req.claims?.level ?? id.level ?? 0);
-  const founder = level >= 3 && (String(id.persona || "").toUpperCase() === "FOUNDER" || role === "FOUNDER");
-  const bootstrapAdmin = String(id.persona || "").toUpperCase() === "ADMIN" && level >= 2 && Number.isFinite(Number(id.credentialVersion));
+function isFounderTradingAuthority(req) {
+  const id = req.identity || {};
+  const claims = req.claims || {};
+  const role = String(req.person?.role || id.role || claims.role || "").toUpperCase();
+  const persona = String(id.persona || claims.persona || "").toUpperCase();
+  const level = Number(req.person?.level ?? claims.level ?? id.level ?? 0);
+  const founder = level >= 3 && (persona === "FOUNDER" || role === "FOUNDER");
+  const bootstrapAdmin = persona === "ADMIN" && level >= 2 &&
+    Number.isFinite(Number(claims.credentialVersion ?? id.credentialVersion));
   return founder || bootstrapAdmin;
 }
-function requireEntitlementAuthority(req, res, next) { if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" }); return next(); }
+function isEntitlementAuthority(req) {
+  const id = req.identity || {};
+  const claims = req.claims || {};
+  const pinVerified = claims.pinVerified === true || claims.metadata?.pinVerified === true ||
+    id.pinVerified === true || id.metadata?.pinVerified === true;
+  return isFounderTradingAuthority(req) && pinVerified;
+}
+function requireEntitlementAuthority(req, res, next) {
+  if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
+  return next();
+}
+const requirePinVerifiedEntitlementAuthority = requireEntitlementAuthority;
 function auditSecurity(type, req, detail = {}) { try { kernel?.eventBus?.publish?.("SECURITY_EVENT", { type, actor: req.identity?.sub || req.person?.id || "unknown", ...detail }); } catch {} }
 
 app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
@@ -5817,11 +5832,11 @@ app.delete('/api/v1/admin/trading/entitlements/:userId', security.requireAuth(),
     res.status(tradingStorageStatus(error, "ENTITLEMENT_REVOKE_FAILED")).json({ success: false, error: error.code || "ENTITLEMENT_REVOKE_FAILED", message: error.message });
   }
 });
-app.post('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+app.post('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requirePinVerifiedEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try { const entitlement = await tradingEntitlements.grantScopeAsync(req.params.userId, req.params.scope, { grantedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_GRANTED", req, { userId: req.params.userId, scope: req.params.scope }); return res.status(201).json({ success: true, entitlement }); }
   catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_GRANT_FAILED" }); }
 });
-app.delete('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+app.delete('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requirePinVerifiedEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try { const result = await tradingEntitlements.revokeScopeAsync(req.params.userId, req.params.scope, { revokedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_REVOKED", req, { userId: req.params.userId, scope: req.params.scope }); return res.json({ success: true, ...(result || { revoked: false }) }); }
   catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_REVOKE_FAILED" }); }
 });

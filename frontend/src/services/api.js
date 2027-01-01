@@ -6,11 +6,18 @@ async function request(path, options = {}) {
   const response = await fetch(API_ROOT + path, { credentials: 'same-origin', ...options, headers });
   const body = await response.json().catch(() => ({}));
   if (!response.ok) { const error = new Error(body.error || 'API_REQUEST_FAILED'); error.status = response.status; error.body = body; throw error; }
+  if (body?.token && typeof sessionStorage !== 'undefined') sessionStorage.setItem('ade_admin_token', body.token);
   return body;
 }
 export async function fetchCapabilities() { return request('/capabilities'); }
 export async function executeSearch(query) { return request('/search', { method: 'POST', body: JSON.stringify({ query }) }); }
-export async function verifyPin(pin) { return request('/auth/pin', { method: 'POST', body: JSON.stringify({ pin }) }); }
+export async function verifyPin(pin) {
+  const session = await request('/account/session');
+  const persona = String(session?.claims?.persona || session?.identity?.persona || '').toUpperCase();
+  if (persona === 'WORKFORCE') return request('/account/pin', { method: 'POST', body: JSON.stringify({ pin }) });
+  if (persona === 'ADMIN') return request('/auth/pin', { method: 'POST', body: JSON.stringify({ pin }) });
+  throw new Error('PIN_STEP_UP_NOT_AVAILABLE_FOR_THIS_SESSION');
+}
 export async function fetchQueueStatus() { return request('/queue/status'); }
 export async function fetchConnectorSessions() { return request('/connectors/sessions', { cache: 'no-store' }); }
 export async function fetchMyEntitlements() { return request('/trading/entitlements/me'); }

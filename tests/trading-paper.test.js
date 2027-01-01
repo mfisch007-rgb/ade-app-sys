@@ -158,7 +158,7 @@ after(async () => {
 async function resetTradeTestState() {
   const op = opToken();
   const H = { Authorization: `Bearer ${op}` };
-  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-teardown", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-teardown", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
   const FH = { Authorization: `Bearer ${founderToken}` };
   try {
     const ledger = await (await fetch(`${baseUrl}/api/v1/trading/ledger?actor=trade-test`, { headers: H })).json().catch(() => null);
@@ -178,7 +178,7 @@ test("trading routes: auth gating + paper lifecycle over HTTP", async () => {
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/status`)).status, 401);
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/ledger`)).status, 401);
   const token = opToken();
-  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-access", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-access", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
   await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "trade-test", trading: true }) });
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
   const st = await (await fetch(`${baseUrl}/api/v1/trading/status`, { headers: H })).json();
@@ -214,7 +214,7 @@ test("trading routes: auth gating + paper lifecycle over HTTP", async () => {
 test("trading routes: FBS handoff persists an approval marker, never an order or execution", async () => {
   const token = opToken();
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
-  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-handoff", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-handoff", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
   const FH = { "Content-Type": "application/json", Authorization: `Bearer ${founderToken}` };
   try {
     const grant = await fetch(`${baseUrl}/api/v1/admin/trading/entitlements`, { method: "POST", headers: FH, body: JSON.stringify({ userId: "trade-test", trading: true }) });
@@ -250,7 +250,7 @@ test("trading routes: FBS handoff persists an approval marker, never an order or
 test("trading routes: SignalQualityGate enforced server-side on paper execution", async () => {
   const token = opToken();
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
-  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-founder", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-founder", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
   const FH = { "Content-Type": "application/json", Authorization: `Bearer ${founderToken}` };
   const paper = (payload) => fetch(`${baseUrl}/api/v1/trading/paper`, { method: "POST", headers: H, body: JSON.stringify(payload) });
   const good = { instrument: "GATEOK", market: "FOREX", state: "CONFIRMED", direction: "LONG", entry: 1.0811, stopLoss: 1.07, tp1: 1.095, confidence: 0.9 };
@@ -282,7 +282,7 @@ test("trading routes: SignalQualityGate enforced server-side on paper execution"
 test("trading routes: granular FOREX/BINARY/GAMING combos are Founder-granted and revocable", async () => {
   const op = opToken();
   const H2 = { "Content-Type": "application/json", Authorization: `Bearer ${op}` };
-  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-combo", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  const founderToken = IdentityOnboarding.getInstance().issueSession({ subject: "trade-combo", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
   const FH = { "Content-Type": "application/json", Authorization: `Bearer ${founderToken}` };
   // L2 cannot grant: Founder L3 only.
   const denied = await fetch(`${baseUrl}/api/v1/admin/trading/entitlements`, { method: "POST", headers: H2, body: JSON.stringify({ userId: "combo-user", capabilities: { FOREX: true } }) });

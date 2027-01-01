@@ -40,7 +40,7 @@ let baseUrl = null;
 const l2Token = () =>
   IdentityOnboarding.getInstance().issueSession({ subject: "venue-op", tier: "COMMUNITY", level: 2, persona: "OPERATOR" }).token;
 const l3Token = () =>
-  IdentityOnboarding.getInstance().issueSession({ subject: "venue-founder", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  IdentityOnboarding.getInstance().issueSession({ subject: "venue-founder", tier: "ENTERPRISE", level: 3, persona: "FOUNDER", metadata: { pinVerified: true } }).token;
 
 before(async () => {
   await kernelReady;
