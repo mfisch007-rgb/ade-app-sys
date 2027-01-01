@@ -33,12 +33,13 @@ function tokenFor(tenantId) {
   }).token;
 }
 
-async function request(method, url, body, token) {
+async function request(method, url, body, token, extraHeaders = {}) {
   const response = await fetch(`${baseUrl}${url}`, {
     method,
     headers: {
       "Content-Type": "application/json",
-      ...(token ? { Authorization: `Bearer ${token}` } : {})
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...extraHeaders
     },
     body: body == null ? undefined : JSON.stringify(body)
   });
@@ -88,6 +89,21 @@ test("GATE7 — authenticated tenant overrides query and body tenant hints on pr
   assert.equal(defaultList.status, 200);
   assert.ok(defaultList.body.units.some((unit) => unit.name === nameA));
   assert.equal(defaultList.body.units.some((unit) => unit.name === nameB), false, "no implicit global tenant read");
+
+  const headerSpoofedList = await request(
+    "GET",
+    "/api/v1/org/units",
+    null,
+    tokenA,
+    { "x-tenant-id": tenantB }
+  );
+  assert.equal(headerSpoofedList.status, 200);
+  assert.ok(headerSpoofedList.body.units.some((unit) => unit.name === nameA));
+  assert.equal(
+    headerSpoofedList.body.units.some((unit) => unit.name === nameB),
+    false,
+    "x-tenant-id cannot override the authenticated tenant"
+  );
 
   const spoofedList = await request(
     "GET",
