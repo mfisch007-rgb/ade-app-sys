@@ -5017,7 +5017,7 @@ function tradingFeatureForVenue(venue, marketType = null) {
 
 // PR-UI-1B: explicit account-scope enforcement for the complete trading/gaming API surface.
 function tradingEntitlementCandidates(req) { return [req.person?.id, req.person?.username, req.claims?.personId, req.claims?.sub, req.identity?.personId, req.identity?.sub].filter(Boolean); }
-function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = isEntitlementAuthority(req) || tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
+function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = isFounderTradingAuthority(req) || tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
 function tradingScopeForRequest(req) {
   const p = String(req.path || "");
   if (p.startsWith("/entitlements/me")) return null;
@@ -5034,7 +5034,7 @@ function tradingScopeForRequest(req) {
 }
 app.use("/api/v1/trading", security.requireAuth(), requireTradingScope(tradingScopeForRequest));
 app.use("/api/v1/gaming", security.requireAuth(), requireTradingScope(() => "gaming.capabilities"));
-function isEntitlementAuthority(req) {
+function isFounderTradingAuthority(req) {
   const id = req.identity || {};
   const claims = req.claims || {};
   const role = String(req.person?.role || id.role || claims.role || "").toUpperCase();
@@ -5045,20 +5045,15 @@ function isEntitlementAuthority(req) {
     Number.isFinite(Number(claims.credentialVersion ?? id.credentialVersion));
   return founder || bootstrapAdmin;
 }
-function hasVerifiedEntitlementPin(req) {
+function isEntitlementAuthority(req) {
   const id = req.identity || {};
   const claims = req.claims || {};
-  return claims.pinVerified === true || claims.metadata?.pinVerified === true ||
+  const pinVerified = claims.pinVerified === true || claims.metadata?.pinVerified === true ||
     id.pinVerified === true || id.metadata?.pinVerified === true;
+  return isFounderTradingAuthority(req) && pinVerified;
 }
 function requireEntitlementAuthority(req, res, next) {
   if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
-  return next();
-}
-function requirePinVerifiedEntitlementAuthority(req, res, next) {
-  if (!isEntitlementAuthority(req) || !hasVerifiedEntitlementPin(req)) {
-    return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
-  }
   return next();
 }
 function auditSecurity(type, req, detail = {}) { try { kernel?.eventBus?.publish?.("SECURITY_EVENT", { type, actor: req.identity?.sub || req.person?.id || "unknown", ...detail }); } catch {} }
@@ -5072,7 +5067,7 @@ app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
   res.set("Cache-Control", "no-store");
   return res.json({ success: true, connectors: [pocket, unsupported("FBS"), unsupported("BetPawa"), unsupported("BetKing"), unsupported("Bet9ja"), unsupported("SportyBet")] });
 });
-app.post("/api/v1/connectors/sessions/reveal", security.requireAuth(), requirePinVerifiedEntitlementAuthority, (req, res) => {
+app.post("/api/v1/connectors/sessions/reveal", security.requireAuth(), requireEntitlementAuthority, (req, res) => {
   const reveal = { pocketOption: { demo: process.env.POCKET_OPTION_DEMO_SSID || null, live: process.env.POCKET_OPTION_SSID || null } };
   auditSecurity("CONNECTOR_SESSION_METADATA_REVEALED", req, { providers: ["pocket-option"], fields: ["demo", "live"] });
   res.set("Cache-Control", "no-store");
