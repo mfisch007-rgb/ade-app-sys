@@ -65,14 +65,23 @@ export default class OfflineQueueEngine {
         return this.hydrate();
     }
 
-    async enqueue(task) {
+    getTenantStatus(tenantId) {
+        const scope = String(tenantId || "").trim();
+        const tasks = this.queue.filter((item) => scope && item?.tenantId === scope);
+        const pending = tasks.filter((item) => String(item.status || "PENDING").toUpperCase() === "PENDING").length;
+        const deadLetter = tasks.filter((item) => ["FAILED", "DEAD_LETTER", "DLQ"].includes(String(item.status || "").toUpperCase())).length;
+        return { tenantId: scope, pending, deadLetter, total: tasks.length };
+    }
+
+    async enqueue(task, options = {}) {
         return this.#mutate(async () => {
         const item = {
             taskId: "task_" + Date.now() + "_" + this.queue.length,
             task,
             timestamp: Date.now(),
             status: "PENDING",
-            attempts: 0
+            attempts: 0,
+            ...((typeof options?.tenantId === "string" && options.tenantId.trim()) || (typeof task?.tenantId === "string" && task.tenantId.trim()) ? { tenantId: String(options?.tenantId || task.tenantId).trim().slice(0, 80) } : {})
         };
         const next = [...this.queue, item];
         await this.#persist(next);

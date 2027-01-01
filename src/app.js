@@ -45,6 +45,7 @@ import * as ObservatoryModule from "./observatory/RuntimeObservatory.js";
 import { CaseManager } from "./intelligence/CaseManager.js";
 import { UnifiedIntakeEngine } from "./intelligence/UnifiedIntakeEngine.js";
 import { ConnectionManager } from "./integrations/ConnectionManager.js";
+import OfflineQueueEngine from "../kernel/engine/OfflineQueueEngine.js";
 import { TenantSecretVault } from "./security/TenantSecretVault.js";
 import { ChannelRegistry } from "./integrations/ChannelRegistry.js";
 import { PartnerRegistry } from "./integrations/PartnerRegistry.js";
@@ -385,6 +386,8 @@ if (registry && kernel?.subsystems && typeof registry.register === "function") {
 // provider is never fabricated — a mis-configured durable adapter fails
 // safely instead of degrading silently.
 const storageProvider = createStorageProvider();
+// One application-owned canonical queue; legacy tasks retain the default key.
+const offlineQueue = new OfflineQueueEngine(kernel?.eventBus || null, { storageProvider });
 const recoveryStorageProvider = new SupabaseStorageAdapter({
   // Empty strings intentionally prevent adapter fallback to live production.
   url: String(process.env.ADE_RECOVERY_SUPABASE_URL || ""),
@@ -912,6 +915,7 @@ registerBrowserRoutes({
 // (channels, case list) re-apply the persisted state. Local mode is a
 // no-op that resolves immediately.
 const storageHydration = (async () => {
+  await offlineQueue.hydrate();
   const provider = runtimeConfig.provider();
   if (provider && typeof provider.whenHydrated === "function") {
     await provider.whenHydrated();
@@ -1650,6 +1654,18 @@ app.get('/api/v1/capabilities',(req,res)=>{
 // Unauthenticated so load-balancers/probes can use it. It distinguishes the
 // LIVE core (HTTP + kernel) from DEGRADED optional dependencies (AI). An
 // unconfigured or failed AI provider NEVER marks the ADE core as dead.
+// Tenant-scoped, read-only view of the canonical offline queue.
+app.get('/api/v1/queue/status', security.requireAuth(), (req, res) => {
+  try {
+    const tenantId = runtimeAuthenticatedTenantId(req);
+    const status = offlineQueue.getTenantStatus(tenantId);
+    res.set('Cache-Control', 'no-store');
+    return res.json({ success: true, queue: status });
+  } catch {
+    return res.status(503).json({ success: false, error: 'QUEUE_STATUS_UNAVAILABLE' });
+  }
+});
+
 app.get('/api/v1/health', (req, res) => {
   let kernelStatus = "UNINITIALIZED";
   let subsystemCount = 0;
@@ -7209,5 +7225,5 @@ app.get("*", (req, res) => {
   res.send(`<!DOCTYPE html><html><head><title>ADE-APEX EOS</title></head><body><h1>ADE-APEX ENTERPRISE OS OPERATIONAL</h1></body></html>`);
 });
 
-export { app, kernel, kernelReady, caseManager, storageProvider, recoveryStorageProvider, recoveryRestoreProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
+export { app, kernel, kernelReady, caseManager, storageProvider, offlineQueue, recoveryStorageProvider, recoveryRestoreProvider, durableRecoveryManager, storageHydration, registry, awbuliMessaging, awbuliTransports, whatsappSessions, accessAdministration, commercialEntitlement, personalBrowser, systemReadiness };
 export default app;
