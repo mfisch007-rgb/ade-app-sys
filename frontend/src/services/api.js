@@ -18,3 +18,15 @@ export async function fetchAccountSession() { return request('/account/session')
 export async function grantEntitlementScope(userId, scope) { if (!ALLOWED_SCOPES.includes(scope)) throw new Error('INVALID_SCOPE'); return request('/admin/trading/entitlements/' + encodeURIComponent(userId) + '/scopes/' + encodeURIComponent(scope), { method: 'POST' }); }
 export async function revokeEntitlementScope(userId, scope) { if (!ALLOWED_SCOPES.includes(scope)) throw new Error('INVALID_SCOPE'); return request('/admin/trading/entitlements/' + encodeURIComponent(userId) + '/scopes/' + encodeURIComponent(scope), { method: 'DELETE' }); }
 export async function revealConnectorSessions() { return request('/connectors/sessions/reveal', { method: 'POST', body: '{}' }); }
+
+export async function fetchWorkforce() { return request('/workforce'); }
+export async function fetchAccountableOfficers() { return request('/workforce/accountable-officers', { cache: 'no-store' }); }
+export async function grantAccountableOfficer(personId) { return request('/workforce/accountable-officers/grant', { method: 'POST', body: JSON.stringify({ personId }) }); }
+export async function revokeAccountableOfficer(personId) { return request('/workforce/accountable-officers/revoke', { method: 'POST', body: JSON.stringify({ personId }) }); }
+export async function fetchProcartaDocuments() { return request('/procarta/documents', { cache: 'no-store' }); }
+export async function approveProcartaDocument(id) { return request('/procarta/documents/' + encodeURIComponent(id) + '/approve', { method: 'POST', body: '{}' }); }
+export async function fetchAuditTimeline(limit = 100) { return request('/audit?limit=' + encodeURIComponent(limit), { cache: 'no-store' }); }
+export async function fetchLiveFeeds() { return request('/engagement/live-feeds', { cache: 'no-store' }); }
+export async function fetchMarketSignals() { return request('/market/signals', { cache: 'no-store' }); }
+export async function fetchCommercialOverview() { return request('/commercial/overview', { cache: 'no-store' }); }
+export async function fetchCommercialOrganizations() { return request('/commercial/organizations', { cache: 'no-store' }); }

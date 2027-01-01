@@ -1,0 +1,4 @@
+import React from 'react';
+import {fetchProcartaDocuments,fetchCommercialOrganizations} from '../services/api.js';
+import {Panel,Muted,useResource} from './DashboardPrimitives.jsx';
+export default function ReadOnlyPortal(){const d=useResource(fetchProcartaDocuments,[]),o=useResource(fetchCommercialOrganizations,[]);return <div style={{display:'grid',gap:12}}><Panel title="Read-only / trial workspace">{d.error||o.error?<Muted>Tenant-scoped read view unavailable. The server denied or could not load the data.</Muted>:!d.value||!o.value?<Muted>Loading tenant-scoped records…</Muted>:<><Muted>Read-only data returned by existing tenant-scoped APIs. No internal secrets, cross-tenant data or trading/gaming controls are rendered.</Muted><h4>PROCARTA documents</h4>{(d.value.documents||[]).map(x=><div key={x.id}>{x.title||x.id} · {x.status}</div>)}<h4>Organizations</h4>{(o.value.organizations||[]).map(x=><div key={x.id}>{x.name} · {x.type}</div>)}</>}</Panel></div>}
