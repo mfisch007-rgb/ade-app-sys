@@ -215,21 +215,19 @@ test("trading authority: grants, paper ownership, handoff ownership, and scoped 
     gateFeature: "FOREX",
     riskAmount: 10
   });
-  assert.equal(binaryBypass.status, 422);
-  assert.match(binaryBypass.body.gate.reason, /NOT_ENTITLED/);
+  assert.equal(binaryBypass.status, 403);
+  assert.equal(binaryBypass.body.error, "NOT_ENTITLED");
   const gateBypass = await call(forexOnly, "POST", "/api/v1/trading/signal-gate", {
     feature: "FOREX",
     analysis: { market: "BINARY", marketType: "OTC", state: "CONFIRMED_CALL", confidence: 0.9 }
   });
-  assert.equal(gateBypass.status, 200);
-  assert.equal(gateBypass.body.pass, false);
-  assert.match(gateBypass.body.reason, /NOT_ENTITLED/);
+  assert.equal(gateBypass.status, 403);
+  assert.equal(gateBypass.body.error, "NOT_ENTITLED");
   const autoBypass = await call(forexOnly, "POST", "/api/v1/trading/auto-mode", {
     feature: "FOREX",
     targetAmount: 10,
     analysis: { market: "BINARY", marketType: "OTC", state: "CONFIRMED_CALL", confidence: 0.9 }
   });
-  assert.equal(autoBypass.status, 200);
-  assert.equal(autoBypass.body.allowed, false);
-  assert.match(autoBypass.body.reason, /NOT_ENTITLED/);
+  assert.equal(autoBypass.status, 403);
+  assert.equal(autoBypass.body.error, "NOT_ENTITLED");
 });
