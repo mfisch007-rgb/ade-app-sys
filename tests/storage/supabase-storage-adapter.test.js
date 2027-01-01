@@ -233,7 +233,7 @@ test("Supabase CAS batch is atomic and reports conflicts without partial writes"
   const harness = casFetchHarness({ a: 1, b: 2 });
   global.fetch = harness.handler;
   try {
-    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_kv_store" });
     adapter._restMode = true;
     await assert.rejects(() => adapter.batch([
       { key: "a", value: 10, expectedVersion: 1 },
@@ -244,7 +244,7 @@ test("Supabase CAS batch is atomic and reports conflicts without partial writes"
 });
 
 test("Supabase adapter rejects legacy callback transaction", async () => {
-  const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+  const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_kv_store" });
   await assert.rejects(() => adapter.transaction(async () => {}), (error) => error.code === "UNSUPPORTED_NON_ATOMIC_TRANSACTION");
   assert.doesNotMatch(adapter.transaction.toString(), /__tx_started__/);
 });
@@ -254,7 +254,7 @@ test("CAS-backed storage hydrates after adapter restart", async () => {
   const harness = casFetchHarness();
   global.fetch = harness.handler;
   try {
-    const config = { url: "https://example.supabase.co", key: "service-key", table: "ade_store" };
+    const config = { url: "https://example.supabase.co", key: "service-key", table: "ade_kv_store" };
     const first = new SupabaseStorageAdapter(config); first._restMode = true;
     await first.set("restart:key", { recovered: true });
     const restarted = new SupabaseStorageAdapter(config); restarted._restMode = true;
