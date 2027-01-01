@@ -24,6 +24,13 @@ export default class OfflineQueueEngine {
 
         this.queue = [];
         this.hydrated = false;
+        this.mutationTail = Promise.resolve();
+    }
+
+    #mutate(operation) {
+        const pending = this.mutationTail.then(operation);
+        this.mutationTail = pending.catch(() => {});
+        return pending;
     }
 
     async #persist(queue = this.queue) {
@@ -59,6 +66,7 @@ export default class OfflineQueueEngine {
     }
 
     async enqueue(task) {
+        return this.#mutate(async () => {
         const item = {
             taskId: "task_" + Date.now() + "_" + this.queue.length,
             task,
@@ -79,9 +87,11 @@ export default class OfflineQueueEngine {
             }
         }
         return item;
+        });
     }
 
     async acknowledge(taskId) {
+        return this.#mutate(async () => {
         const next = this.queue.filter((item) => String(item.taskId) !== String(taskId));
         const acknowledged = next.length !== this.queue.length;
         if (acknowledged) {
@@ -89,9 +99,11 @@ export default class OfflineQueueEngine {
             this.queue = next;
         }
         return { acknowledged, taskId: String(taskId) };
+        });
     }
 
     async fail(taskId, error) {
+        return this.#mutate(async () => {
         const next = this.queue.map((item) => String(item.taskId) === String(taskId)
             ? {
                 ...item,
@@ -106,9 +118,11 @@ export default class OfflineQueueEngine {
             this.queue = next;
         }
         return { failed: changed, taskId: String(taskId) };
+        });
     }
 
     async retry(taskId) {
+        return this.#mutate(async () => {
         const next = this.queue.map((item) => String(item.taskId) === String(taskId)
             ? {
                 ...item,
@@ -125,9 +139,11 @@ export default class OfflineQueueEngine {
             this.queue = next;
         }
         return { retried: changed, taskId: String(taskId) };
+        });
     }
 
     async flush() {
+        return this.#mutate(async () => {
         const batch = [...this.queue];
         if (!batch.length) return [];
         if (this.bus) {
@@ -145,6 +161,7 @@ export default class OfflineQueueEngine {
         await this.#persist(next);
         this.queue = next;
         return batch;
+        });
     }
 
     async dispose() {
