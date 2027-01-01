@@ -1,4 +1,5 @@
 import dotenv from "dotenv";
+import { boundedText } from "./utils/boundedText.js";
 
 dotenv.config();
 // Runtime mode / edition contract (single explicit precedence):
@@ -3236,7 +3237,6 @@ app.post('/api/v1/procarta/assessment', hybridRateLimit, requireDurableStorage, 
     const actor = req.person?.username || req.identity?.subject || "public";
     const body = req.body || {};
     const evidence = buildAssessmentEvidence(body, { tenantScope, actor });
-    const boundedText = (value, max = 2000) => typeof value === "string" ? value.trim().slice(0, max) : null;
     const text = [
       assessmentToIntakeText(evidence),
       ["Processes", body.processes],
