@@ -163,6 +163,11 @@ function casFetchHarness(initial = {}) {
       }
       return new Response(JSON.stringify({ committed: true, count: items.length, items }), { status: 200 });
     }
+    if (method === "POST") {
+      const row = JSON.parse(options.body);
+      rows.set(row.k, { k: row.k, v: row.v, version: Number(row.version || 1) });
+      return new Response("", { status: 201 });
+    }
     const urlObject = new URL(String(url));
     const key = decodeURIComponent((urlObject.searchParams.get("k") || "").replace(/^eq\./, ""));
     const row = rows.get(key);
@@ -176,7 +181,7 @@ test("Supabase CAS writes and appends use the atomic batch RPC", async () => {
   const harness = casFetchHarness();
   global.fetch = harness.handler;
   try {
-    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_store" });
+    const adapter = new SupabaseStorageAdapter({ url: "https://example.supabase.co", key: "service-key", table: "ade_kv_store" });
     adapter._restMode = true;
     await adapter.set("case:1", { count: 1 });
     await adapter.append("events", { id: "e1" });
@@ -184,6 +189,41 @@ test("Supabase CAS writes and appends use the atomic batch RPC", async () => {
     assert.deepEqual(await adapter.get("events"), [{ id: "e1" }]);
     assert.equal(harness.calls.filter((call) => call.url.includes("/rpc/ade_kv_cas_batch")).length, 2);
   } finally { global.fetch = originalFetch; }
+});
+
+
+test("recovery table writes target the configured table and never use the canonical KV CAS RPC", async () => {
+  const originalFetch = global.fetch;
+  const harness = casFetchHarness();
+  global.fetch = harness.handler;
+  try {
+    const adapter = new SupabaseStorageAdapter({
+      url: "https://example.supabase.co",
+      key: "service-key",
+      table: "ade_recovery_snapshots"
+    });
+    adapter._restMode = true;
+
+    await adapter.set("ade:recovery:chunks:test:0000", "encrypted-chunk");
+    assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").v, "encrypted-chunk");
+    assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").version, 1);
+
+    await adapter.set("ade:recovery:chunks:test:0000", "updated-encrypted-chunk");
+    assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").v, "updated-encrypted-chunk");
+    assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").version, 2);
+    assert.equal(
+      harness.calls.some((call) => call.method === "POST" && call.url.includes("/rest/v1/ade_recovery_snapshots")),
+      true
+    );
+    assert.equal(harness.calls.some((call) => call.url.includes("/rpc/ade_kv_cas_batch")), false);
+
+    await assert.rejects(
+      () => adapter.batch([{ key: "another-key", value: "must-not-write" }]),
+      (error) => error.code === "UNSUPPORTED_TABLE_CAS"
+    );
+  } finally {
+    global.fetch = originalFetch;
+  }
 });
 
 test("Supabase CAS batch is atomic and reports conflicts without partial writes", async () => {
