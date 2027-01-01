@@ -146,6 +146,8 @@ before(async () => {
   // (actor trade-test + its entitlement) so repeated runs start clean.
   // Pre-existing records for other actors/sections are never touched.
   await resetTradeTestState().catch(() => {});
+  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-bootstrap", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "trade-test", trading: true }) });
 });
 after(async () => {
   // Teardown only this suite's own state; never deletes pre-existing data.
@@ -254,8 +256,8 @@ test("trading routes: SignalQualityGate enforced server-side on paper execution"
   const good = { instrument: "GATEOK", market: "FOREX", state: "CONFIRMED", direction: "LONG", entry: 1.0811, stopLoss: 1.07, tp1: 1.095, confidence: 0.9 };
   // Unentitled subject is blocked fail-closed (NOT_ENTITLED) before any fill.
   const denied = await paper({ signal: { ...good, instrument: "GATEDENY" }, riskAmount: 10 });
-  assert.equal(denied.status, 422);
-  assert.equal((await denied.json()).error, "QUALITY_THRESHOLD_BLOCKED");
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, "NOT_ENTITLED");
   // Founder grants the trading entitlement to the operator subject.
   const grant = await fetch(`${baseUrl}/api/v1/admin/trading/entitlements`, { method: "POST", headers: FH, body: JSON.stringify({ userId: "trade-test", trading: true }) });
   assert.equal(grant.status, 201);
