@@ -25,19 +25,9 @@ export function PersonaShell({ children, capabilities = [], onNavigate }) {
     <header style={panel}><strong>ADE Persona Command Center</strong><div style={muted}>{persona||'ROLE UNVERIFIED'} · L{level||0} · navigation filtered from server scopes</div><nav style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{navigation.map(x=><button key={x.label} style={button} onClick={()=>onNavigate?.(x.label)}>{x.label}</button>)}</nav></header>
     {notice&&<p role="status" style={muted}>{notice}</p>}
     {elevated&&<FounderMissionControl authorized={elevated} legacyBootstrapAdmin={admin&&!founder}/>}
-    {!elevated&&['OPERATOR','ANALYST','MARKETER'].includes(persona)&&<OperationsDashboard canReveal={false}/>}
+    {!elevated&&['OPERATOR','ANALYST','MARKETER'].includes(persona)&&<OperationsDashboard canReveal={false} scopes={scopes}/>}
     {persona==='PARTNER'&&<PartnerPortal/>}
     {['VIEWER','TRIAL'].includes(persona)&&<ReadOnlyPortal/>}
-    {elevated&&false&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:12}}>
-      {card('Guardrails',<p>CUSTOMER: <StatusBadge status="OFF"/> PAYSTACK LIVE: <StatusBadge status="OFF"/> <strong>Migration 002: BLOCKED</strong></p>)}
-      {card('Queue / DLQ',queue?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(queue,null,2)}</pre>:<p style={muted}>Queue status unavailable; no counts inferred.</p>)}
-      {card('Entitlements',<><input aria-label="Account/person ID" placeholder="Account/person ID" value={userId} onChange={e=>setUserId(e.target.value)}/><select aria-label="Scope" value={scope} onChange={e=>setScope(e.target.value)}>{ALLOWED_SCOPES.map(x=><option key={x}>{x}</option>)}</select><button style={button} onClick={()=>change(true)}>Grant</button> <button style={button} onClick={()=>change(false)}>Revoke</button></>)}
-      {card('Accountable Officers & Approvals',<p style={muted}>Continue in the existing Workforce / PROCARTA view. Keep submitter and approver distinct; this shell does not create a second officer or approval registry.</p>)}
-      {card('Connector sessions',<><p style={muted}>Redacted metadata only; null expiry and lastVerified remain null when adapters do not provide them.</p><button style={button} onClick={reveal}>PIN-gated reveal</button>{revealed&&<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{JSON.stringify(revealed,null,2)}</pre>}</>)}
-    </div>}
-    {!elevated&&persona==='OPERATOR'&&card('Connector & SSID sessions',connectors?.connectors?<table style={{width:'100%',fontSize:12}}><thead><tr><th>Provider</th><th>Demo</th><th>Live</th><th>Expiry / last verified</th></tr></thead><tbody>{connectors.connectors.map(x=><tr key={x.provider}><td>{x.provider}</td><td>{x.demo?.ssidPresent?'Present · redacted':'Not exposed / absent'}</td><td>{x.live?.ssidPresent?'Present · redacted':'Not exposed / absent'}</td><td>{String(x.demo?.expiresAt??null)} / {String(x.demo?.lastVerified??null)}</td></tr>)}</tbody></table>:<p style={muted}>Metadata unavailable or access denied.</p>)}
-    {['PARTNER','VIEWER','TRIAL'].includes(persona)&&card('Tenant-scoped read / sandbox',<p style={muted}>Only tenant-authorized read and sandbox content is rendered. Connector sessions and internal secrets are not requested for this persona.</p>)}
-    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,250px),1fr))',gap:12}}>{has('trading.forex')&&card('Forex',<StatusBadge status="UNVERIFIED"/>)}{has('trading.binary')&&card('Binary',<StatusBadge status="UNVERIFIED"/>)}{has('gaming.capabilities')&&card('Aviator',<><StatusBadge status="SIMULATED/PAPER"/><p style={muted}>Analytics and operator-configured dual-stake rules only: 10:1 ratio, profit target and stop-loss. No guaranteed next-crash prediction.</p></>)}{has('gaming.capabilities')&&card('Bookies',<StatusBadge status="UNVERIFIED"/>)}{capabilities.filter(x=>!x.scope||has(x.scope)).map(x=>card(x.title||x.name,<><p>{x.description}</p><StatusBadge status={x.status||'UNVERIFIED'}/>{x.children}</>))}</div>
     {children}
   </main>;
 }
