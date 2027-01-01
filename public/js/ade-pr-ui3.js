@@ -35,7 +35,9 @@ async function renderMission(auth={}){
   html+=card('Connector / SSID inventory',c?'<table><tr><th>Provider</th><th>Demo</th><th>Live</th><th>Expiry / verified</th></tr>'+c.connectors.map(x=>'<tr><td>'+esc(x.provider)+'</td><td>'+esc(x.demo?.ssidPresent?'Present · redacted':'Absent / not exposed')+'</td><td>'+esc(x.live?.ssidPresent?'Present · redacted':'Absent / not exposed')+'</td><td>'+esc(String(x.demo?.expiresAt??null)+' / '+String(x.demo?.lastVerified??null))+'</td></tr>').join('')+'</table>':'<p class="muted">Metadata unavailable.</p>');
   if(has('trading.forex'))html+=card('Forex',badge(feeds.forex?.state==='LIVE_DATA_FLOWING'?'LIVE':feeds.forex?.state==='CONFIGURATION_REQUIRED'?'OFF':'UNVERIFIED'));
   if(has('trading.binary'))html+=card('Binary',badge(feeds.binary?.state==='LIVE_DATA_FLOWING'?'LIVE':'SIMULATED/PAPER'));
-  if(has('gaming.capabilities'))html+=card('Aviator analytics / Bookies',badge('SIMULATED/PAPER')+'<p class="muted">Non-predictive analytics only. Operator-configured dual-stake rules (ratio, profit target, max-loss and round cap) are not persisted or executable here. No guaranteed next-crash prediction. Bookie adapters remain UNVERIFIED unless server metadata proves otherwise.</p>');
+  if(has('gaming.capabilities'))html+=card('Aviator analytics',badge('SIMULATED/PAPER')+'<p class="muted">Non-predictive analytics only. Operator-configured dual-stake rules (ratio, profit target, max-loss and round cap) are not persisted or executable here. No guaranteed next-crash prediction. No live execution adapter exists.</p>');
+  const bookies=(c?.connectors||[]).filter(x=>/Bet|book/i.test(x.provider));
+  html+=bookies.map(x=>card(esc(x.provider),badge('UNVERIFIED')+'<p class="muted">Session details are not exposed by this adapter.</p>')).join('');
  }else if(['PARTNER','VIEWER','TRIAL'].includes(role)){
   const [org,overview,docs]=await Promise.allSettled([api('/commercial/organizations',auth.token),api('/commercial/overview',auth.token),api('/procarta/documents',auth.token)]);
   html+=card(role+' · tenant-scoped read / sandbox', '<p class="muted">Read-only content from authenticated tenant APIs. No internal secrets, connector sessions or trading/gaming menus.</p>');
@@ -48,6 +50,6 @@ async function renderMission(auth={}){
 window.ADE_PR_UI3=window.ADE_PR_UI3||{};
 window.ADE_PR_UI3.renderMission=renderMission;
 window.addEventListener('ade-admin-mission-ready',e=>renderMission(e.detail||{}));
-if(location.hash==='#mission')setTimeout(()=>{const ctx=window.ADE_PR_UI3_CONTEXT;if(ctx)renderMission(ctx)},0);
+if(location.hash==='#mission')setTimeout(()=>{const ctx=window.ADE_PR_UI3_CONTEXT;if(ctx)renderMission(ctx())},0);
 function renderPublicEntry(){const el=document.getElementById('ade-pr-ui3-public');if(!el)return;const token=sessionStorage.getItem('ade_admin_token');if(!token)return;api('/account/session',token).then(s=>{const role=String(s.claims?.role||s.person?.role||'').toUpperCase();el.hidden=false;el.innerHTML='<h2>ADE Workspace</h2><p>Authenticated persona: '+esc(role)+'. Open your server-authorized workspace.</p><a class="btn primary" href="/admin/#mission">Open workspace</a>';}).catch(()=>{el.hidden=true})}
 renderPublicEntry();
