@@ -96,7 +96,7 @@ export class TradingEntitlements {
     const normModes = modes && typeof modes === "object" ? modes : null;
     const legacyScopes = [...(Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC ? ["trading.binary"] : []), ...(Boolean(trading) || caps.FOREX ? ["trading.forex"] : []), ...(Boolean(gaming) || caps.GAMING ? ["gaming.capabilities"] : [])];
     const normalizedScopes = Array.isArray(scopes) ? [...new Set(scopes.map((scope) => String(scope).trim()).filter((scope) => TradingEntitlements.SCOPES.includes(scope)))] : legacyScopes;
-    return { id, caps, normModes, record: { userId: id, trading: Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX, gaming: Boolean(gaming) || caps.GAMING, capabilities: caps, scopes: normalizedScopes, modes: normModes, grantedBy, grantedAt: new Date().toISOString() } };
+    return { id, caps, normModes, record: { userId: id, trading: Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX || normalizedScopes.includes("trading.binary") || normalizedScopes.includes("trading.forex") || normalizedScopes.includes("trading_and_gaming.all"), gaming: Boolean(gaming) || caps.GAMING || normalizedScopes.includes("gaming.capabilities") || normalizedScopes.includes("trading_and_gaming.all"), capabilities: caps, scopes: normalizedScopes, modes: normModes, grantedBy, grantedAt: new Date().toISOString() } };
   }
 
   #keyFor(map, id) {

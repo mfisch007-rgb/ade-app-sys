@@ -5017,10 +5017,11 @@ function tradingFeatureForVenue(venue, marketType = null) {
 
 // PR-UI-1B: explicit account-scope enforcement for the complete trading/gaming API surface.
 function tradingEntitlementCandidates(req) { return [req.person?.id, req.person?.username, req.claims?.personId, req.claims?.sub, req.identity?.personId, req.identity?.sub].filter(Boolean); }
-function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
+function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = isEntitlementAuthority(req) || tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
 function tradingScopeForRequest(req) {
   const p = String(req.path || "");
   if (p.startsWith("/entitlements/me")) return null;
+  if (p === "/gaming") return "gaming.capabilities";
   if (p.startsWith("/fbs/") || p.startsWith("/deriv/")) return "trading.forex";
   if (p.startsWith("/broker-comparisons")) return "trading.binary";
   if (p === "/analyze") return String(req.body?.kind || "FOREX").toUpperCase() === "BINARY" ? "trading.binary" : "trading.forex";
