@@ -16,7 +16,7 @@ await identity.credentialStore.ensureInitialized(process.env.ADE_ADMIN_PIN_HASH)
 const adminBoundary = new HttpSecurityBoundary({ identity, credentialStore: identity.credentialStore });
 const adminSession = await adminBoundary.authenticatePin("482916");
 let server, base;
-const issue = (subject, level, persona) => identity.issueSession({ subject, level, persona }).token;
+const issue = (subject, level, persona, pinVerified = false) => identity.issueSession({ subject, level, persona, metadata: { pinVerified } }).token;
 async function call(token, method, url, body) {
   const response = await fetch(base + url, { method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) }, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: response.status, body: await response.json().catch(() => ({})), headers: response.headers };
@@ -31,10 +31,27 @@ test("PR-UI-1B default-denies unentitled operator/partner/viewer on Forex, Binar
     assert.equal((await call(token, "POST", "/api/v1/gaming/aviator/analyze", {})).status, 403);
   }
 });
-test("Founder and PIN-authenticated bootstrap Admin grant and revoke each exact scope", async () => {
-  const founder = issue("pr1b-founder", 3, "FOUNDER");
+test("Founder L3/L4 without verified PIN is denied scope grant/revoke and SSID reveal", async () => {
   const scopes = ["trading.binary", "trading.forex", "gaming.capabilities", "trading_and_gaming.all"];
-  for (const [label, token] of [["founder", founder], ["bootstrap-admin", adminSession.token]]) {
+  for (const level of [3, 4]) {
+    const baseFounder = issue("pr1b-founder-base-" + level, level, "FOUNDER");
+    for (const scope of scopes) {
+      const route = "/api/v1/admin/trading/entitlements/base-founder-" + level + "/scopes/" + encodeURIComponent(scope);
+      assert.equal((await call(baseFounder, "POST", route)).status, 403);
+      assert.equal((await call(baseFounder, "DELETE", route)).status, 403);
+    }
+    assert.equal((await call(baseFounder, "POST", "/api/v1/connectors/sessions/reveal", {})).status, 403);
+  }
+});
+test("PIN-elevated Founder L3/L4 and verified bootstrap Admin grant/revoke scopes and reveal SSIDs", async () => {
+  const scopes = ["trading.binary", "trading.forex", "gaming.capabilities", "trading_and_gaming.all"];
+  for (const [label, token] of [
+    ["founder-l3", issue("pr1b-founder-l3", 3, "FOUNDER", true)],
+    ["founder-l4", issue("pr1b-founder-l4", 4, "FOUNDER", true)],
+    ["bootstrap-admin", adminSession.token]
+  ]) {
+    assert.equal((await call(token, "POST", "/api/v1/connectors/sessions/reveal", {})).status, 200);
+    for (const scope of scopes) {
     for (const scope of scopes) {
       const userId = "pr1b-" + label + "-" + scope.replace(/[^a-z]+/g, "-");
       const route = "/api/v1/admin/trading/entitlements/" + encodeURIComponent(userId) + "/scopes/" + encodeURIComponent(scope);
