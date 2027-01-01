@@ -207,10 +207,12 @@ test("recovery table writes target the configured table and never use the canoni
     await adapter.set("ade:recovery:chunks:test:0000", "encrypted-chunk");
     assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").v, "encrypted-chunk");
     assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").version, 1);
+    assert.equal(await adapter.get("ade:recovery:chunks:test:0000"), "encrypted-chunk");
 
     await adapter.set("ade:recovery:chunks:test:0000", "updated-encrypted-chunk");
     assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").v, "updated-encrypted-chunk");
     assert.equal(harness.rows.get("ade:recovery:chunks:test:0000").version, 2);
+    assert.equal(await adapter.get("ade:recovery:chunks:test:0000"), "updated-encrypted-chunk");
     assert.equal(
       harness.calls.some((call) => call.method === "POST" && call.url.includes("/rest/v1/ade_recovery_snapshots")),
       true
