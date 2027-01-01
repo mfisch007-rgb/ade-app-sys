@@ -146,8 +146,6 @@ before(async () => {
   // (actor trade-test + its entitlement) so repeated runs start clean.
   // Pre-existing records for other actors/sections are never touched.
   await resetTradeTestState().catch(() => {});
-  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-bootstrap", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
-  await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "trade-test", trading: true }) });
 });
 after(async () => {
   // Teardown only this suite's own state; never deletes pre-existing data.
@@ -180,6 +178,8 @@ test("trading routes: auth gating + paper lifecycle over HTTP", async () => {
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/status`)).status, 401);
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/ledger`)).status, 401);
   const token = opToken();
+  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-access", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "trade-test", trading: true }) });
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
   const st = await (await fetch(`${baseUrl}/api/v1/trading/status`, { headers: H })).json();
   assert.equal(st.trading.mode, "PAPER");
