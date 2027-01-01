@@ -1,6 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { fetchAccountSession, fetchConnectorSessions, fetchMyEntitlements, fetchQueueStatus, grantEntitlementScope, revokeEntitlementScope, revealConnectorSessions, verifyPin, ALLOWED_SCOPES } from '../services/api.js';
 import { StatusBadge } from './StatusBadge.jsx';
+import FounderMissionControl from './FounderMissionControl.jsx';
+import OperationsDashboard from './OperationsDashboard.jsx';
+import PartnerPortal from './PartnerPortal.jsx';
+import ReadOnlyPortal from './ReadOnlyPortal.jsx';
 
 const panel = { background:'#0b1b2d', border:'1px solid #243c55', borderRadius:12, padding:14, minWidth:0 };
 const button = { background:'#173653', color:'#eef5ff', border:'1px solid #355a7a', borderRadius:7, padding:'8px 11px', cursor:'pointer' };
@@ -10,7 +14,7 @@ export function PersonaShell({ children, capabilities = [], onNavigate }) {
   const [notice,setNotice]=useState(''),[userId,setUserId]=useState(''),[scope,setScope]=useState(ALLOWED_SCOPES[0]),[revealed,setRevealed]=useState(null);
   useEffect(()=>{let active=true;Promise.allSettled([fetchAccountSession(),fetchMyEntitlements(),fetchQueueStatus(),fetchConnectorSessions()]).then(r=>{if(!active)return;if(r[0].status==='fulfilled')setSession(r[0].value);if(r[1].status==='fulfilled')setEntitlements(r[1].value);if(r[2].status==='fulfilled')setQueue(r[2].value);if(r[3].status==='fulfilled')setConnectors(r[3].value);});return()=>{active=false;};},[]);
   const person=session?.person||{},claims=session?.claims||{},persona=String(claims.persona||person.persona||person.role||'').toUpperCase(),level=Number(person.level??claims.level??0);
-  const founder=persona==='FOUNDER'&&level>=3, admin=persona==='ADMIN'&&claims.pinVerified===true&&Number.isFinite(Number(claims.credentialVersion)), elevated=founder||admin;
+  const founder=persona==='FOUNDER'&&level>=3, admin=persona==='ADMIN'&&claims.pinVerified===true&&(!person.id||Number.isFinite(Number(claims.credentialVersion))), elevated=founder||admin;
   const scopes=entitlements?.scopes||entitlements?.entitlement?.scopes||[];
   const has=key=>elevated||scopes.includes('trading_and_gaming.all')||scopes.includes(key);
   const navigation=useMemo(()=>[{label:'Overview'},{label:'Forex',scope:'trading.forex'},{label:'Binary',scope:'trading.binary'},{label:'Gaming / Aviator',scope:'gaming.capabilities'},{label:'Connectors'},{label:'Partner sandbox'}].filter(x=>!x.scope||has(x.scope)),[elevated,scopes.join('|')]);
@@ -20,7 +24,11 @@ export function PersonaShell({ children, capabilities = [], onNavigate }) {
   return <main style={{display:'grid',gap:12,color:'#eef5ff'}}>
     <header style={panel}><strong>ADE Persona Command Center</strong><div style={muted}>{persona||'ROLE UNVERIFIED'} · L{level||0} · navigation filtered from server scopes</div><nav style={{display:'flex',gap:8,flexWrap:'wrap',marginTop:10}}>{navigation.map(x=><button key={x.label} style={button} onClick={()=>onNavigate?.(x.label)}>{x.label}</button>)}</nav></header>
     {notice&&<p role="status" style={muted}>{notice}</p>}
-    {elevated&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:12}}>
+    {elevated&&<FounderMissionControl authorized={elevated} legacyBootstrapAdmin={admin&&!founder}/>}
+    {!elevated&&['OPERATOR','ANALYST','MARKETER'].includes(persona)&&<OperationsDashboard canReveal={false}/>}
+    {persona==='PARTNER'&&<PartnerPortal/>}
+    {['VIEWER','TRIAL'].includes(persona)&&<ReadOnlyPortal/>}
+    {elevated&&false&&<div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(min(100%,280px),1fr))',gap:12}}>
       {card('Guardrails',<p>CUSTOMER: <StatusBadge status="OFF"/> PAYSTACK LIVE: <StatusBadge status="OFF"/> <strong>Migration 002: BLOCKED</strong></p>)}
       {card('Queue / DLQ',queue?<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',fontSize:12}}>{JSON.stringify(queue,null,2)}</pre>:<p style={muted}>Queue status unavailable; no counts inferred.</p>)}
       {card('Entitlements',<><input aria-label="Account/person ID" placeholder="Account/person ID" value={userId} onChange={e=>setUserId(e.target.value)}/><select aria-label="Scope" value={scope} onChange={e=>setScope(e.target.value)}>{ALLOWED_SCOPES.map(x=><option key={x}>{x}</option>)}</select><button style={button} onClick={()=>change(true)}>Grant</button> <button style={button} onClick={()=>change(false)}>Revoke</button></>)}
