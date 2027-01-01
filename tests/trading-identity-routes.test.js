@@ -23,8 +23,8 @@ after(async () => {
   if (server) await new Promise((resolve) => server.close(resolve));
 });
 
-const issue = (subject, level, persona) =>
-  IdentityOnboarding.getInstance().issueSession({ subject, tier: "ENTERPRISE", level, persona }).token;
+const issue = (subject, level, persona, pinVerified = false) =>
+  IdentityOnboarding.getInstance().issueSession({ subject, tier: "ENTERPRISE", level, persona, metadata: { pinVerified } }).token;
 
 async function call(token, method, url, body) {
   const res = await fetch(base + url, {
@@ -36,7 +36,7 @@ async function call(token, method, url, body) {
 }
 
 test("trading identity: JWT sessions resolve person identity for modes and comparisons", async () => {
-  const founder = issue("trade-identity-founder", 3, "FOUNDER");
+  const founder = issue("trade-identity-founder", 3, "FOUNDER", true);
   const operator = issue("trade-identity", 2, "OPERATOR");
 
   const granted = await call(founder, "POST", "/api/v1/admin/trading/entitlements", {
@@ -86,7 +86,7 @@ test("trading identity: unauthenticated comparisons stay closed", async () => {
 });
 
 test("trading authority: grants, paper ownership, handoff ownership, and scoped routes stay isolated", async () => {
-  const founder = issue("iso-founder", 3, "FOUNDER");
+  const founder = issue("iso-founder", 3, "FOUNDER", true);
   const alice = issue("iso-alice", 2, "OPERATOR");
   const bob = issue("iso-bob", 2, "OPERATOR");
 
