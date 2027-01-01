@@ -5040,17 +5040,27 @@ function isEntitlementAuthority(req) {
   const role = String(req.person?.role || id.role || claims.role || "").toUpperCase();
   const persona = String(id.persona || claims.persona || "").toUpperCase();
   const level = Number(req.person?.level ?? claims.level ?? id.level ?? 0);
-  // A signed, identity-bound PIN claim is mandatory; never infer elevation
-  // from Founder/Admin role, level, cookies, or a client-side prompt.
-  const pinVerified = claims.pinVerified === true || claims.metadata?.pinVerified === true ||
-    id.pinVerified === true || id.metadata?.pinVerified === true;
-  if (!pinVerified) return false;
   const founder = level >= 3 && (persona === "FOUNDER" || role === "FOUNDER");
   const bootstrapAdmin = persona === "ADMIN" && level >= 2 &&
     Number.isFinite(Number(claims.credentialVersion ?? id.credentialVersion));
   return founder || bootstrapAdmin;
 }
-function requireEntitlementAuthority(req, res, next) { if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" }); return next(); }
+function hasVerifiedEntitlementPin(req) {
+  const id = req.identity || {};
+  const claims = req.claims || {};
+  return claims.pinVerified === true || claims.metadata?.pinVerified === true ||
+    id.pinVerified === true || id.metadata?.pinVerified === true;
+}
+function requireEntitlementAuthority(req, res, next) {
+  if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
+  return next();
+}
+function requirePinVerifiedEntitlementAuthority(req, res, next) {
+  if (!isEntitlementAuthority(req) || !hasVerifiedEntitlementPin(req)) {
+    return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" });
+  }
+  return next();
+}
 function auditSecurity(type, req, detail = {}) { try { kernel?.eventBus?.publish?.("SECURITY_EVENT", { type, actor: req.identity?.sub || req.person?.id || "unknown", ...detail }); } catch {} }
 
 app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
@@ -5062,7 +5072,7 @@ app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
   res.set("Cache-Control", "no-store");
   return res.json({ success: true, connectors: [pocket, unsupported("FBS"), unsupported("BetPawa"), unsupported("BetKing"), unsupported("Bet9ja"), unsupported("SportyBet")] });
 });
-app.post("/api/v1/connectors/sessions/reveal", security.requireAuth(), requireEntitlementAuthority, (req, res) => {
+app.post("/api/v1/connectors/sessions/reveal", security.requireAuth(), requirePinVerifiedEntitlementAuthority, (req, res) => {
   const reveal = { pocketOption: { demo: process.env.POCKET_OPTION_DEMO_SSID || null, live: process.env.POCKET_OPTION_SSID || null } };
   auditSecurity("CONNECTOR_SESSION_METADATA_REVEALED", req, { providers: ["pocket-option"], fields: ["demo", "live"] });
   res.set("Cache-Control", "no-store");
@@ -5826,11 +5836,11 @@ app.delete('/api/v1/admin/trading/entitlements/:userId', security.requireAuth(),
     res.status(tradingStorageStatus(error, "ENTITLEMENT_REVOKE_FAILED")).json({ success: false, error: error.code || "ENTITLEMENT_REVOKE_FAILED", message: error.message });
   }
 });
-app.post('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+app.post('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requirePinVerifiedEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try { const entitlement = await tradingEntitlements.grantScopeAsync(req.params.userId, req.params.scope, { grantedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_GRANTED", req, { userId: req.params.userId, scope: req.params.scope }); return res.status(201).json({ success: true, entitlement }); }
   catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_GRANT_FAILED" }); }
 });
-app.delete('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+app.delete('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requirePinVerifiedEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try { const result = await tradingEntitlements.revokeScopeAsync(req.params.userId, req.params.scope, { revokedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_REVOKED", req, { userId: req.params.userId, scope: req.params.scope }); return res.json({ success: true, ...(result || { revoked: false }) }); }
   catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_REVOKE_FAILED" }); }
 });
