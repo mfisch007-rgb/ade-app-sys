@@ -1,12 +1,75 @@
 export default class OfflineQueueEngine {
-    constructor(bus = null) {
+    constructor(bus = null, options = {}) {
+        // Preserve the original (bus) constructor while also allowing a
+        // provider-only first argument or a provider/options second argument.
+        if (bus && typeof bus.publish !== "function" && typeof bus.get === "function" && typeof bus.set === "function") {
+            options = { ...(options && typeof options === "object" ? options : {}), storageProvider: bus };
+            bus = null;
+        }
+
+        if (options && typeof options.get === "function" && typeof options.set === "function") {
+            options = { storageProvider: options };
+        }
+
         this.bus = bus;
+        this.storageProvider = options?.storageProvider || null;
+        this.storageKey = String(options?.storageKey || "ade:kernel:offline-queue:v1:default");
+
+        if (this.storageProvider && (
+            typeof this.storageProvider.get !== "function" ||
+            typeof this.storageProvider.set !== "function"
+        )) {
+            throw new TypeError("OFFLINE_QUEUE_STORAGE_PROVIDER_INVALID");
+        }
+
         this.queue = [];
+        this.hydrated = false;
+    }
+
+    async #persist(queue = this.queue) {
+        if (!this.storageProvider) return;
+        await this.storageProvider.set(this.storageKey, queue);
+    }
+
+    #normalizeItem(item) {
+        return {
+            ...item,
+            status: item.status || "PENDING",
+            attempts: Number.isInteger(item.attempts) && item.attempts >= 0 ? item.attempts : 0
+        };
+    }
+
+    async hydrate() {
+        if (!this.storageProvider) {
+            this.hydrated = true;
+            return this.queue;
+        }
+
+        const stored = await this.storageProvider.get(this.storageKey, []);
+        if (stored !== null && stored !== undefined && !Array.isArray(stored)) {
+            throw new Error("OFFLINE_QUEUE_STORAGE_STATE_INVALID");
+        }
+        this.queue = (Array.isArray(stored) ? stored : []).map((item) => this.#normalizeItem(item));
+        this.hydrated = true;
+        return this.queue;
+    }
+
+    async load() {
+        return this.hydrate();
     }
 
     async enqueue(task) {
-        const item = { taskId: "task_" + Date.now() + "_" + this.queue.length, task, timestamp: Date.now() };
-        this.queue.push(item);
+        const item = {
+            taskId: "task_" + Date.now() + "_" + this.queue.length,
+            task,
+            timestamp: Date.now(),
+            status: "PENDING",
+            attempts: 0
+        };
+        const next = [...this.queue, item];
+        await this.#persist(next);
+        this.queue = next;
+
         if (this.bus) {
             const ack = await this.bus.publish("queue.enqueued", item);
             if (ack?.failedCount > 0 || ack?.success === false) {
@@ -16,6 +79,52 @@ export default class OfflineQueueEngine {
             }
         }
         return item;
+    }
+
+    async acknowledge(taskId) {
+        const next = this.queue.filter((item) => String(item.taskId) !== String(taskId));
+        const acknowledged = next.length !== this.queue.length;
+        if (acknowledged) {
+            await this.#persist(next);
+            this.queue = next;
+        }
+        return { acknowledged, taskId: String(taskId) };
+    }
+
+    async fail(taskId, error) {
+        const next = this.queue.map((item) => String(item.taskId) === String(taskId)
+            ? {
+                ...item,
+                status: "FAILED",
+                lastError: String(error?.message || error || "TASK_FAILED").slice(0, 500),
+                failedAt: Date.now()
+            }
+            : item);
+        const changed = next.some((item, index) => item !== this.queue[index]);
+        if (changed) {
+            await this.#persist(next);
+            this.queue = next;
+        }
+        return { failed: changed, taskId: String(taskId) };
+    }
+
+    async retry(taskId) {
+        const next = this.queue.map((item) => String(item.taskId) === String(taskId)
+            ? {
+                ...item,
+                status: "PENDING",
+                attempts: (Number.isInteger(item.attempts) ? item.attempts : 0) + 1,
+                lastError: null,
+                failedAt: null,
+                retriedAt: Date.now()
+            }
+            : item);
+        const changed = next.some((item, index) => item !== this.queue[index]);
+        if (changed) {
+            await this.#persist(next);
+            this.queue = next;
+        }
+        return { retried: changed, taskId: String(taskId) };
     }
 
     async flush() {
@@ -32,8 +141,14 @@ export default class OfflineQueueEngine {
             }
         }
         const acknowledged = new Set(batch.map((item) => item.taskId));
-        this.queue = this.queue.filter((item) => !acknowledged.has(item.taskId));
+        const next = this.queue.filter((item) => !acknowledged.has(item.taskId));
+        await this.#persist(next);
+        this.queue = next;
         return batch;
+    }
+
+    async dispose() {
+        await this.#persist(this.queue);
     }
 
   async boot() {
@@ -43,5 +158,4 @@ export default class OfflineQueueEngine {
   }
   async ready() { this.status = 'ready'; }
   async shutdown() { this.status = 'shutting_down'; }
-  async dispose() { this.status = 'disposed'; }
 }
