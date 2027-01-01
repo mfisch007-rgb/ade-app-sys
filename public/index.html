@@ -2016,8 +2016,9 @@ ReactDOM.createRoot(document.getElementById('root')).render(h(App));
  window.ADE_INVITATION_MESH={codes:CODES.slice(),read:stored,validate:function(code){return fetch('/api/v1/onboarding/claim',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({code:String(code||'').trim().toUpperCase(),tenant:tenant()})}).then(function(r){return r.json()})},authoritative:false};
 })();
 </script>
+<section id="ade-pr-ui3-public" class="card" hidden aria-label="Authenticated ADE workspace" style="width:min(100% - 32px,1200px);margin:24px auto;padding:18px;border:1px solid var(--line);border-radius:16px;background:var(--surface)"></section>
 <footer id="ade-brand-identity" aria-label="ADE brand identity" style="width:100%;max-width:1200px;margin:28px auto 16px;padding:0 16px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:10px">
 <img src="/ADE-LOGO-approved-cropped.png" alt="ADE — Africa's Digital Operating Layer. Intelligence. Automation. Infrastructure." style="display:block;width:100%;height:auto;max-height:none;object-fit:contain;border-radius:14px">
 </footer>
-</body></html>
+<script type="module" src="/js/ade-pr-ui3.js"></script></body></html>
 
