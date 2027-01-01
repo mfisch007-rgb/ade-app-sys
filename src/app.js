@@ -45,7 +45,7 @@ import * as ObservatoryModule from "./observatory/RuntimeObservatory.js";
 import { CaseManager } from "./intelligence/CaseManager.js";
 import { UnifiedIntakeEngine } from "./intelligence/UnifiedIntakeEngine.js";
 import { ConnectionManager } from "./integrations/ConnectionManager.js";
-import OfflineQueueEngine from "./kernel/engine/OfflineQueueEngine.js";
+import OfflineQueueEngine from "../kernel/engine/OfflineQueueEngine.js";
 import { TenantSecretVault } from "./security/TenantSecretVault.js";
 import { ChannelRegistry } from "./integrations/ChannelRegistry.js";
 import { PartnerRegistry } from "./integrations/PartnerRegistry.js";
