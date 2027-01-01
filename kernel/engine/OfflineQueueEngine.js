@@ -149,6 +149,7 @@ export default class OfflineQueueEngine {
 
     async dispose() {
         await this.#persist(this.queue);
+        this.status = 'disposed';
     }
 
   async boot() {
