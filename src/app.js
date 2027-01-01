@@ -5015,6 +5015,50 @@ function tradingFeatureForVenue(venue, marketType = null) {
   return "GAMING";
 }
 
+// PR-UI-1B: explicit account-scope enforcement for the complete trading/gaming API surface.
+function tradingEntitlementCandidates(req) { return [req.person?.id, req.person?.username, req.claims?.personId, req.claims?.sub, req.identity?.personId, req.identity?.sub].filter(Boolean); }
+function requireTradingScope(resolveScope) { return (req, res, next) => { try { const scope = resolveScope(req); if (!scope) return next(); const required = Array.isArray(scope) ? scope : [scope]; const allowed = tradingEntitlementCandidates(req).some((id) => required.some((item) => tradingEntitlements.hasScope(id, item))); if (!allowed) return res.status(403).json({ success: false, error: "NOT_ENTITLED", requiredScope: required }); return next(); } catch { return res.status(403).json({ success: false, error: "NOT_ENTITLED" }); } }; }
+function tradingScopeForRequest(req) {
+  const p = String(req.path || "");
+  if (p.startsWith("/entitlements/me")) return null;
+  if (p.startsWith("/fbs/") || p.startsWith("/deriv/")) return "trading.forex";
+  if (p.startsWith("/broker-comparisons")) return "trading.binary";
+  if (p === "/analyze") return String(req.body?.kind || "FOREX").toUpperCase() === "BINARY" ? "trading.binary" : "trading.forex";
+  if (p === "/paper") return String(req.body?.signal?.market || "FOREX").toUpperCase() === "BINARY" ? "trading.binary" : "trading.forex";
+  if (p === "/signal-gate" || p === "/auto-mode") return String(req.body?.feature || req.body?.analysis?.market || "FOREX").toUpperCase().includes("BINARY") ? "trading.binary" : "trading.forex";
+  if (p.startsWith("/connection-modes")) return tradingFeatureForVenue(req.body?.venue || req.body?.platform || req.query?.venue || "fbs", req.body?.marketType) === "FOREX" ? "trading.forex" : "trading.binary";
+  if (p.startsWith("/venues") || p === "/status" || p === "/ledger" || p.startsWith("/emergency-stop") || p.startsWith("/paper/")) return ["trading.binary", "trading.forex"];
+  if (p === "/backtest") return "trading.forex";
+  return ["trading.binary", "trading.forex"];
+}
+app.use("/api/v1/trading", security.requireAuth(), requireTradingScope(tradingScopeForRequest));
+app.use("/api/v1/gaming", security.requireAuth(), requireTradingScope(() => "gaming.capabilities"));
+function isEntitlementAuthority(req) {
+  const id = req.identity || {}; const role = String(req.person?.role || id.role || req.claims?.role || "").toUpperCase();
+  const level = Number(req.person?.level ?? req.claims?.level ?? id.level ?? 0);
+  const founder = level >= 3 && (String(id.persona || "").toUpperCase() === "FOUNDER" || role === "FOUNDER");
+  const bootstrapAdmin = String(id.persona || "").toUpperCase() === "ADMIN" && level >= 2 && Number.isFinite(Number(id.credentialVersion));
+  return founder || bootstrapAdmin;
+}
+function requireEntitlementAuthority(req, res, next) { if (!isEntitlementAuthority(req)) return res.status(403).json({ success: false, error: "ELEVATED_PIN_REQUIRED" }); return next(); }
+function auditSecurity(type, req, detail = {}) { try { kernel?.eventBus?.publish?.("SECURITY_EVENT", { type, actor: req.identity?.sub || req.person?.id || "unknown", ...detail }); } catch {} }
+
+app.get("/api/v1/connectors/sessions", security.requireAuth(), (req, res) => {
+  const persona = String(req.person?.persona || req.identity?.persona || "").toUpperCase();
+  const role = String(req.person?.role || req.identity?.role || "").toUpperCase();
+  if (["PARTNER", "VIEWER", "TRIAL"].includes(persona) || ["PARTNER", "VIEWER", "TRIAL"].includes(role)) return res.status(403).json({ success: false, error: "CONNECTOR_SESSION_METADATA_FORBIDDEN" });
+  const pocket = { provider: "Pocket Option", demo: { ssidPresent: Boolean(process.env.POCKET_OPTION_DEMO_SSID), expiresAt: null, lastVerified: null }, live: { ssidPresent: Boolean(process.env.POCKET_OPTION_SSID), expiresAt: null, lastVerified: null }, redacted: true };
+  const unsupported = (provider) => ({ provider, demo: { ssidPresent: false, expiresAt: null, lastVerified: null, ssidSupport: "NOT_EXPOSED_BY_ADAPTER" }, live: { ssidPresent: false, expiresAt: null, lastVerified: null, ssidSupport: "NOT_EXPOSED_BY_ADAPTER" }, redacted: true });
+  res.set("Cache-Control", "no-store");
+  return res.json({ success: true, connectors: [pocket, unsupported("FBS"), unsupported("BetPawa"), unsupported("BetKing"), unsupported("Bet9ja"), unsupported("SportyBet")] });
+});
+app.post("/api/v1/connectors/sessions/reveal", security.requireAuth(), requireEntitlementAuthority, (req, res) => {
+  const reveal = { pocketOption: { demo: process.env.POCKET_OPTION_DEMO_SSID || null, live: process.env.POCKET_OPTION_SSID || null } };
+  auditSecurity("CONNECTOR_SESSION_METADATA_REVEALED", req, { providers: ["pocket-option"], fields: ["demo", "live"] });
+  res.set("Cache-Control", "no-store");
+  return res.json({ success: true, reveal });
+});
+
 // === FOUNDER MARKET INTELLIGENCE (PAPER MODE) ==============================
 // Deterministic paper-mode analytics over caller-supplied candles.
 // No live broker exists: live execution always BROKER_NOT_CONFIGURED.
@@ -5749,27 +5793,38 @@ const tradingStorageStatus = (error) => {
   return 500;
 };
 
-app.post('/api/v1/admin/trading/entitlements', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+app.post('/api/v1/admin/trading/entitlements', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try {
-    const { userId, trading, gaming, capabilities, modes } = req.body || {};
+    const { userId, trading, gaming, capabilities, modes, scopes } = req.body || {};
     if (!String(userId || "").trim()) {
       return res.status(400).json({ success: false, error: "USER_ID_REQUIRED" });
     }
-    const rec = await tradingEntitlements.grantAsync(userId, { trading, gaming, capabilities, modes, grantedBy: req.identity?.sub || "founder" });
+    const rec = await tradingEntitlements.grantAsync(userId, { trading, gaming, capabilities, modes, scopes, grantedBy: req.identity?.sub || "bootstrap-admin" });
+    auditSecurity("TRADING_ENTITLEMENTS_GRANTED", req, { userId, scopes: rec.scopes || [] });
     res.status(201).json({ success: true, entitlement: rec });
   } catch (error) {
     res.status(tradingStorageStatus(error, "ENTITLEMENT_GRANT_FAILED")).json({ success: false, error: error.code || "ENTITLEMENT_GRANT_FAILED", message: error.message });
   }
 });
 
-app.delete('/api/v1/admin/trading/entitlements/:userId', security.requireLevel(3), requireDurableStorage, async (req, res) => {
+app.delete('/api/v1/admin/trading/entitlements/:userId', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
   try {
-    const result = await tradingEntitlements.revokeAsync(req.params.userId, { revokedBy: req.identity?.sub || "founder" });
+    const result = await tradingEntitlements.revokeAsync(req.params.userId, { revokedBy: req.identity?.sub || "bootstrap-admin" });
+    auditSecurity("TRADING_ENTITLEMENTS_REVOKED", req, { userId: req.params.userId });
     res.json({ success: true, ...(result || { revoked: false }) });
   } catch (error) {
     res.status(tradingStorageStatus(error, "ENTITLEMENT_REVOKE_FAILED")).json({ success: false, error: error.code || "ENTITLEMENT_REVOKE_FAILED", message: error.message });
   }
 });
+app.post('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+  try { const entitlement = await tradingEntitlements.grantScopeAsync(req.params.userId, req.params.scope, { grantedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_GRANTED", req, { userId: req.params.userId, scope: req.params.scope }); return res.status(201).json({ success: true, entitlement }); }
+  catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_GRANT_FAILED" }); }
+});
+app.delete('/api/v1/admin/trading/entitlements/:userId/scopes/:scope', security.requireAuth(), requireEntitlementAuthority, requireDurableStorage, async (req, res) => {
+  try { const result = await tradingEntitlements.revokeScopeAsync(req.params.userId, req.params.scope, { revokedBy: req.identity?.sub || "bootstrap-admin" }); auditSecurity("TRADING_ENTITLEMENT_SCOPE_REVOKED", req, { userId: req.params.userId, scope: req.params.scope }); return res.json({ success: true, ...(result || { revoked: false }) }); }
+  catch (error) { return res.status(error.code === "INVALID_SCOPE" ? 400 : tradingStorageStatus(error)).json({ success: false, error: error.code || "ENTITLEMENT_SCOPE_REVOKE_FAILED" }); }
+});
+
 
 app.post('/api/v1/trading/signal-gate', security.requireLevel(2), async (req, res) => {
   try {
@@ -5902,7 +5957,7 @@ app.get('/api/v1/trading/entitlements/me', security.requireAuth(), async (req, r
     const uid = candidates[0];
     const ent = tradingEntitlements.get(candidates);
     const modes = tradingConnectionModes.list({ userId: uid });
-    res.json({ success: true, entitlement: ent, modes, userId: uid });
+    res.json({ success: true, entitlement: ent, scopes: Array.isArray(ent.scopes) ? ent.scopes : [], modes, userId: uid });
   } catch(e){ res.status(500).json({success:false, error:"ENTITLEMENT_ME_FAILED", message:e.message}); }
 });
 
