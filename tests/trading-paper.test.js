@@ -178,6 +178,8 @@ test("trading routes: auth gating + paper lifecycle over HTTP", async () => {
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/status`)).status, 401);
   assert.equal((await fetch(`${baseUrl}/api/v1/trading/ledger`)).status, 401);
   const token = opToken();
+  const founder = IdentityOnboarding.getInstance().issueSession({ subject: "trade-test-access", tier: "ENTERPRISE", level: 3, persona: "FOUNDER" }).token;
+  await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "trade-test", trading: true }) });
   const H = { "Content-Type": "application/json", Authorization: `Bearer ${token}` };
   const st = await (await fetch(`${baseUrl}/api/v1/trading/status`, { headers: H })).json();
   assert.equal(st.trading.mode, "PAPER");
@@ -254,8 +256,8 @@ test("trading routes: SignalQualityGate enforced server-side on paper execution"
   const good = { instrument: "GATEOK", market: "FOREX", state: "CONFIRMED", direction: "LONG", entry: 1.0811, stopLoss: 1.07, tp1: 1.095, confidence: 0.9 };
   // Unentitled subject is blocked fail-closed (NOT_ENTITLED) before any fill.
   const denied = await paper({ signal: { ...good, instrument: "GATEDENY" }, riskAmount: 10 });
-  assert.equal(denied.status, 422);
-  assert.equal((await denied.json()).error, "QUALITY_THRESHOLD_BLOCKED");
+  assert.equal(denied.status, 403);
+  assert.equal((await denied.json()).error, "NOT_ENTITLED");
   // Founder grants the trading entitlement to the operator subject.
   const grant = await fetch(`${baseUrl}/api/v1/admin/trading/entitlements`, { method: "POST", headers: FH, body: JSON.stringify({ userId: "trade-test", trading: true }) });
   assert.equal(grant.status, 201);

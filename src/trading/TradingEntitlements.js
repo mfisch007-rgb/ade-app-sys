@@ -80,7 +80,9 @@ export class TradingEntitlements {
     }
   }
 
-  #record(userId, { trading = false, gaming = false, capabilities = null, modes = null, grantedBy = "founder" } = {}) {
+  static SCOPES = Object.freeze(["trading.binary", "trading.forex", "gaming.capabilities", "trading_and_gaming.all"]);
+
+  #record(userId, { trading = false, gaming = false, capabilities = null, modes = null, scopes = null, grantedBy = "founder" } = {}) {
     const id = String(userId || "").trim().slice(0, 120);
     if (!id) { const e = new Error("USER_ID_REQUIRED"); e.code = "USER_ID_REQUIRED"; throw e; }
     const caps = capabilities && typeof capabilities === "object"
@@ -92,7 +94,9 @@ export class TradingEntitlements {
         }
       : { BINARY_REGULAR: Boolean(trading), BINARY_OTC: Boolean(trading), FOREX: Boolean(trading), GAMING: Boolean(gaming) };
     const normModes = modes && typeof modes === "object" ? modes : null;
-    return { id, caps, normModes, record: { userId: id, trading: Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX, gaming: Boolean(gaming) || caps.GAMING, capabilities: caps, modes: normModes, grantedBy, grantedAt: new Date().toISOString() } };
+    const legacyScopes = [...(Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC ? ["trading.binary"] : []), ...(Boolean(trading) || caps.FOREX ? ["trading.forex"] : []), ...(Boolean(gaming) || caps.GAMING ? ["gaming.capabilities"] : [])];
+    const normalizedScopes = Array.isArray(scopes) ? [...new Set(scopes.map((scope) => String(scope).trim()).filter((scope) => TradingEntitlements.SCOPES.includes(scope)))] : legacyScopes;
+    return { id, caps, normModes, record: { userId: id, trading: Boolean(trading) || caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX || normalizedScopes.includes("trading.binary") || normalizedScopes.includes("trading.forex") || normalizedScopes.includes("trading_and_gaming.all"), gaming: Boolean(gaming) || caps.GAMING || normalizedScopes.includes("gaming.capabilities") || normalizedScopes.includes("trading_and_gaming.all"), capabilities: caps, scopes: normalizedScopes, modes: normModes, grantedBy, grantedAt: new Date().toISOString() } };
   }
 
   #keyFor(map, id) {
@@ -151,6 +155,50 @@ export class TradingEntitlements {
     return { userId: key, revoked: true };
   }
 
+  async grantScopeAsync(userId, scope, { grantedBy = "founder" } = {}) {
+    const value = String(scope || "").trim();
+    if (!TradingEntitlements.SCOPES.includes(value)) { const e = new Error("INVALID_SCOPE"); e.code = "INVALID_SCOPE"; throw e; }
+    const map = await this._allFresh(); const id = String(userId || "").trim().slice(0, 120);
+    if (!id) { const e = new Error("USER_ID_REQUIRED"); e.code = "USER_ID_REQUIRED"; throw e; }
+    const key = this.#keyFor(map, id);
+    const existing = map[key] || { userId: key, trading: false, gaming: false, capabilities: { BINARY_REGULAR: false, BINARY_OTC: false, FOREX: false, GAMING: false }, scopes: [] };
+    const scopes = [...new Set([...(existing.scopes || []), value])];
+    if (value === "trading_and_gaming.all") for (const item of ["trading.binary", "trading.forex", "gaming.capabilities"]) if (!scopes.includes(item)) scopes.push(item);
+    const caps = { ...(existing.capabilities || {}) };
+    if (value === "trading.binary" || value === "trading_and_gaming.all") caps.BINARY_REGULAR = caps.BINARY_OTC = true;
+    if (value === "trading.forex" || value === "trading_and_gaming.all") caps.FOREX = true;
+    if (value === "gaming.capabilities" || value === "trading_and_gaming.all") caps.GAMING = true;
+    const record = { ...existing, userId: key, scopes, capabilities: caps, trading: Boolean(caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX), gaming: Boolean(caps.GAMING), grantedBy, grantedAt: new Date().toISOString() };
+    map[key] = record; await this._saveAsync(map); this.#publishGranted(record); return record;
+  }
+
+  async revokeScopeAsync(userId, scope, { revokedBy = "founder" } = {}) {
+    const value = String(scope || "").trim();
+    if (!TradingEntitlements.SCOPES.includes(value)) { const e = new Error("INVALID_SCOPE"); e.code = "INVALID_SCOPE"; throw e; }
+    const map = await this._allFresh(); const id = String(userId || "").trim();
+    const key = Object.keys(map).find((candidate) => candidate.toLowerCase() === id.toLowerCase()) || id;
+    if (!map[key]) return null;
+    const scopes = (map[key].scopes || []).filter((item) => item !== value);
+    if (value === "trading_and_gaming.all") scopes.splice(0, scopes.length);
+    const caps = { ...(map[key].capabilities || {}) };
+    if (value === "trading.binary" || value === "trading_and_gaming.all") caps.BINARY_REGULAR = caps.BINARY_OTC = false;
+    if (value === "trading.forex" || value === "trading_and_gaming.all") caps.FOREX = false;
+    if (value === "gaming.capabilities" || value === "trading_and_gaming.all") caps.GAMING = false;
+    map[key] = { ...map[key], scopes, capabilities: caps, trading: Boolean(caps.BINARY_REGULAR || caps.BINARY_OTC || caps.FOREX), gaming: Boolean(caps.GAMING), revokedBy, revokedAt: new Date().toISOString() };
+    await this._saveAsync(map); this.#publishRevoked(key, revokedBy); return { userId: key, scope: value, revoked: true, scopes };
+  }
+
+  hasScope(userId, scope) {
+    const rec = this.get(userId); const scopes = Array.isArray(rec.scopes) ? rec.scopes : [];
+    if (scopes.includes("trading_and_gaming.all") || scopes.includes(scope)) return true;
+    if (scopes.length === 0) {
+      if (scope === "trading.binary") return Boolean(rec.trading || rec.capabilities?.BINARY_REGULAR || rec.capabilities?.BINARY_OTC);
+      if (scope === "trading.forex") return Boolean(rec.trading || rec.capabilities?.FOREX);
+      if (scope === "gaming.capabilities") return Boolean(rec.gaming || rec.capabilities?.GAMING);
+    }
+    return false;
+  }
+
   async revokeAsync(userId, { revokedBy = "founder" } = {}) {
     const id = String(userId || "").trim();
     const map = await this._allFresh();
@@ -198,6 +246,7 @@ export class TradingEntitlements {
     if (rec) {
       // backfill capabilities for legacy records
       if (!rec.capabilities) rec.capabilities = { BINARY_REGULAR: Boolean(rec.trading), BINARY_OTC: Boolean(rec.trading), FOREX: Boolean(rec.trading), GAMING: Boolean(rec.gaming) };
+      if (!Array.isArray(rec.scopes)) rec.scopes = [...(rec.trading ? ["trading.binary", "trading.forex"] : []), ...(rec.gaming ? ["gaming.capabilities"] : [])];
       return rec;
     }
     const label = Array.isArray(userId)
@@ -217,7 +266,11 @@ export class TradingEntitlements {
     if (f === "GAMING") return rec.gaming === true;
     if (f === "BINARY_REGULAR" || f === "BINARY-REGULAR") return Boolean(rec.capabilities?.BINARY_REGULAR);
     if (f === "BINARY_OTC" || f === "BINARY-OTC") return Boolean(rec.capabilities?.BINARY_OTC);
-    if (f === "FOREX") return Boolean(rec.capabilities?.FOREX);
+    if (f === "FOREX") return this.hasScope(userId, "trading.forex") || Boolean(rec.capabilities?.FOREX);
+    if (f === "TRADING.BINARY") return this.hasScope(userId, "trading.binary");
+    if (f === "TRADING.FOREX") return this.hasScope(userId, "trading.forex");
+    if (f === "GAMING.CAPABILITIES") return this.hasScope(userId, "gaming.capabilities");
+    if (f === "TRADING_AND_GAMING.ALL") return this.hasScope(userId, "trading_and_gaming.all");
     // legacy trading maps to forex+binary; preserve
     return false;
   }

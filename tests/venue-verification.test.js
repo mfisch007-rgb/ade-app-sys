@@ -50,6 +50,8 @@ before(async () => {
       resolve();
     });
   });
+  const founder = l3Token();
+  await fetch(baseUrl + "/api/v1/admin/trading/entitlements", { method: "POST", headers: { Authorization: "Bearer " + founder, "Content-Type": "application/json" }, body: JSON.stringify({ userId: "venue-op", capabilities: { FOREX: true } }) });
 });
 after(async () => {
   if (server) await new Promise((r) => server.close(r));
